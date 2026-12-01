@@ -28,6 +28,9 @@ go.work.sum
 # env file
 .env
 
+data/
+state/
+
 # Editor/IDE
 .idea/
 # .vscode/

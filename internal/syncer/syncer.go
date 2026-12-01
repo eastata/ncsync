@@ -19,6 +19,7 @@ import (
 	"hash"
 	"io"
 	"log/slog"
+	"net/http"
 	"os"
 	"path/filepath"
 	"regexp"
@@ -35,14 +36,17 @@ import (
 // Syncer mirrors the remote tree into cfg.Dest. Run must not be called
 // concurrently with itself.
 type Syncer struct {
-	cfg     *config.Config
-	dav     *dav.Client
-	st      *state.Store
-	log     *slog.Logger
-	listSem chan struct{}
-	dlSem   chan struct{}
-	bufPool sync.Pool
-	run     *runStats
+	cfg       *config.Config
+	dav       *dav.Client
+	st        *state.Store
+	log       *slog.Logger
+	listSem   chan struct{}
+	dlSem     chan struct{}
+	bufPool   sync.Pool
+	run       *runStats
+	scopeOnce sync.Once
+	scope     partialScope
+	scopeErr  error
 }
 
 type runStats struct {
@@ -170,7 +174,11 @@ func (s *Syncer) syncDir(ctx context.Context, dir string) bool {
 		s.fail(err)
 		return false
 	}
-	cleanupTemps(local)
+	partials, err := s.partialIndex(local, children)
+	if err != nil {
+		s.fail(fmt.Errorf("clean resume artifacts in %q: %w", dir, err))
+		return false
+	}
 
 	seen := make(map[string]struct{}, len(children))
 	var failed atomic.Bool
@@ -192,7 +200,7 @@ func (s *Syncer) syncDir(ctx context.Context, dir string) bool {
 			if e.IsDir {
 				ok = s.syncDir(ctx, e.Path)
 			} else {
-				ok = s.download(ctx, e)
+				ok = s.download(ctx, e, partials[e.Path])
 			}
 			if !ok {
 				failed.Store(true)
@@ -254,21 +262,21 @@ func (s *Syncer) removeStale(dir string, seen map[string]struct{}) {
 	}
 }
 
-func (s *Syncer) download(ctx context.Context, e dav.Entry) bool {
+func (s *Syncer) download(ctx context.Context, e dav.Entry, partials []partialCandidate) bool {
 	select {
 	case s.dlSem <- struct{}{}:
 	case <-ctx.Done():
 		return false
 	}
 	defer func() { <-s.dlSem }()
-	if err := s.fetch(ctx, e); err != nil {
+	if err := s.fetch(ctx, e, partials); err != nil {
 		s.fail(fmt.Errorf("download %q: %w", e.Path, err))
 		return false
 	}
 	return true
 }
 
-func (s *Syncer) fetch(ctx context.Context, e dav.Entry) error {
+func (s *Syncer) fetch(ctx context.Context, e dav.Entry, candidates []partialCandidate) error {
 	dst, err := s.local(e.Path)
 	if err != nil {
 		return err
@@ -285,11 +293,21 @@ func (s *Syncer) fetch(ctx context.Context, e dav.Entry) error {
 		}
 	}
 
-	body, err := s.dav.Get(ctx, e.Path)
+	if partialEligible(s.cfg.Resume, s.cfg.ResumeMinBytes, e) {
+		return s.fetchResumable(ctx, e, dst, candidates)
+	}
+	return s.fetchDisposable(ctx, e, dst)
+}
+
+func (s *Syncer) fetchDisposable(ctx context.Context, e dav.Entry, dst string) error {
+	resp, err := s.dav.OpenDownload(ctx, e.Path, dav.DownloadOptions{})
 	if err != nil {
 		return err
 	}
-	defer body.Close()
+	defer resp.Body.Close()
+	if resp.StatusCode != http.StatusOK {
+		return &dav.StatusError{Method: "GET", Path: e.Path, Code: resp.StatusCode, Status: resp.Status}
+	}
 
 	tmp := tempName(dst)
 	f, err := os.OpenFile(tmp, os.O_WRONLY|os.O_CREATE|os.O_EXCL, 0o644)
@@ -303,8 +321,9 @@ func (s *Syncer) fetch(ctx context.Context, e dav.Entry) error {
 		w = io.MultiWriter(w, h)
 	}
 	bp := s.bufPool.Get().(*[]byte)
-	n, err := io.CopyBuffer(w, body, *bp)
+	n, err := io.CopyBuffer(w, resp.Body, *bp)
 	s.bufPool.Put(bp)
+	s.run.bytes.Add(n)
 	if cerr := f.Close(); err == nil {
 		err = cerr
 	}
@@ -331,7 +350,6 @@ func (s *Syncer) fetch(ctx context.Context, e dav.Entry) error {
 		return err
 	}
 	s.run.files.Add(1)
-	s.run.bytes.Add(n)
 	s.log.Debug("downloaded", "path", e.Path, "bytes", n)
 	return nil
 }
@@ -394,17 +412,4 @@ func tempName(dst string) string {
 		base = base[:200]
 	}
 	return filepath.Join(filepath.Dir(dst), "."+base+".~"+hex.EncodeToString(b[:]))
-}
-
-// cleanupTemps removes leftovers of an interrupted run from one directory.
-func cleanupTemps(dir string) {
-	ents, err := os.ReadDir(dir)
-	if err != nil {
-		return
-	}
-	for _, e := range ents {
-		if !e.IsDir() && tempRe.MatchString(e.Name()) {
-			_ = os.Remove(filepath.Join(dir, e.Name()))
-		}
-	}
 }

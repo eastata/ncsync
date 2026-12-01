@@ -11,6 +11,7 @@ import (
 	"net"
 	"net/http"
 	"net/url"
+	"regexp"
 	"strconv"
 	"strings"
 	"time"
@@ -18,6 +19,10 @@ import (
 
 // ErrAuth is returned on HTTP 401.
 var ErrAuth = errors.New("authentication failed (401): check NC_USER and use an APP PASSWORD (not your login password or a TOTP code)")
+
+// ErrInvalidEncoding means a download response is not the identity byte
+// representation requested by the caller.
+var ErrInvalidEncoding = errors.New("invalid download content encoding")
 
 // StatusError is an unexpected HTTP status.
 type StatusError struct {
@@ -37,7 +42,8 @@ type Entry struct {
 	Path      string `json:"p"`
 	IsDir     bool   `json:"d,omitempty"`
 	ETag      string `json:"e"`
-	Size      int64  `json:"s"` // -1 if the server did not report it
+	HTTPETag  string `json:"he,omitempty"` // raw PROPFIND validator, including quotes and W/ prefix
+	Size      int64  `json:"s"`            // -1 if the server did not report it
 	MTime     int64  `json:"m,omitempty"`
 	Checksum  string `json:"c,omitempty"` // raw oc:checksums, e.g. "SHA1:abc.. MD5:def.."
 	FileID    string `json:"i,omitempty"`
@@ -58,13 +64,14 @@ type Options struct {
 
 // Client talks to /remote.php/dav/files/<user>/.
 type Client struct {
-	hc       *http.Client
-	root     string // full URL of the sync root, no trailing slash
-	rootPath string // decoded URL path of the sync root
-	user, pw string
-	idle     time.Duration
-	backoff  time.Duration
-	attempts int
+	hc           *http.Client
+	root         string // full URL of the sync root, no trailing slash
+	rootPath     string // decoded URL path of the sync root
+	rootIdentity string // credential-free root URL used to scope local partials
+	user, pw     string
+	idle         time.Duration
+	backoff      time.Duration
+	attempts     int
 }
 
 // New builds a client.
@@ -75,14 +82,26 @@ func New(o Options) (*Client, error) {
 	if o.IdleTimeout <= 0 {
 		o.IdleTimeout = 60 * time.Second
 	}
-	root := strings.TrimRight(o.BaseURL, "/") + "/remote.php/dav/files/" + url.PathEscape(o.User)
-	if o.RemotePath != "" {
-		root += "/" + escapePath(o.RemotePath)
-	}
-	ru, err := url.Parse(root)
+	baseURL, err := url.Parse(o.BaseURL)
 	if err != nil {
 		return nil, err
 	}
+	escapedPath := strings.TrimRight(baseURL.EscapedPath(), "/") + "/remote.php/dav/files/" + url.PathEscape(o.User)
+	if o.RemotePath != "" {
+		escapedPath += "/" + escapePath(o.RemotePath)
+	}
+	rootURL := *baseURL
+	rootURL.Path, err = url.PathUnescape(escapedPath)
+	if err != nil {
+		return nil, err
+	}
+	rootURL.RawPath = escapedPath
+	root := rootURL.String()
+	identityURL := rootURL
+	identityURL.User = nil
+	identityURL.RawQuery = ""
+	identityURL.ForceQuery = false
+	identityURL.Fragment = ""
 	tr := &http.Transport{
 		Proxy:                 http.ProxyFromEnvironment,
 		DialContext:           (&net.Dialer{Timeout: 15 * time.Second, KeepAlive: 30 * time.Second}).DialContext,
@@ -97,14 +116,15 @@ func New(o Options) (*Client, error) {
 		tr.TLSClientConfig = &tls.Config{InsecureSkipVerify: true} //nolint:gosec // explicit opt-in
 	}
 	return &Client{
-		hc:       &http.Client{Transport: tr}, // no global timeout (large files); idle timeout is used instead
-		root:     root,
-		rootPath: ru.Path,
-		user:     o.User,
-		pw:       o.Password,
-		idle:     o.IdleTimeout,
-		backoff:  time.Second,
-		attempts: 4,
+		hc:           &http.Client{Transport: tr}, // no global timeout (large files); idle timeout is used instead
+		root:         root,
+		rootPath:     rootURL.Path,
+		rootIdentity: strings.TrimRight(identityURL.String(), "/"),
+		user:         o.User,
+		pw:           o.Password,
+		idle:         o.IdleTimeout,
+		backoff:      time.Second,
+		attempts:     4,
 	}, nil
 }
 
@@ -117,10 +137,22 @@ func escapePath(rel string) string {
 }
 
 func (c *Client) urlFor(rel string) string {
-	if rel == "" {
-		return c.root + "/"
+	u, err := url.Parse(c.root)
+	if err != nil {
+		return c.root
 	}
-	return c.root + "/" + escapePath(rel)
+	path := strings.TrimRight(u.EscapedPath(), "/")
+	if rel == "" {
+		path += "/"
+	} else {
+		path += "/" + escapePath(rel)
+	}
+	u.Path, err = url.PathUnescape(path)
+	if err != nil {
+		return c.root
+	}
+	u.RawPath = path
+	return u.String()
 }
 
 // idleBody cancels the request if a single Read blocks for longer than idle.
@@ -297,6 +329,7 @@ func (c *Client) List(ctx context.Context, rel string, depth int) ([]Entry, erro
 			got = true
 			pr := ps.Prop
 			if t := strings.TrimSpace(pr.ETag); t != "" {
+				e.HTTPETag = t
 				e.ETag = strings.Trim(strings.TrimPrefix(t, "W/"), `"`)
 			}
 			if pr.ResourceType.Collection != nil {
@@ -328,15 +361,152 @@ func (c *Client) List(ctx context.Context, rel string, depth int) ([]Entry, erro
 	return out, nil
 }
 
+// RootIdentity returns the credential-free DAV sync root URL. URL userinfo,
+// query parameters, and fragments are excluded so secrets are never persisted.
+func (c *Client) RootIdentity() string { return c.rootIdentity }
+
+// StrongETag accepts one syntactically valid, quoted HTTP entity-tag and
+// returns it unchanged. Weak tags and header/list syntax are not resumable.
+func StrongETag(raw string) (string, bool) {
+	if raw == "" || strings.TrimSpace(raw) != raw || strings.HasPrefix(raw, "W/") || len(raw) < 2 || raw[0] != '"' || raw[len(raw)-1] != '"' {
+		return "", false
+	}
+	for _, b := range []byte(raw[1 : len(raw)-1]) {
+		// RFC 9110 etagc: %x21 / %x23-7E / obs-text. Quotes, controls,
+		// spaces, and DEL are excluded.
+		if !(b == 0x21 || b >= 0x23 && b <= 0x7e || b >= 0x80) {
+			return "", false
+		}
+	}
+	return raw, true
+}
+
+// DownloadOptions controls a full or resumed GET. ETag must be a validated
+// strong entity-tag when supplied.
+type DownloadOptions struct {
+	Offset int64
+	ETag   string
+}
+
+// ContentRange describes a single satisfied byte range.
+type ContentRange struct{ Start, End, Total int64 }
+
+// DownloadResponse owns Body, which the caller must close.
+type DownloadResponse struct {
+	Body          io.ReadCloser
+	StatusCode    int
+	Status        string
+	ETag          string
+	ContentLength int64 // -1 when not supplied
+	ContentRange  *ContentRange
+}
+
+var contentRangeRE = regexp.MustCompile(`^bytes ([0-9]+)-([0-9]+)/([0-9]+)$`)
+
+func parseContentRange(v string) (*ContentRange, error) {
+	m := contentRangeRE.FindStringSubmatch(strings.TrimSpace(v))
+	if m == nil {
+		return nil, fmt.Errorf("invalid Content-Range %q", v)
+	}
+	vals := [3]int64{}
+	for i := range vals {
+		n, err := strconv.ParseInt(m[i+1], 10, 64)
+		if err != nil {
+			return nil, fmt.Errorf("invalid Content-Range %q: %w", v, err)
+		}
+		vals[i] = n
+	}
+	if vals[0] > vals[1] || vals[1] >= vals[2] {
+		return nil, fmt.Errorf("invalid Content-Range bounds %q", v)
+	}
+	return &ContentRange{Start: vals[0], End: vals[1], Total: vals[2]}, nil
+}
+
+// OpenDownload starts a GET and returns validated response metadata for the
+// syncer to interpret. Non-success statuses (except 401 and retried 5xx) are
+// returned with an owned body so the caller can distinguish 412 and 416.
+func (c *Client) OpenDownload(ctx context.Context, rel string, opt DownloadOptions) (*DownloadResponse, error) {
+	hdr := map[string]string{"Accept-Encoding": "identity"}
+	if opt.ETag != "" {
+		if _, ok := StrongETag(opt.ETag); !ok {
+			return nil, fmt.Errorf("invalid strong ETag %q", opt.ETag)
+		}
+		hdr["If-Match"] = opt.ETag
+	}
+	if opt.Offset < 0 {
+		return nil, fmt.Errorf("negative download offset %d", opt.Offset)
+	}
+	if opt.Offset > 0 {
+		if opt.ETag == "" {
+			return nil, errors.New("range request requires a strong ETag")
+		}
+		hdr["Range"] = fmt.Sprintf("bytes=%d-", opt.Offset)
+		hdr["If-Range"] = opt.ETag
+	}
+	resp, err := c.do(ctx, "GET", rel, hdr, "")
+	if err != nil {
+		return nil, err
+	}
+	if resp.StatusCode != http.StatusOK && resp.StatusCode != http.StatusPartialContent {
+		return &DownloadResponse{Body: resp.Body, StatusCode: resp.StatusCode, Status: resp.Status, ContentLength: -1}, nil
+	}
+	closeRejected := func(err error) (*DownloadResponse, error) {
+		return nil, errors.Join(err, resp.Body.Close())
+	}
+	encs := resp.Header.Values("Content-Encoding")
+	for _, enc := range encs {
+		if strings.TrimSpace(enc) != "" && !strings.EqualFold(strings.TrimSpace(enc), "identity") {
+			return closeRejected(fmt.Errorf("GET %q: %w %q", rel, ErrInvalidEncoding, enc))
+		}
+	}
+	if len(encs) > 1 {
+		return closeRejected(fmt.Errorf("GET %q: duplicate Content-Encoding", rel))
+	}
+	var tag string
+	tags := resp.Header.Values("ETag")
+	if len(tags) > 1 {
+		return closeRejected(fmt.Errorf("GET %q: duplicate ETag headers", rel))
+	}
+	if len(tags) == 1 {
+		tag = strings.TrimSpace(tags[0])
+	}
+	length := int64(-1)
+	lengths := resp.Header.Values("Content-Length")
+	if len(lengths) > 1 {
+		return closeRejected(fmt.Errorf("GET %q: duplicate Content-Length headers", rel))
+	}
+	if len(lengths) == 1 {
+		n, parseErr := strconv.ParseInt(strings.TrimSpace(lengths[0]), 10, 64)
+		if parseErr != nil || n < 0 {
+			return closeRejected(fmt.Errorf("GET %q: invalid Content-Length %q", rel, lengths[0]))
+		}
+		length = n
+	}
+	var cr *ContentRange
+	if resp.StatusCode == http.StatusPartialContent {
+		ranges := resp.Header.Values("Content-Range")
+		if len(ranges) > 1 {
+			return closeRejected(fmt.Errorf("GET %q: duplicate Content-Range headers", rel))
+		}
+		if len(ranges) == 1 {
+			cr, err = parseContentRange(ranges[0])
+			if err != nil {
+				return closeRejected(fmt.Errorf("GET %q: %w", rel, err))
+			}
+		}
+	}
+	return &DownloadResponse{Body: resp.Body, StatusCode: resp.StatusCode, Status: resp.Status, ETag: tag, ContentLength: length, ContentRange: cr}, nil
+}
+
 // Get starts a download. The caller must Close the returned body.
 func (c *Client) Get(ctx context.Context, rel string) (io.ReadCloser, error) {
-	resp, err := c.do(ctx, "GET", rel, nil, "")
+	resp, err := c.OpenDownload(ctx, rel, DownloadOptions{})
 	if err != nil {
 		return nil, err
 	}
 	if resp.StatusCode != http.StatusOK {
-		resp.Body.Close()
-		return nil, &StatusError{"GET", rel, resp.StatusCode, resp.Status}
+		closeErr := resp.Body.Close()
+		return nil, errors.Join(&StatusError{"GET", rel, resp.StatusCode, resp.Status}, closeErr)
 	}
 	return resp.Body, nil
 }

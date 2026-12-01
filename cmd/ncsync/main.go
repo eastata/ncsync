@@ -10,10 +10,10 @@ import (
 	"os/signal"
 	"runtime/debug"
 	"syscall"
-	"time"
 
 	"ncsync/internal/config"
 	"ncsync/internal/dav"
+	"ncsync/internal/push"
 	"ncsync/internal/state"
 	"ncsync/internal/syncer"
 )
@@ -58,32 +58,41 @@ func run(cfg *config.Config, logger *slog.Logger) int {
 	defer st.Close()
 
 	s := syncer.New(cfg, client, st, logger)
-	first := true
-	for {
-		err := s.Run(ctx)
-		switch {
-		case err == nil:
-		case ctx.Err() != nil:
-			logger.Info("shutting down")
-			return 0
-		case errors.Is(err, dav.ErrAuth) && (first || cfg.Once):
-			logger.Error("login rejected", "err", err)
-			return 1
-		default:
-			logger.Error("sync pass failed", "err", err)
-		}
-		first = false
-		if cfg.Once {
-			if err != nil {
-				return 1
-			}
-			return 0
-		}
-		select {
-		case <-ctx.Done():
-			logger.Info("shutting down")
-			return 0
-		case <-time.After(cfg.Poll):
-		}
+
+	var listener *push.Listener
+	if !cfg.Once && cfg.PushMode != config.PushModeOff {
+		listenerCtx, cancel := context.WithCancel(ctx)
+		listener = push.Start(listenerCtx, push.ListenerOptions{
+			Discovery: push.DiscoveryOptions{
+				BaseURL: cfg.URL, Username: cfg.User, Password: cfg.Password, InsecureTLS: cfg.InsecureTLS,
+			},
+			Logger: logger,
+		})
+		defer func() {
+			cancel()
+			<-listener.Done()
+		}()
 	}
+
+	err = runScheduler(ctx, schedulerOptions{
+		Run:       s.Run,
+		Listener:  listener,
+		PushMode:  cfg.PushMode,
+		Poll:      cfg.Poll,
+		Reconcile: cfg.Reconcile,
+		Once:      cfg.Once,
+		Logger:    logger,
+	})
+	if err != nil {
+		if errors.Is(err, dav.ErrAuth) {
+			logger.Error("login rejected", "err", err)
+		} else {
+			logger.Error("scheduler stopped", "err", err)
+		}
+		return 1
+	}
+	if ctx.Err() != nil {
+		logger.Info("shutting down")
+	}
+	return 0
 }

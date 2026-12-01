@@ -218,6 +218,7 @@ func setup(t *testing.T, password string) *env {
 		Dest: filepath.Join(dir, "data"), StatePath: filepath.Join(dir, "state", "s.state"),
 		Downloads: 4, Listers: 2, IdleTimeout: 5 * time.Second,
 		Delete: true, SkipE2EE: true, Verify: true,
+		Resume: false, ResumeMinBytes: 64 << 20,
 	}
 	c, err := dav.New(dav.Options{BaseURL: cfg.URL, User: cfg.User, Password: cfg.Password, Conns: 6, IdleTimeout: cfg.IdleTimeout})
 	if err != nil {
