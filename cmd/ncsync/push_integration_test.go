@@ -104,11 +104,12 @@ func (m *pushSyncDAV) ServeHTTP(w http.ResponseWriter, r *http.Request) {
 
 	w.Header().Set("Content-Type", "application/xml")
 	w.WriteHeader(http.StatusMultiStatus)
-	fmt.Fprint(w, `<?xml version="1.0"?><d:multistatus xmlns:d="DAV:"><d:response><d:href>`+integrationDAVRoot+`/</d:href><d:propstat><d:prop><d:getetag>"`+rootETag+`"</d:getetag><d:resourcetype><d:collection/></d:resourcetype></d:prop><d:status>HTTP/1.1 200 OK</d:status></d:propstat></d:response>`)
+	// Client cancellation is allowed; assertions verify the received fixture.
+	_, _ = fmt.Fprint(w, `<?xml version="1.0"?><d:multistatus xmlns:d="DAV:"><d:response><d:href>`+integrationDAVRoot+`/</d:href><d:propstat><d:prop><d:getetag>"`+rootETag+`"</d:getetag><d:resourcetype><d:collection/></d:resourcetype></d:prop><d:status>HTTP/1.1 200 OK</d:status></d:propstat></d:response>`)
 	if r.Header.Get("Depth") == "1" {
-		fmt.Fprintf(w, `<d:response><d:href>%s/note.txt</d:href><d:propstat><d:prop><d:getetag>"%s"</d:getetag><d:getcontentlength>%d</d:getcontentlength><d:getlastmodified>%s</d:getlastmodified><d:resourcetype/></d:prop><d:status>HTTP/1.1 200 OK</d:status></d:propstat></d:response>`, integrationDAVRoot, fileETag, contentSize, time.Unix(modified, 0).UTC().Format(http.TimeFormat))
+		_, _ = fmt.Fprintf(w, `<d:response><d:href>%s/note.txt</d:href><d:propstat><d:prop><d:getetag>"%s"</d:getetag><d:getcontentlength>%d</d:getcontentlength><d:getlastmodified>%s</d:getlastmodified><d:resourcetype/></d:prop><d:status>HTTP/1.1 200 OK</d:status></d:propstat></d:response>`, integrationDAVRoot, fileETag, contentSize, time.Unix(modified, 0).UTC().Format(http.TimeFormat))
 	}
-	fmt.Fprint(w, `</d:multistatus>`)
+	_, _ = fmt.Fprint(w, `</d:multistatus>`)
 }
 
 func TestPushAndRealSyncerIntegration(t *testing.T) {
@@ -121,8 +122,8 @@ func TestPushAndRealSyncerIntegration(t *testing.T) {
 	var socketCount atomic.Int32
 	var server *httptest.Server
 	server = httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
-		switch {
-		case r.URL.Path == "/ocs/v2.php/cloud/capabilities":
+		switch r.URL.Path {
+		case "/ocs/v2.php/cloud/capabilities":
 			w.Header().Set("Content-Type", "application/json")
 			payload := map[string]any{
 				"ocs": map[string]any{
@@ -139,7 +140,7 @@ func TestPushAndRealSyncerIntegration(t *testing.T) {
 				},
 			}
 			_ = json.NewEncoder(w).Encode(payload)
-		case r.URL.Path == "/push/socket":
+		case "/push/socket":
 			conn, err := upgrader.Upgrade(w, r, nil)
 			if err != nil {
 				return
@@ -229,7 +230,11 @@ func TestPushAndRealSyncerIntegration(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	defer store.Close()
+	defer func() {
+		if err := store.Close(); err != nil {
+			t.Error(err)
+		}
+	}()
 	syncerInstance := syncer.New(cfg, davClient, store, slog.New(slog.NewTextHandler(io.Discard, nil)))
 
 	initialGate := make(chan struct{})

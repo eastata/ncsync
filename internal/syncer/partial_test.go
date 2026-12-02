@@ -118,7 +118,11 @@ func TestCleanupPreservesUnknownFutureManifest(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	defer st.Close()
+	t.Cleanup(func() {
+		if err := st.Close(); err != nil {
+			t.Error(err)
+		}
+	})
 	s := New(cfg, c, st, nil)
 	s.log = slog.New(slog.NewTextHandler(io.Discard, nil))
 	scope, err := makePartialScope(c.RootIdentity(), dest, statePath)

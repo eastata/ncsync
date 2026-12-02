@@ -13,8 +13,32 @@ import (
 	"testing"
 	"time"
 
+	"ncsync/internal/resource"
+
 	"github.com/gorilla/websocket"
 )
+
+func TestOneSocketAdmissionDisablesOptionalPush(t *testing.T) {
+	plan, err := resource.Derive(resource.Requested{MemoryBudgetBytes: 256 << 20, TCPConnectionLimit: 1}, resource.Host{CPUs: 1})
+	if err != nil {
+		t.Fatal(err)
+	}
+	listener := Start(context.Background(), ListenerOptions{
+		Discovery: DiscoveryOptions{BaseURL: "https://cloud.example.test"},
+		Admission: resource.NewAdmission(plan),
+	})
+	select {
+	case <-listener.Done():
+	case <-time.After(time.Second):
+		t.Fatal("push listener did not disable promptly with one socket")
+	}
+	if err := <-listener.InitialResult(); !errors.Is(err, ErrUnavailable) {
+		t.Fatalf("disabled listener initial result = %v", err)
+	}
+	if _, ok := <-listener.StatusChanges(); ok {
+		t.Fatal("disabled listener left status stream open")
+	}
+}
 
 func TestListenerAuthenticatesReportsHintsAndAnswersPing(t *testing.T) {
 	type authFrames struct{ username, password string }
@@ -151,8 +175,7 @@ func TestListenerRejectsUnexpectedAuthenticationFrameWithoutLoggingIt(t *testing
 	const secretPayload = "server-secret-auth-error"
 	var logs lockedBuffer
 	upgrader := websocket.Upgrader{}
-	var server *httptest.Server
-	server = httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+	server := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
 		if r.URL.Path == "/ocs/v2.php/cloud/capabilities" {
 			writeOCSAt(w, "ws://"+r.Host+"/socket")
 			return
@@ -358,7 +381,7 @@ func TestListenerUsesInsecureTLSForWebSocketWhenExplicitlyEnabled(t *testing.T) 
 		if err != nil {
 			return
 		}
-		defer conn.Close()
+		defer func() { _ = conn.Close() }() // Peer cancellation may already have closed the test socket.
 		_, username, err := conn.ReadMessage()
 		if err != nil {
 			return
@@ -442,6 +465,76 @@ func TestListenerReconnectRediscoversEndpoint(t *testing.T) {
 	case <-time.After(2 * time.Second):
 		t.Fatal("recovery did not rediscover the changed endpoint")
 	}
+	cancel()
+	select {
+	case <-listener.Done():
+	case <-time.After(time.Second):
+		t.Fatal("listener did not stop after cancellation")
+	}
+}
+
+func TestListenerRefreshesRotatedCredentialsOnReconnect(t *testing.T) {
+	var password atomic.Value
+	password.Store("revoked")
+	oldCredential := make(chan struct{}, 1)
+	newCredential := make(chan struct{}, 1)
+	upgrader := websocket.Upgrader{}
+	server := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		if r.URL.Path == "/ocs/v2.php/cloud/capabilities" {
+			writeOCSAt(w, "ws://"+r.Host+"/socket")
+			return
+		}
+		conn, err := upgrader.Upgrade(w, r, nil)
+		if err != nil {
+			return
+		}
+		defer func() { _ = conn.Close() }()
+		_, username, err := conn.ReadMessage()
+		if err != nil {
+			return
+		}
+		_, supplied, err := conn.ReadMessage()
+		if err != nil || string(username) != "alice" {
+			return
+		}
+		if string(supplied) != "rotated" {
+			select {
+			case oldCredential <- struct{}{}:
+			default:
+			}
+			_ = conn.WriteControl(websocket.CloseMessage, websocket.FormatCloseMessage(4401, "rejected"), time.Now().Add(time.Second))
+			return
+		}
+		select {
+		case newCredential <- struct{}{}:
+		default:
+		}
+		_ = conn.WriteMessage(websocket.TextMessage, []byte("authenticated"))
+		_, _, _ = conn.ReadMessage()
+	}))
+	defer server.Close()
+
+	ctx, cancel := context.WithCancel(context.Background())
+	listener := Start(ctx, ListenerOptions{
+		Discovery: DiscoveryOptions{BaseURL: server.URL, Username: "alice", Password: "initial"},
+		RefreshCredentials: func(context.Context) (string, string, error) {
+			return "alice", password.Load().(string), nil
+		},
+		ReconnectMin: 10 * time.Millisecond, ReconnectMax: 20 * time.Millisecond,
+		Jitter: func(delay time.Duration) time.Duration { return delay },
+	})
+	select {
+	case <-oldCredential:
+	case <-time.After(time.Second):
+		t.Fatal("listener did not attempt authentication with its initial secret")
+	}
+	password.Store("rotated")
+	select {
+	case <-newCredential:
+	case <-time.After(time.Second):
+		t.Fatal("listener did not reload the rotated secret on reconnect")
+	}
+	waitFor(t, time.Second, listener.Ready)
 	cancel()
 	select {
 	case <-listener.Done():

@@ -35,12 +35,13 @@ func (f *resumeFixture) ServeHTTP(w http.ResponseWriter, r *http.Request) {
 	if r.Method == "PROPFIND" {
 		w.Header().Set("Content-Type", "application/xml")
 		w.WriteHeader(http.StatusMultiStatus)
-		fmt.Fprint(w, `<?xml version="1.0"?><d:multistatus xmlns:d="DAV:" xmlns:oc="http://owncloud.org/ns"><d:response><d:href>/remote.php/dav/files/alice/</d:href><d:propstat><d:prop><d:getetag>"root-v1"</d:getetag><d:resourcetype><d:collection/></d:resourcetype></d:prop><d:status>HTTP/1.1 200 OK</d:status></d:propstat></d:response>`)
+		// Fixture writes may meet client cancellation; the client assertions verify the received data.
+		_, _ = fmt.Fprint(w, `<?xml version="1.0"?><d:multistatus xmlns:d="DAV:" xmlns:oc="http://owncloud.org/ns"><d:response><d:href>/remote.php/dav/files/alice/</d:href><d:propstat><d:prop><d:getetag>"root-v1"</d:getetag><d:resourcetype><d:collection/></d:resourcetype></d:prop><d:status>HTTP/1.1 200 OK</d:status></d:propstat></d:response>`)
 		if r.Header.Get("Depth") == "1" {
 			sum := sha256.Sum256(f.data)
-			fmt.Fprintf(w, `<d:response><d:href>/remote.php/dav/files/alice/large.bin</d:href><d:propstat><d:prop><d:getetag>"file-v1"</d:getetag><d:getcontentlength>%d</d:getcontentlength><d:getlastmodified>%s</d:getlastmodified><d:resourcetype/><oc:checksums><oc:checksum>SHA256:%s</oc:checksum></oc:checksums></d:prop><d:status>HTTP/1.1 200 OK</d:status></d:propstat></d:response>`, len(f.data), time.Unix(1_700_000_000, 0).UTC().Format(http.TimeFormat), hex.EncodeToString(sum[:]))
+			_, _ = fmt.Fprintf(w, `<d:response><d:href>/remote.php/dav/files/alice/large.bin</d:href><d:propstat><d:prop><d:getetag>"file-v1"</d:getetag><d:getcontentlength>%d</d:getcontentlength><d:getlastmodified>%s</d:getlastmodified><d:resourcetype/><oc:checksums><oc:checksum>SHA256:%s</oc:checksum></oc:checksums></d:prop><d:status>HTTP/1.1 200 OK</d:status></d:propstat></d:response>`, len(f.data), time.Unix(1_700_000_000, 0).UTC().Format(http.TimeFormat), hex.EncodeToString(sum[:]))
 		}
-		fmt.Fprint(w, `</d:multistatus>`)
+		_, _ = fmt.Fprint(w, `</d:multistatus>`)
 		return
 	}
 	if r.Method != "GET" {

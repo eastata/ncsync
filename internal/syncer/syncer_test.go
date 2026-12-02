@@ -116,6 +116,7 @@ func esc(s string) string {
 }
 
 func (m *mock) writeNode(w io.Writer, p string, n *node) {
+	// Fixture writes may meet client cancellation; sync assertions verify the received data.
 	segs := strings.Split(p, "/")
 	for i := range segs {
 		segs[i] = url.PathEscape(segs[i])
@@ -127,24 +128,24 @@ func (m *mock) writeNode(w io.Writer, p string, n *node) {
 	if p == "" {
 		href = prefix + "/"
 	}
-	fmt.Fprintf(w, `<d:response><d:href>%s</d:href><d:propstat><d:prop>`, esc(href))
-	fmt.Fprintf(w, `<d:getetag>"%s"</d:getetag>`, n.etag)
-	fmt.Fprintf(w, `<d:getlastmodified>%s</d:getlastmodified>`, time.Unix(n.mtime, 0).UTC().Format(http.TimeFormat))
+	_, _ = fmt.Fprintf(w, `<d:response><d:href>%s</d:href><d:propstat><d:prop>`, esc(href))
+	_, _ = fmt.Fprintf(w, `<d:getetag>"%s"</d:getetag>`, n.etag)
+	_, _ = fmt.Fprintf(w, `<d:getlastmodified>%s</d:getlastmodified>`, time.Unix(n.mtime, 0).UTC().Format(http.TimeFormat))
 	if n.dir {
-		fmt.Fprint(w, `<d:resourcetype><d:collection/></d:resourcetype>`)
+		_, _ = fmt.Fprint(w, `<d:resourcetype><d:collection/></d:resourcetype>`)
 		if n.enc {
-			fmt.Fprint(w, `<nc:is-encrypted>1</nc:is-encrypted>`)
+			_, _ = fmt.Fprint(w, `<nc:is-encrypted>1</nc:is-encrypted>`)
 		}
 	} else {
 		sum := sha1.Sum(n.data)
-		fmt.Fprint(w, `<d:resourcetype/>`)
-		fmt.Fprintf(w, `<d:getcontentlength>%d</d:getcontentlength>`, len(n.data))
-		fmt.Fprintf(w, `<oc:checksums><oc:checksum>SHA1:%s ADLER32:00000000</oc:checksum></oc:checksums>`, hex.EncodeToString(sum[:]))
+		_, _ = fmt.Fprint(w, `<d:resourcetype/>`)
+		_, _ = fmt.Fprintf(w, `<d:getcontentlength>%d</d:getcontentlength>`, len(n.data))
+		_, _ = fmt.Fprintf(w, `<oc:checksums><oc:checksum>SHA1:%s ADLER32:00000000</oc:checksum></oc:checksums>`, hex.EncodeToString(sum[:]))
 	}
-	fmt.Fprint(w, `</d:prop><d:status>HTTP/1.1 200 OK</d:status></d:propstat>`)
+	_, _ = fmt.Fprint(w, `</d:prop><d:status>HTTP/1.1 200 OK</d:status></d:propstat>`)
 	// a second propstat with unknown props, like real servers send
-	fmt.Fprint(w, `<d:propstat><d:prop><oc:fileid/></d:prop><d:status>HTTP/1.1 404 Not Found</d:status></d:propstat>`)
-	fmt.Fprint(w, `</d:response>`)
+	_, _ = fmt.Fprint(w, `<d:propstat><d:prop><oc:fileid/></d:prop><d:status>HTTP/1.1 404 Not Found</d:status></d:propstat>`)
+	_, _ = fmt.Fprint(w, `</d:response>`)
 }
 
 func (m *mock) ServeHTTP(w http.ResponseWriter, r *http.Request) {
@@ -166,7 +167,8 @@ func (m *mock) ServeHTTP(w http.ResponseWriter, r *http.Request) {
 		}
 		w.Header().Set("Content-Type", "application/xml")
 		w.WriteHeader(http.StatusMultiStatus)
-		fmt.Fprint(w, `<?xml version="1.0"?><d:multistatus xmlns:d="DAV:" xmlns:oc="http://owncloud.org/ns" xmlns:nc="http://nextcloud.org/ns">`)
+		// Client cancellation is allowed; sync assertions verify the received fixture.
+		_, _ = fmt.Fprint(w, `<?xml version="1.0"?><d:multistatus xmlns:d="DAV:" xmlns:oc="http://owncloud.org/ns" xmlns:nc="http://nextcloud.org/ns">`)
 		m.writeNode(w, rel, n)
 		if r.Header.Get("Depth") == "1" && n.dir {
 			var names []string
@@ -180,7 +182,7 @@ func (m *mock) ServeHTTP(w http.ResponseWriter, r *http.Request) {
 				m.writeNode(w, k, m.nodes[k])
 			}
 		}
-		fmt.Fprint(w, `</d:multistatus>`)
+		_, _ = fmt.Fprint(w, `</d:multistatus>`)
 	case "GET":
 		m.gets.Add(1)
 		if !exists || n.dir {
@@ -228,7 +230,11 @@ func setup(t *testing.T, password string) *env {
 	if err != nil {
 		t.Fatal(err)
 	}
-	t.Cleanup(func() { st.Close() })
+	t.Cleanup(func() {
+		if err := st.Close(); err != nil {
+			t.Error(err)
+		}
+	})
 	log := slog.New(slog.NewTextHandler(io.Discard, nil))
 	return &env{t, m, syncer.New(cfg, c, st, log), cfg.Dest}
 }
@@ -355,12 +361,17 @@ func TestSyncScenarios(t *testing.T) {
 	e.expect("a.txt", "hello")
 
 	t.Log("7. no leftover temp files")
-	filepath.WalkDir(e.dest, func(p string, d os.DirEntry, _ error) error {
+	if err := filepath.WalkDir(e.dest, func(p string, d os.DirEntry, err error) error {
+		if err != nil {
+			return err
+		}
 		if strings.Contains(d.Name(), ".~") {
 			t.Fatalf("leftover temp file %s", p)
 		}
 		return nil
-	})
+	}); err != nil {
+		t.Fatal(err)
+	}
 }
 
 func TestBadPassword(t *testing.T) {

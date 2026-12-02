@@ -304,7 +304,7 @@ func (s *Syncer) fetchDisposable(ctx context.Context, e dav.Entry, dst string) e
 	if err != nil {
 		return err
 	}
-	defer resp.Body.Close()
+	defer func() { _ = resp.Body.Close() }() // Read-only body; copy/validation errors determine success.
 	if resp.StatusCode != http.StatusOK {
 		return &dav.StatusError{Method: "GET", Path: e.Path, Code: resp.StatusCode, Status: resp.Status}
 	}
@@ -334,17 +334,15 @@ func (s *Syncer) fetchDisposable(ctx context.Context, e dav.Entry, dst string) e
 		err = errors.New("checksum mismatch")
 	}
 	if err != nil {
-		os.Remove(tmp)
-		return err
+		return errors.Join(err, os.Remove(tmp))
 	}
 	if e.MTime > 0 {
 		t := time.Unix(e.MTime, 0)
 		_ = os.Chtimes(tmp, t, t)
 	}
-	// no per-file fsync (SD-card friendly): a crash re-downloads at worst
+	// No per-file fsync: publication is not proven durable across power loss.
 	if err := os.Rename(tmp, dst); err != nil {
-		os.Remove(tmp)
-		return err
+		return errors.Join(err, os.Remove(tmp))
 	}
 	if err := s.st.Put(e); err != nil {
 		return err

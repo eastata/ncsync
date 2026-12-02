@@ -1,4 +1,6 @@
-// Package config loads the service configuration from environment variables.
+// Package config loads validated immutable configuration generations. Config and
+// Load retain the disconnected proof-of-concept engine settings used by its tests;
+// the command-line entry point uses Generation and LoadGeneration instead.
 package config
 
 import (
@@ -21,7 +23,8 @@ const (
 	PushModeRequired PushMode = "required"
 )
 
-// Config holds all runtime settings.
+// Config holds legacy proof-of-concept engine settings. It is not used by the
+// explicit command dispatcher.
 type Config struct {
 	URL        string // Nextcloud base URL, e.g. https://cloud.example.com (no trailing slash)
 	User       string // login name
@@ -57,7 +60,8 @@ func env(key, def string) string {
 	return def
 }
 
-// Load reads and validates configuration from the environment.
+// Load reads legacy proof-of-concept settings from the environment. Production
+// commands use LoadGeneration, which applies the versioned configuration contract.
 func Load() (*Config, error) {
 	var errs []error
 	bad := func(format string, a ...any) { errs = append(errs, fmt.Errorf(format, a...)) }

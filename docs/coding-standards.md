@@ -42,8 +42,8 @@ the current implementation already satisfies them.
   provide an isolated, reproducible Nextcloud test environment and ncsync,
   readiness checks, disposable fixtures/volumes, clear setup/teardown, and a way
   to exercise real end-to-end behavior without production secrets. Test relevant
-  interruption/restart and cleanup scenarios. The existing single-service Compose
-  file is not yet this stack; creating it is a future implementation task.
+  interruption/restart and cleanup scenarios. The development stack and smoke
+  command are documented in [integration testing](integration.md).
 - Test Linux images for target architectures and relevant runtime assumptions;
   macOS Docker integration is not a substitute for device-specific tests.
 

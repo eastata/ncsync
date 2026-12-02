@@ -1,0 +1,14 @@
+{
+	servers {
+		trusted_proxies static private_ranges
+	}
+}
+
+:80 {
+	handle_path /push/* {
+		reverse_proxy notify-push:7867
+	}
+	handle {
+		reverse_proxy nextcloud:80
+	}
+}

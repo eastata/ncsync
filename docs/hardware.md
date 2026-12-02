@@ -12,6 +12,41 @@ power supplies and deployment packaging on each device before claiming support.
 
 ## Design implications
 
+### Required service allocation and workload
+
+All target profiles must be evaluated against the
+[CAP requirements](requirements.md#cap--supported-workload-and-minimum-allocation):
+up to 4 TiB of live content, 200,000 small files across folders plus large files up
+to 4 GiB, using a minimum allocation of **256 MiB and one logical CPU core**.
+Binary units deliberately cover the requested TB/GB/MB sizes conservatively.
+This allocation is for ncsync, not the entire host. No swap, spare host cores or
+unused host RAM may be assumed to satisfy the baseline. Default automatic
+parallelism may use available cores, but must respect the service's actual
+allocation rather than assume all physical device resources are available.
+
+The proposed default is a **1 GiB** total memory budget and **unlimited network
+bandwidth**, with optional restrictions. The minimum-resource profile must work
+when explicitly set to **256 MiB**. Both use a smaller derived Go soft limit.
+CPU/worker/request/connection options default to automatic allocation-aware
+operation, with no fixed application-imposed CPU/parallelism cap; explicit options
+can restrict them. Automatic work admission stays bounded by available resources.
+See the
+[resource profile](production-architecture.md#minimum-resource-profile-and-performance-evaluation)
+for shared limits, bandwidth defaults and measurement gates. Runtime-managed OS
+threads can exceed the number of executing Go threads; they must not grow with
+the number of files. Enforce CPU/memory allocation through the actual supervisor
+and test container-charged memory, including charged file cache, on the device.
+Budgets above 1 GiB must permit demand-driven growth of bounded caches/work
+batches where beneficial, with automatic concurrency adapting to available
+resources while respecting any explicit CPU or connection restrictions.
+
+Provision storage larger than live content plus working/recovery overhead. A
+4 TiB dataset is larger than a marketed 4 TB drive. The maximum-file requirement
+also rules out FAT32 for full-envelope support: its maximum file is 4 GiB minus
+one byte. These are production acceptance targets, not current support claims.
+
+### Platform implications
+
 - Publish or test multi-architecture images, preferably cross-compiled on the
   build host. Do not assume x86, a shell, root privileges, Docker CLI, Compose,
   systemd, or a writable container root at runtime.

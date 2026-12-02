@@ -83,7 +83,7 @@ func (s *Syncer) fetchResumable(ctx context.Context, e dav.Entry, dst string, ca
 		}
 		return err
 	}
-	defer resp.Body.Close()
+	defer func() { _ = resp.Body.Close() }() // Read-only body; copy/validation errors determine success.
 	if resp.StatusCode == http.StatusPreconditionFailed || resp.StatusCode == http.StatusRequestedRangeNotSatisfiable {
 		if p != nil {
 			return errors.Join(&dav.StatusError{Method: "GET", Path: e.Path, Code: resp.StatusCode, Status: resp.Status}, p.remove())
@@ -142,7 +142,6 @@ func (s *Syncer) fetchResumable(ctx context.Context, e dav.Entry, dst string, ca
 			if err := p.reset(freshHash); err != nil {
 				return errors.Join(err, p.close())
 			}
-			h = p.serverHash
 			s.log.Debug("server ignored Range; restarted from zero", "path", e.Path)
 		}
 	}

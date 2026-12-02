@@ -15,6 +15,9 @@ import (
 	"strconv"
 	"strings"
 	"time"
+
+	"ncsync/internal/controller"
+	"ncsync/internal/resource"
 )
 
 // ErrAuth is returned on HTTP 401.
@@ -26,15 +29,33 @@ var ErrInvalidEncoding = errors.New("invalid download content encoding")
 
 // StatusError is an unexpected HTTP status.
 type StatusError struct {
-	Method string
-	Path   string
-	Code   int
-	Status string
+	Method     string
+	Path       string
+	Code       int
+	Status     string
+	RetryDelay time.Duration
 }
 
 func (e *StatusError) Error() string {
 	return fmt.Sprintf("%s %q: unexpected status %s", e.Method, e.Path, e.Status)
 }
+
+// RetryAfter returns the server-directed delay, when present.
+func (e *StatusError) RetryAfter() time.Duration { return e.RetryDelay }
+
+// RequestError keeps the network cause available for errors.Is/As while
+// omitting the request URL and any URL userinfo from its rendered message.
+type RequestError struct {
+	Method string
+	Path   string
+	Cause  error
+}
+
+func (e *RequestError) Error() string {
+	return fmt.Sprintf("%s %q: request failed", e.Method, e.Path)
+}
+
+func (e *RequestError) Unwrap() error { return e.Cause }
 
 // Entry describes one remote file or directory. Path is relative to the sync
 // root, without leading or trailing slash ("" is the root itself).
@@ -53,25 +74,28 @@ type Entry struct {
 
 // Options configure the client.
 type Options struct {
-	BaseURL     string // https://cloud.example.com
-	User        string
-	Password    string
-	RemotePath  string // optional sub-folder
-	Conns       int    // expected parallelism (sizes the idle connection pool)
-	IdleTimeout time.Duration
-	InsecureTLS bool
+	BaseURL        string // https://cloud.example.com
+	User           string
+	Password       string
+	RemotePath     string // optional sub-folder
+	Conns          int    // expected parallelism (sizes the idle connection pool)
+	IdleTimeout    time.Duration
+	InsecureTLS    bool
+	PasswordSource func(context.Context) (string, error)
+	DialContext    func(context.Context, string, string) (net.Conn, error)
+	Admission      *resource.Admission
 }
 
 // Client talks to /remote.php/dav/files/<user>/.
 type Client struct {
-	hc           *http.Client
-	root         string // full URL of the sync root, no trailing slash
-	rootPath     string // decoded URL path of the sync root
-	rootIdentity string // credential-free root URL used to scope local partials
-	user, pw     string
-	idle         time.Duration
-	backoff      time.Duration
-	attempts     int
+	hc             *http.Client
+	root           string // full URL of the sync root, no trailing slash
+	rootPath       string // decoded URL path of the sync root
+	rootIdentity   string // credential-free root URL used to scope local partials
+	user, pw       string
+	passwordSource func(context.Context) (string, error)
+	idle           time.Duration
+	admission      *resource.Admission
 }
 
 // New builds a client.
@@ -102,9 +126,19 @@ func New(o Options) (*Client, error) {
 	identityURL.RawQuery = ""
 	identityURL.ForceQuery = false
 	identityURL.Fragment = ""
+	dialContext := o.DialContext
+	if o.Admission != nil {
+		if dialContext == nil {
+			dialContext = o.Admission.DialContext
+		} else {
+			dialContext = o.Admission.TrackDialContext(dialContext)
+		}
+	} else if dialContext == nil {
+		dialContext = (&net.Dialer{Timeout: 15 * time.Second, KeepAlive: 30 * time.Second}).DialContext
+	}
 	tr := &http.Transport{
 		Proxy:                 http.ProxyFromEnvironment,
-		DialContext:           (&net.Dialer{Timeout: 15 * time.Second, KeepAlive: 30 * time.Second}).DialContext,
+		DialContext:           dialContext,
 		ForceAttemptHTTP2:     true,
 		MaxIdleConns:          o.Conns * 2,
 		MaxIdleConnsPerHost:   o.Conns,
@@ -116,15 +150,15 @@ func New(o Options) (*Client, error) {
 		tr.TLSClientConfig = &tls.Config{InsecureSkipVerify: true} //nolint:gosec // explicit opt-in
 	}
 	return &Client{
-		hc:           &http.Client{Transport: tr}, // no global timeout (large files); idle timeout is used instead
-		root:         root,
-		rootPath:     rootURL.Path,
-		rootIdentity: strings.TrimRight(identityURL.String(), "/"),
-		user:         o.User,
-		pw:           o.Password,
-		idle:         o.IdleTimeout,
-		backoff:      time.Second,
-		attempts:     4,
+		hc:             &http.Client{Transport: tr}, // no global timeout (large files); idle timeout is used instead
+		root:           root,
+		rootPath:       rootURL.Path,
+		rootIdentity:   strings.TrimRight(identityURL.String(), "/"),
+		user:           o.User,
+		pw:             o.Password,
+		passwordSource: o.PasswordSource,
+		idle:           o.IdleTimeout,
+		admission:      o.Admission,
 	}, nil
 }
 
@@ -158,15 +192,26 @@ func (c *Client) urlFor(rel string) string {
 // idleBody cancels the request if a single Read blocks for longer than idle.
 type idleBody struct {
 	io.ReadCloser
-	timer  *time.Timer
-	cancel context.CancelFunc
-	idle   time.Duration
+	timer     *time.Timer
+	cancel    context.CancelFunc
+	idle      time.Duration
+	ctx       context.Context
+	admission *resource.Admission
+	release   func()
 }
 
 func (b *idleBody) Read(p []byte) (int, error) {
+	if b.admission != nil && len(p) > b.admission.ReadChunkLimit() {
+		p = p[:b.admission.ReadChunkLimit()]
+	}
 	b.timer.Reset(b.idle)
 	n, err := b.ReadCloser.Read(p)
 	b.timer.Stop()
+	if n > 0 && b.admission != nil {
+		if waitErr := b.admission.WaitNetwork(b.ctx, int64(n)); waitErr != nil {
+			return n, waitErr
+		}
+	}
 	return n, err
 }
 
@@ -174,77 +219,93 @@ func (b *idleBody) Close() error {
 	b.timer.Stop()
 	err := b.ReadCloser.Close()
 	b.cancel()
+	if b.release != nil {
+		b.release()
+	}
 	return err
 }
 
-func retryAfter(resp *http.Response) time.Duration {
-	if s, err := strconv.Atoi(resp.Header.Get("Retry-After")); err == nil && s > 0 {
-		if s > 60 {
-			s = 60
-		}
-		return time.Duration(s) * time.Second
-	}
-	return 0
-}
-
-// do performs a request, retrying on network errors, 429 and 502-504.
+// do performs one request. Dependency retries belong to the controller so
+// parallel workers and a whole-pass retry do not multiply request retries.
 func (c *Client) do(ctx context.Context, method, rel string, hdr map[string]string, body string) (*http.Response, error) {
-	var lastErr error
-	delay := c.backoff
-	for attempt := 1; attempt <= c.attempts; attempt++ {
-		if attempt > 1 {
-			select {
-			case <-ctx.Done():
-				return nil, ctx.Err()
-			case <-time.After(delay):
-			}
-			delay *= 2
-		}
-		rctx, cancel := context.WithCancel(ctx)
-		timer := time.AfterFunc(c.idle, cancel) // covers connect + waiting for headers
-		var rd io.Reader
-		if body != "" {
-			rd = strings.NewReader(body)
-		}
-		req, err := http.NewRequestWithContext(rctx, method, c.urlFor(rel), rd)
-		if err != nil {
-			timer.Stop()
-			cancel()
+	if err := ctx.Err(); err != nil {
+		return nil, err
+	}
+	if body != "" && c.admission != nil {
+		if err := c.admission.WaitNetwork(ctx, int64(len(body))); err != nil {
 			return nil, err
 		}
-		req.SetBasicAuth(c.user, c.pw)
-		for k, v := range hdr {
-			req.Header.Set(k, v)
-		}
-		resp, err := c.hc.Do(req)
-		timer.Stop()
-		if err != nil {
-			cancel()
-			if ctx.Err() != nil {
-				return nil, ctx.Err()
-			}
-			lastErr = err
-			continue
-		}
-		switch resp.StatusCode {
-		case http.StatusUnauthorized:
-			resp.Body.Close()
-			cancel()
-			return nil, ErrAuth
-		case http.StatusTooManyRequests, http.StatusBadGateway, http.StatusServiceUnavailable, http.StatusGatewayTimeout:
-			lastErr = fmt.Errorf("%s %q: %s", method, rel, resp.Status)
-			if ra := retryAfter(resp); ra > delay {
-				delay = ra
-			}
-			resp.Body.Close()
-			cancel()
-			continue
-		}
-		resp.Body = &idleBody{ReadCloser: resp.Body, timer: timer, cancel: cancel, idle: c.idle}
-		return resp, nil
 	}
-	return nil, fmt.Errorf("%s %q failed after %d attempts: %w", method, rel, c.attempts, lastErr)
+	var releaseRequest func()
+	if c.admission != nil {
+		var err error
+		releaseRequest, err = c.admission.AcquireDataRequest(ctx)
+		if err != nil {
+			return nil, err
+		}
+	}
+	keepRequestPermit := false
+	defer func() {
+		if !keepRequestPermit && releaseRequest != nil {
+			releaseRequest()
+		}
+	}()
+	password := c.pw
+	if c.passwordSource != nil {
+		var err error
+		password, err = c.passwordSource(ctx)
+		if err != nil {
+			return nil, errors.New("refresh DAV password failed")
+		}
+	}
+	rctx, cancel := context.WithCancel(ctx)
+	timer := time.AfterFunc(c.idle, cancel) // covers connect + waiting for headers
+	var rd io.Reader
+	if body != "" {
+		rd = strings.NewReader(body)
+	}
+	req, err := http.NewRequestWithContext(rctx, method, c.urlFor(rel), rd)
+	if err != nil {
+		timer.Stop()
+		cancel()
+		return nil, err
+	}
+	req.SetBasicAuth(c.user, password)
+	for k, v := range hdr {
+		req.Header.Set(k, v)
+	}
+	resp, err := c.hc.Do(req)
+	timer.Stop()
+	if err != nil {
+		cancel()
+		if ctx.Err() != nil {
+			return nil, ctx.Err()
+		}
+		c.hc.CloseIdleConnections()
+		return nil, &RequestError{Method: method, Path: rel, Cause: err}
+	}
+	switch resp.StatusCode {
+	case http.StatusUnauthorized:
+		_ = resp.Body.Close() // Discarded response; authentication is the actionable error.
+		cancel()
+		return nil, ErrAuth
+	case http.StatusTooManyRequests, http.StatusBadGateway, http.StatusServiceUnavailable, http.StatusGatewayTimeout:
+		delay := controller.HTTPRetryAfter(resp.Header, time.Now())
+		_ = resp.Body.Close()
+		cancel()
+		return nil, &StatusError{Method: method, Path: rel, Code: resp.StatusCode, Status: resp.Status, RetryDelay: delay}
+	}
+	resp.Body = &idleBody{
+		ReadCloser: resp.Body, timer: timer, cancel: cancel, idle: c.idle,
+		ctx: rctx, admission: c.admission, release: releaseRequest,
+	}
+	keepRequestPermit = true
+	return resp, nil
 }
+
+// CloseIdleConnections retires stale pooled connections after dependency
+// failures or a credential generation change. Active transfers are unaffected.
+func (c *Client) CloseIdleConnections() { c.hc.CloseIdleConnections() }
 
 const propfindBody = `<?xml version="1.0" encoding="utf-8"?>
 <d:propfind xmlns:d="DAV:" xmlns:oc="http://owncloud.org/ns" xmlns:nc="http://nextcloud.org/ns"><d:prop>
@@ -305,10 +366,10 @@ func (c *Client) List(ctx context.Context, rel string, depth int) ([]Entry, erro
 	if err != nil {
 		return nil, err
 	}
-	defer resp.Body.Close()
+	defer func() { _ = resp.Body.Close() }() // Read-only body; decoding/status errors take precedence.
 	if resp.StatusCode != http.StatusMultiStatus {
 		_, _ = io.Copy(io.Discard, io.LimitReader(resp.Body, 4096))
-		return nil, &StatusError{"PROPFIND", rel, resp.StatusCode, resp.Status}
+		return nil, &StatusError{Method: "PROPFIND", Path: rel, Code: resp.StatusCode, Status: resp.Status}
 	}
 	var ms multistatus
 	if err := xml.NewDecoder(resp.Body).Decode(&ms); err != nil {
@@ -374,7 +435,7 @@ func StrongETag(raw string) (string, bool) {
 	for _, b := range []byte(raw[1 : len(raw)-1]) {
 		// RFC 9110 etagc: %x21 / %x23-7E / obs-text. Quotes, controls,
 		// spaces, and DEL are excluded.
-		if !(b == 0x21 || b >= 0x23 && b <= 0x7e || b >= 0x80) {
+		if b != 0x21 && (b < 0x23 || b > 0x7e) && b < 0x80 {
 			return "", false
 		}
 	}
@@ -506,7 +567,7 @@ func (c *Client) Get(ctx context.Context, rel string) (io.ReadCloser, error) {
 	}
 	if resp.StatusCode != http.StatusOK {
 		closeErr := resp.Body.Close()
-		return nil, errors.Join(&StatusError{"GET", rel, resp.StatusCode, resp.Status}, closeErr)
+		return nil, errors.Join(&StatusError{Method: "GET", Path: rel, Code: resp.StatusCode, Status: resp.Status}, closeErr)
 	}
 	return resp.Body, nil
 }

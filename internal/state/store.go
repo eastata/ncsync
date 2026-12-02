@@ -2,14 +2,14 @@
 //
 // It is an in-memory index backed by an append-only JSON-lines log. Writes are
 // buffered and fsynced every couple of seconds, which is gentle on SD cards.
-// A crash can only lose the tail of the log; because a directory record is
-// written after all of its children, any log prefix is a consistent state and
-// the worst case is that some files are downloaded again.
+// This PoC log is not a crash-safe filesystem transaction protocol. Background
+// flush errors, corrupt-line replay and publication ordering remain limitations.
 package state
 
 import (
 	"bufio"
 	"encoding/json"
+	"errors"
 	"fmt"
 	"os"
 	"path/filepath"
@@ -60,8 +60,7 @@ func Open(path string) (*Store, error) {
 		return nil, err
 	}
 	if err := lockFile(lf); err != nil {
-		lf.Close()
-		return nil, fmt.Errorf("state is in use by another ncsync process: %w", err)
+		return nil, errors.Join(fmt.Errorf("state is in use by another ncsync process: %w", err), lf.Close())
 	}
 	s := &Store{
 		recs:  make(map[string]dav.Entry),
@@ -72,19 +71,16 @@ func Open(path string) (*Store, error) {
 	}
 	needCompact, err := s.load(path)
 	if err != nil {
-		lf.Close()
-		return nil, err
+		return nil, errors.Join(err, lf.Close())
 	}
 	if needCompact || s.lines > 2*len(s.recs)+1000 {
 		if err := s.compact(path); err != nil {
-			lf.Close()
-			return nil, err
+			return nil, errors.Join(err, lf.Close())
 		}
 	}
 	f, err := os.OpenFile(path, os.O_CREATE|os.O_WRONLY|os.O_APPEND, 0o644)
 	if err != nil {
-		lf.Close()
-		return nil, err
+		return nil, errors.Join(err, lf.Close())
 	}
 	s.f = f
 	s.bw = bufio.NewWriterSize(f, 64<<10)
@@ -102,7 +98,7 @@ func (s *Store) load(path string) (needCompact bool, err error) {
 	if err != nil {
 		return false, err
 	}
-	defer f.Close()
+	defer func() { err = errors.Join(err, f.Close()) }()
 
 	sc := bufio.NewScanner(f)
 	sc.Buffer(make([]byte, 64<<10), 4<<20)
@@ -144,17 +140,14 @@ func (s *Store) compact(path string) error {
 	for _, e := range s.recs {
 		e := e
 		if err := enc.Encode(line{R: &e}); err != nil {
-			f.Close()
-			return err
+			return errors.Join(err, f.Close())
 		}
 	}
 	if err := bw.Flush(); err != nil {
-		f.Close()
-		return err
+		return errors.Join(err, f.Close())
 	}
 	if err := f.Sync(); err != nil {
-		f.Close()
-		return err
+		return errors.Join(err, f.Close())
 	}
 	if err := f.Close(); err != nil {
 		return err
@@ -310,6 +303,5 @@ func (s *Store) Close() error {
 	if e := s.f.Close(); err == nil {
 		err = e
 	}
-	s.lockF.Close() // releases the flock
-	return err
+	return errors.Join(err, s.lockF.Close()) // releases the flock
 }

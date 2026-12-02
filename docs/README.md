@@ -8,6 +8,9 @@ documents needed for the task:
 | --- | --- |
 | Any change | [Agent rules](agent-rules.md), [coding standards](coding-standards.md) |
 | Product behavior, resilience, resources | [Goal and requirements](requirements.md) |
+| Execute a production refactor step | [Plan/session rules](refactoring-plan.md), [progress/handoffs](refactor-progress.md), then only the selected stage card and its scoped inputs |
+| Run the isolated real-Nextcloud stack | [Integration testing](integration.md) |
+| Investigate a production failure/design | Relevant sections of [operational cases](operational-issues.md), [case-by-case review](operational-review.md) and [proposed architecture](production-architecture.md) |
 | Containers, builds, storage or performance | [Target hardware](hardware.md), [requirements](requirements.md) |
 | Navigating or changing existing behavior | [Current architecture](architecture.md) and the linked code |
 | Unfamiliar project terminology | [Vocabulary](vocabulary.md) |

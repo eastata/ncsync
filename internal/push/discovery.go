@@ -3,6 +3,7 @@
 package push
 
 import (
+	"bytes"
 	"context"
 	"crypto/tls"
 	"encoding/json"
@@ -15,6 +16,9 @@ import (
 	"net/url"
 	"strings"
 	"time"
+
+	"ncsync/internal/controller"
+	"ncsync/internal/resource"
 
 	"github.com/gorilla/websocket"
 )
@@ -46,7 +50,14 @@ type DiscoveryOptions struct {
 	HTTPClient       *http.Client
 	Timeout          time.Duration
 	MaxResponseBytes int64
+	Admission        *resource.Admission
 }
+
+type transientError struct{ retryDelay time.Duration }
+
+func (e *transientError) Error() string             { return ErrTransient.Error() }
+func (e *transientError) Unwrap() error             { return ErrTransient }
+func (e *transientError) RetryAfter() time.Duration { return e.retryDelay }
 
 // Discover finds the advertised WebSocket endpoint. It never includes
 // credentials, response bodies, or the endpoint URL in returned errors.
@@ -71,8 +82,15 @@ func Discover(ctx context.Context, opts DiscoveryOptions) (endpoint *url.URL, re
 		return nil, fmt.Errorf("%w: invalid Nextcloud base URL", ErrMalformed)
 	}
 
-	requestCtx, cancel := context.WithTimeout(ctx, timeout)
+	requestCtx, cancel := context.WithCancel(ctx)
 	defer cancel()
+	if opts.Admission != nil {
+		releaseRequest, acquireErr := opts.Admission.AcquireRequest(requestCtx)
+		if acquireErr != nil {
+			return nil, acquireErr
+		}
+		defer releaseRequest()
+	}
 	req, err := http.NewRequestWithContext(requestCtx, http.MethodGet, capabilitiesURL.String(), nil)
 	if err != nil {
 		return nil, fmt.Errorf("%w: could not create OCS request", ErrMalformed)
@@ -81,8 +99,14 @@ func Discover(ctx context.Context, opts DiscoveryOptions) (endpoint *url.URL, re
 	req.Header.Set("Accept", "application/json")
 	req.Header.Set("OCS-APIRequest", "true")
 
-	client := discoveryHTTPClient(opts.HTTPClient, opts.InsecureTLS)
+	client := discoveryHTTPClient(opts.HTTPClient, opts.InsecureTLS, opts.Admission)
+	if opts.HTTPClient == nil {
+		defer client.CloseIdleConnections()
+	}
+	requestTimer := time.AfterFunc(timeout, cancel)
+	defer requestTimer.Stop()
 	resp, err := client.Do(req)
+	requestTimer.Stop()
 	if err != nil {
 		if ctx.Err() != nil {
 			return nil, ctx.Err()
@@ -92,17 +116,20 @@ func Discover(ctx context.Context, opts DiscoveryOptions) (endpoint *url.URL, re
 		}
 		return nil, fmt.Errorf("%w: request failed", ErrTransient)
 	}
-	defer resp.Body.Close()
+	defer func() { _ = resp.Body.Close() }() // Read-only body; status/decode errors determine discovery outcome.
 
 	if resp.StatusCode == http.StatusUnauthorized || resp.StatusCode == http.StatusForbidden {
 		return nil, ErrAuthentication
 	}
 	if resp.StatusCode < 200 || resp.StatusCode >= 300 {
-		return nil, fmt.Errorf("%w: OCS returned HTTP %d", ErrTransient, resp.StatusCode)
+		return nil, &transientError{retryDelay: controller.HTTPRetryAfter(resp.Header, time.Now())}
 	}
 
-	body, err := io.ReadAll(io.LimitReader(resp.Body, limit+1))
+	body, err := readOCSBody(ctx, requestCtx, cancel, resp.Body, limit, timeout, opts.Admission)
 	if err != nil {
+		if errors.Is(err, ErrMalformed) {
+			return nil, err
+		}
 		if ctx.Err() != nil {
 			return nil, ctx.Err()
 		}
@@ -111,7 +138,6 @@ func Discover(ctx context.Context, opts DiscoveryOptions) (endpoint *url.URL, re
 	if int64(len(body)) > limit {
 		return nil, fmt.Errorf("%w: OCS response exceeds size limit", ErrMalformed)
 	}
-
 	var payload ocsResponse
 	if err := json.Unmarshal(body, &payload); err != nil || payload.OCS == nil {
 		return nil, fmt.Errorf("%w: invalid OCS JSON", ErrMalformed)
@@ -138,6 +164,43 @@ func Discover(ctx context.Context, opts DiscoveryOptions) (endpoint *url.URL, re
 		return nil, fmt.Errorf("%w: invalid advertised WebSocket URL", ErrMalformed)
 	}
 	return endpoint, nil
+}
+
+func readOCSBody(ctx, requestCtx context.Context, cancel context.CancelFunc, source io.Reader, limit int64, idleTimeout time.Duration, admission *resource.Admission) ([]byte, error) {
+	chunkSize := 32 << 10
+	if admission != nil {
+		chunkSize = min(chunkSize, admission.ReadChunkLimit())
+	}
+	buffer := bytes.NewBuffer(make([]byte, 0, min(limit, int64(chunkSize))))
+	chunk := make([]byte, chunkSize)
+	for {
+		timer := time.AfterFunc(idleTimeout, cancel)
+		n, readErr := source.Read(chunk)
+		timer.Stop()
+		if n > 0 {
+			if int64(buffer.Len())+int64(n) > limit {
+				return nil, fmt.Errorf("%w: OCS response exceeds size limit", ErrMalformed)
+			}
+			_, _ = buffer.Write(chunk[:n])
+			if admission != nil {
+				if err := admission.WaitNetwork(ctx, int64(n)); err != nil {
+					return nil, err
+				}
+			}
+		}
+		if readErr != nil {
+			if errors.Is(readErr, io.EOF) {
+				return buffer.Bytes(), nil
+			}
+			if requestCtx.Err() != nil {
+				return nil, requestCtx.Err()
+			}
+			return nil, readErr
+		}
+		if requestCtx.Err() != nil {
+			return nil, requestCtx.Err()
+		}
+	}
 }
 
 type ocsResponse struct {
@@ -185,7 +248,7 @@ func validateEndpoint(source *url.URL, raw string) (*url.URL, error) {
 	return endpoint, nil
 }
 
-func discoveryHTTPClient(injected *http.Client, insecureTLS bool) *http.Client {
+func discoveryHTTPClient(injected *http.Client, insecureTLS bool, admission *resource.Admission) *http.Client {
 	var client http.Client
 	if injected != nil {
 		client = *injected
@@ -217,6 +280,25 @@ func discoveryHTTPClient(injected *http.Client, insecureTLS bool) *http.Client {
 			transport.TLSClientConfig = &tls.Config{InsecureSkipVerify: true} //nolint:gosec // explicit opt-in
 		}
 		client.Transport = transport
+	}
+	if admission != nil {
+		transport, ok := client.Transport.(*http.Transport)
+		if client.Transport == nil {
+			transport, ok = http.DefaultTransport.(*http.Transport)
+		}
+		if ok {
+			transport = transport.Clone()
+			if injected == nil {
+				transport.DialContext = admission.DialContext
+			} else {
+				baseDial := transport.DialContext
+				if baseDial == nil {
+					baseDial = (&net.Dialer{Timeout: 15 * time.Second, KeepAlive: 30 * time.Second}).DialContext
+				}
+				transport.DialContext = admission.TrackDialContext(baseDial)
+			}
+			client.Transport = transport
+		}
 	}
 
 	previousRedirect := client.CheckRedirect

@@ -10,7 +10,34 @@ import (
 	"strings"
 	"testing"
 	"time"
+
+	"ncsync/internal/resource"
 )
+
+func TestDiscoverThrottleDoesNotUseNetworkIdleTimeout(t *testing.T) {
+	server := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, _ *http.Request) {
+		writeOCS(t, w, "wss://push.example.test/socket")
+	}))
+	defer server.Close()
+	plan, err := resource.Derive(resource.Requested{MemoryBudgetBytes: 256 << 20, NetworkBytesPerSecond: 100}, resource.Host{CPUs: 1})
+	if err != nil {
+		t.Fatal(err)
+	}
+	admission := resource.NewAdmission(plan)
+	if err := admission.WaitNetwork(context.Background(), 1<<20); err != nil {
+		t.Fatal(err)
+	}
+	started := time.Now()
+	_, err = Discover(context.Background(), DiscoveryOptions{
+		BaseURL: server.URL, Timeout: 20 * time.Millisecond, Admission: admission,
+	})
+	if err != nil {
+		t.Fatalf("rate-limited OCS discovery failed: %v", err)
+	}
+	if elapsed := time.Since(started); elapsed < time.Second {
+		t.Fatalf("fixture did not exercise a throttle wait: %s", elapsed)
+	}
+}
 
 func TestDiscoverUsesOCSRequestAndPreservesInstallPathAndEndpointQuery(t *testing.T) {
 	var gotPath, gotUser, gotPassword, gotAccept, gotOCS string
@@ -154,6 +181,25 @@ func TestDiscoverBoundsResponseAndRequestTime(t *testing.T) {
 			t.Fatalf("Discover() error = %v, want ErrTransient", err)
 		}
 	})
+}
+
+func TestDiscoverPreservesLongRetryAfter(t *testing.T) {
+	server := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, _ *http.Request) {
+		w.Header().Set("Retry-After", "900")
+		w.WriteHeader(http.StatusServiceUnavailable)
+	}))
+	defer server.Close()
+	_, err := Discover(context.Background(), DiscoveryOptions{BaseURL: server.URL})
+	if !errors.Is(err, ErrTransient) {
+		t.Fatalf("Discover() error = %v, want transient", err)
+	}
+	var retryAfter interface{ RetryAfter() time.Duration }
+	if !errors.As(err, &retryAfter) {
+		t.Fatalf("Discover() error %T does not expose Retry-After", err)
+	}
+	if got := retryAfter.RetryAfter(); got != 15*time.Minute {
+		t.Fatalf("Retry-After = %s, want 15m", got)
+	}
 }
 
 func TestDiscoverHonoursInsecureTLS(t *testing.T) {

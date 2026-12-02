@@ -11,6 +11,9 @@ import (
 	"sync/atomic"
 	"time"
 
+	"ncsync/internal/controller"
+	"ncsync/internal/resource"
+
 	"github.com/gorilla/websocket"
 )
 
@@ -21,7 +24,7 @@ const (
 	defaultLivenessLimit       = 90 * time.Second
 	defaultUnavailableRetry    = 5 * time.Minute
 	defaultReconnectMin        = time.Second
-	defaultReconnectMax        = time.Minute
+	defaultReconnectMax        = 5 * time.Minute
 	defaultStableConnection    = 30 * time.Second
 	maxPushMessageBytes        = 64 << 10
 )
@@ -32,6 +35,7 @@ const (
 // Non-positive timing values select bounded defaults.
 type ListenerOptions struct {
 	Discovery             DiscoveryOptions
+	RefreshCredentials    func(context.Context) (username, password string, err error)
 	Dialer                *websocket.Dialer
 	Logger                *slog.Logger
 	DialTimeout           time.Duration
@@ -44,7 +48,8 @@ type ListenerOptions struct {
 	StableConnection      time.Duration
 	// Jitter, when set, maps a reconnect delay to its jittered delay. It is
 	// primarily useful for deterministic lifecycle tests.
-	Jitter func(time.Duration) time.Duration
+	Jitter    func(time.Duration) time.Duration
+	Admission *resource.Admission
 }
 
 // Listener runs the push connection independently of synchronization. Hints
@@ -70,6 +75,13 @@ func Start(ctx context.Context, options ListenerOptions) *Listener {
 		initial: make(chan error, 1),
 		done:    make(chan struct{}),
 		options: options.withDefaults(),
+	}
+	if listener.options.Admission != nil && !listener.options.Admission.Plan().PushEnabled {
+		listener.initial <- ErrUnavailable
+		close(listener.initial)
+		close(listener.status)
+		close(listener.done)
+		return listener
 	}
 	go func() {
 		defer close(listener.done)
@@ -102,6 +114,12 @@ func (l *Listener) Ready() bool { return l.ready.Load() }
 func (l *Listener) Done() <-chan struct{} { return l.done }
 
 func (o ListenerOptions) withDefaults() ListenerOptions {
+	if o.Admission == nil {
+		o.Admission = o.Discovery.Admission
+	}
+	if o.Discovery.Admission == nil {
+		o.Discovery.Admission = o.Admission
+	}
 	if o.Logger == nil {
 		o.Logger = slog.Default()
 	}
@@ -110,6 +128,18 @@ func (o ListenerOptions) withDefaults() ListenerOptions {
 	} else {
 		dialer := *o.Dialer
 		o.Dialer = &dialer
+	}
+	if o.Admission != nil {
+		baseDial := o.Dialer.NetDialContext
+		if baseDial == nil {
+			baseDial = o.Admission.DialContext
+		} else {
+			customDial := baseDial
+			baseDial = o.Admission.TrackDialContext(func(ctx context.Context, network, address string) (net.Conn, error) {
+				return customDial(ctx, network, address)
+			})
+		}
+		o.Dialer.NetDialContext = baseDial
 	}
 	if o.DialTimeout <= 0 {
 		o.DialTimeout = defaultDialTimeout
@@ -123,13 +153,13 @@ func (o ListenerOptions) withDefaults() ListenerOptions {
 	if o.LivenessTimeout <= 0 {
 		o.LivenessTimeout = defaultLivenessLimit
 	}
-	if o.UnavailableRetry <= 0 {
+	if o.UnavailableRetry <= 0 || o.UnavailableRetry > controller.MaximumBackoff {
 		o.UnavailableRetry = defaultUnavailableRetry
 	}
 	if o.ReconnectMin <= 0 {
 		o.ReconnectMin = defaultReconnectMin
 	}
-	if o.ReconnectMax <= 0 || o.ReconnectMax < o.ReconnectMin {
+	if o.ReconnectMax <= 0 || o.ReconnectMax > controller.MaximumBackoff || o.ReconnectMax < o.ReconnectMin {
 		o.ReconnectMax = defaultReconnectMax
 		if o.ReconnectMax < o.ReconnectMin {
 			o.ReconnectMax = o.ReconnectMin
@@ -142,32 +172,48 @@ func (o ListenerOptions) withDefaults() ListenerOptions {
 }
 
 func (l *Listener) reconnect(ctx context.Context) {
-	backoff := l.options.ReconnectMin
+	policy := controller.RetryPolicy{Min: l.options.ReconnectMin, Max: l.options.ReconnectMax, Jitter: l.jitter}
 	for ctx.Err() == nil {
-		endpoint, err := Discover(ctx, l.options.Discovery)
+		discovery := l.options.Discovery
+		var err error
+		if l.options.RefreshCredentials != nil {
+			discovery.Username, discovery.Password, err = l.options.RefreshCredentials(ctx)
+			if err != nil {
+				// Keep callback errors opaque: credential providers must never leak
+				// secret contents through listener diagnostics.
+				err = ErrTransient
+			}
+		}
+		var endpoint *url.URL
+		if err == nil {
+			endpoint, err = Discover(ctx, discovery)
+		}
 		if err != nil {
 			l.reportInitial(err)
 			if ctx.Err() != nil {
 				break
 			}
 			if errors.Is(err, ErrUnavailable) {
-				l.options.Logger.Info("push capability unavailable; retrying discovery", "retry_in", l.options.UnavailableRetry)
-				if !waitContext(ctx, l.options.UnavailableRetry) {
+				delay := policy.Next(controller.DelayFrom(err))
+				if delay < l.options.UnavailableRetry {
+					delay = l.options.UnavailableRetry
+				}
+				l.options.Logger.Info("push capability unavailable; retrying discovery", "retry_in", delay)
+				if !waitContext(ctx, delay) {
 					break
 				}
-				backoff = l.options.ReconnectMin
 				continue
 			}
-			l.options.Logger.Warn("push discovery failed", "class", discoveryErrorClass(err), "retry_in", backoff)
-			if !waitContext(ctx, l.jitter(backoff)) {
+			delay := policy.Next(controller.DelayFrom(err))
+			l.options.Logger.Warn("push discovery failed", "class", discoveryErrorClass(err), "retry_in", delay)
+			if !waitContext(ctx, delay) {
 				break
 			}
-			backoff = nextBackoff(backoff, l.options.ReconnectMax)
 			continue
 		}
 
 		started := time.Now()
-		conn, err := l.connect(ctx, endpoint)
+		conn, err := l.connect(ctx, endpoint, discovery.Username, discovery.Password)
 		if err == nil {
 			l.setReady(true)
 			l.enqueueHint()
@@ -186,14 +232,13 @@ func (l *Listener) reconnect(ctx context.Context) {
 			l.options.Logger.Warn("push connection ended", "class", listenerErrorClass(err))
 		}
 		if time.Since(started) >= l.options.StableConnection {
-			backoff = l.options.ReconnectMin
+			policy.Reset()
 		}
-		delay := l.jitter(backoff)
+		delay := policy.Next(controller.DelayFrom(err))
 		l.options.Logger.Info("reconnecting push listener", "retry_in", delay)
 		if !waitContext(ctx, delay) {
 			break
 		}
-		backoff = nextBackoff(backoff, l.options.ReconnectMax)
 	}
 	l.setReady(false)
 }
@@ -205,9 +250,18 @@ func (l *Listener) reportInitial(err error) {
 	})
 }
 
-func (l *Listener) connect(ctx context.Context, endpoint *url.URL) (*websocket.Conn, error) {
+func (l *Listener) connect(ctx context.Context, endpoint *url.URL, username, password string) (*websocket.Conn, error) {
 	dialCtx, cancel := context.WithTimeout(ctx, l.options.DialTimeout)
 	defer cancel()
+	var releaseRequest func()
+	if l.options.Admission != nil {
+		var err error
+		releaseRequest, err = l.options.Admission.AcquireRequest(dialCtx)
+		if err != nil {
+			return nil, err
+		}
+		defer releaseRequest()
+	}
 	conn, response, err := l.options.Dialer.DialContext(dialCtx, endpoint.String(), nil)
 	if response != nil && response.Body != nil {
 		_ = response.Body.Close()
@@ -219,14 +273,14 @@ func (l *Listener) connect(ctx context.Context, endpoint *url.URL) (*websocket.C
 		return nil, ErrTransient
 	}
 	conn.SetReadLimit(maxPushMessageBytes)
-	if err := l.authenticate(ctx, conn); err != nil {
+	if err := l.authenticate(ctx, conn, username, password); err != nil {
 		_ = conn.Close()
 		return nil, err
 	}
 	return conn, nil
 }
 
-func (l *Listener) authenticate(ctx context.Context, conn *websocket.Conn) error {
+func (l *Listener) authenticate(ctx context.Context, conn *websocket.Conn, username, password string) error {
 	cancelled := make(chan struct{})
 	stopClose := context.AfterFunc(ctx, func() {
 		_ = conn.Close()
@@ -238,14 +292,22 @@ func (l *Listener) authenticate(ctx context.Context, conn *websocket.Conn) error
 		}
 	}()
 
+	if l.options.Admission != nil {
+		if err := l.options.Admission.WaitNetwork(ctx, int64(len(username))); err != nil {
+			return err
+		}
+		if err := l.options.Admission.WaitNetwork(ctx, int64(len(password))); err != nil {
+			return err
+		}
+	}
 	writeDeadline := time.Now().Add(l.options.WriteTimeout)
 	if err := conn.SetWriteDeadline(writeDeadline); err != nil {
 		return ErrTransient
 	}
-	if err := conn.WriteMessage(websocket.TextMessage, []byte(l.options.Discovery.Username)); err != nil {
+	if err := conn.WriteMessage(websocket.TextMessage, []byte(username)); err != nil {
 		return ErrTransient
 	}
-	if err := conn.WriteMessage(websocket.TextMessage, []byte(l.options.Discovery.Password)); err != nil {
+	if err := conn.WriteMessage(websocket.TextMessage, []byte(password)); err != nil {
 		return ErrTransient
 	}
 	if err := conn.SetWriteDeadline(time.Time{}); err != nil {
@@ -268,6 +330,12 @@ func (l *Listener) authenticate(ctx context.Context, conn *websocket.Conn) error
 			return ErrAuthentication
 		}
 		return ErrTransient
+	}
+	if l.options.Admission != nil {
+		_ = conn.SetReadDeadline(time.Time{})
+		if err := l.options.Admission.WaitNetwork(ctx, int64(len(message))); err != nil {
+			return err
+		}
 	}
 	if messageType != websocket.TextMessage || string(message) != "authenticated" {
 		return ErrAuthentication
@@ -306,6 +374,13 @@ func (l *Listener) readConnection(ctx context.Context, conn *websocket.Conn) err
 				return ctx.Err()
 			}
 			return ErrTransient
+		}
+		if l.options.Admission != nil {
+			_ = conn.SetReadDeadline(time.Time{})
+			if err := l.options.Admission.WaitNetwork(ctx, int64(len(message))); err != nil {
+				return err
+			}
+			_ = conn.SetReadDeadline(time.Now().Add(l.options.LivenessTimeout))
 		}
 		_ = conn.SetReadDeadline(time.Now().Add(l.options.LivenessTimeout))
 		if messageType == websocket.TextMessage && string(message) == "notify_file" {
@@ -350,13 +425,6 @@ func (l *Listener) jitter(delay time.Duration) time.Duration {
 	// Spread reconnects across clients while keeping each delay near its base.
 	factor := 0.8 + rand.Float64()*0.4
 	return time.Duration(float64(delay) * factor)
-}
-
-func nextBackoff(current, maximum time.Duration) time.Duration {
-	if current >= maximum/2 {
-		return maximum
-	}
-	return current * 2
 }
 
 func waitContext(ctx context.Context, delay time.Duration) bool {

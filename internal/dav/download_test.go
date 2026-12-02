@@ -44,7 +44,11 @@ func TestOpenDownloadHeadersAndMetadata(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	defer r.Body.Close()
+	t.Cleanup(func() {
+		if err := r.Body.Close(); err != nil {
+			t.Error(err)
+		}
+	})
 	if gotRange != "bytes=3-" || gotIfRange != `"v1"` || gotIfMatch != `"v1"` || gotEncoding != "identity" {
 		t.Fatalf("headers Range=%q If-Range=%q If-Match=%q Accept-Encoding=%q", gotRange, gotIfRange, gotIfMatch, gotEncoding)
 	}
