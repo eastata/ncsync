@@ -27,6 +27,8 @@ go.work.sum
 
 # env file
 .env
+.integration.env
+.integration/
 
 data/
 state/
