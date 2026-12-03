@@ -52,11 +52,12 @@ const (
 type WorkerName string
 
 const (
-	WorkerController WorkerName = "controller"
-	WorkerScanner    WorkerName = "scanner"
-	WorkerTransfer   WorkerName = "transfer"
-	WorkerPublisher  WorkerName = "publisher"
-	WorkerAuditor    WorkerName = "auditor"
+	WorkerController  WorkerName = "controller"
+	WorkerScanner     WorkerName = "scanner"
+	WorkerTransfer    WorkerName = "transfer"
+	WorkerPublisher   WorkerName = "publisher"
+	WorkerAuditor     WorkerName = "auditor"
+	WorkerMaintenance WorkerName = "maintenance"
 )
 
 type WorkerState string
@@ -112,7 +113,7 @@ type Status struct {
 	Logging             LogStats       `json:"logging"`
 }
 
-const maxWorkers = 5
+const maxWorkers = 6
 
 // Store publishes local snapshots without consulting the network, filesystem,
 // or state repository. Replace copies and validates input before taking its lock.
@@ -146,6 +147,7 @@ func initialWorkers() []WorkerSignal {
 		{Name: WorkerTransfer, State: WorkerNotStarted},
 		{Name: WorkerPublisher, State: WorkerNotStarted},
 		{Name: WorkerAuditor, State: WorkerNotStarted},
+		{Name: WorkerMaintenance, State: WorkerNotStarted},
 	}
 }
 
@@ -275,7 +277,7 @@ func validReason(value Reason) Reason {
 
 func validWorkerName(value WorkerName) bool {
 	switch value {
-	case WorkerController, WorkerScanner, WorkerTransfer, WorkerPublisher, WorkerAuditor:
+	case WorkerController, WorkerScanner, WorkerTransfer, WorkerPublisher, WorkerAuditor, WorkerMaintenance:
 		return true
 	default:
 		return false

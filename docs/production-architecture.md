@@ -1,6 +1,9 @@
 # Production architecture proposal
 
-Status: design for the refactor; **not implemented**. The
+Status: proposal for remaining target behavior. Stages 1–4 components are
+implemented locally as recorded in the [current architecture](architecture.md)
+and step handoffs; implementation and disposable integration evidence are not
+production/device acceptance. The
 [requirements](requirements.md) define acceptance, the
 [operational review](operational-review.md) supplies case-by-case evidence and
 checks, and [current architecture](architecture.md) describes the PoC.
@@ -130,12 +133,25 @@ checkpoint references and operation intents. Store partial scan observations
 separately from committed absence evidence. Durable dirty/work records must
 prevent an old parent etag from hiding an unfinished descendant.
 
+The Stage 4.6 implementation first persisted encrypted DAV observation markers and a
+non-retrying `WorkExcluded` state in repository schema v5; schema v6 carries these
+fields forward and adds independent audit state. Encrypted scopes retain
+owned local bytes, invalidate absence evidence and keep parent coverage
+unresolved; parent self-observations continue so a later accessibility change can
+be discovered. Schema v1–v4 migrate through a validated side-by-side generation.
+This records exclusion evidence only; it does not decrypt E2EE content or replace
+the independent Stage 5 content audits.
+
 Publication protocol:
 
 1. Reserve replacement and recovery capacity. Download into owned staging while
-   keeping the complete destination. Bind to a strong validator when available;
-   otherwise use explicitly reduced-assurance revalidation. Validate body bounds,
-   checksum and source version; keep a local digest.
+   keeping the complete destination. Bind resumable ranges to a strong validator
+   and known total size; checkpoint only a durable prefix with its verified local
+   digest. Without either reliable size or a strong validator, use a bounded
+   one-shot transfer (maximum 4 GiB) and do not reuse partial bytes across requests
+   or restart. Validate encoding, body bounds, reported size/range, available
+   server checksum and source version; always keep a local SHA-256 digest. This
+   reduced-assurance fallback must remain visible to coverage/status owners.
 2. Sync staged bytes and required metadata, then its containing namespace. Commit
    a durable operation intent with expected old/new identity and digest before
    changing the destination.
@@ -153,6 +169,17 @@ objects. Finish an already durable publication or restore the retained complete
 object and reschedule. Repetition is safe. A state write failure after publication
 leaves replayable work, never a successful pass. Group commit may amortize syncs
 for small files only if every completion still follows the required barriers.
+
+After rebuilding an index, do not infer local ownership or byte equality from
+remote observations. A confined existing directory matching a current directory
+observation may be used as a traversal container while remaining unowned; it cannot
+authorize deletion or destructive type change. A local file with lost ownership
+may be adopted only after its independently computed SHA-256 matches a freshly
+source-validated staged file. Retain the equal local bytes; the intent records the
+matching digest as the expected destination and desired content and revalidates it
+at replay. Conflicting or uninspectable data remains in place with work unresolved.
+A missing directory is created and owned through the ordinary prepared-directory
+identity and completion barriers.
 
 Deletion uses durable absence candidates followed by a journaled move into owned
 private retirement, durable namespace updates, and idempotent reclamation. Do not
@@ -211,18 +238,46 @@ these reads explicitly on low-bandwidth installations and expose when full
 coverage cannot meet the configured target. No checksum detects authoritative
 server corruption as historical damage without independent history.
 
+Step 5.1 implements independent persistent keyset cursors for local and remote
+audits in repository schema v6. `serve` advances at most one resource-derived
+bounded page per audit class and minute in independent workers; `sync-once`
+advances one page of each due class. Both share worker and memory admission,
+while remote bytes obey the audit sub-limit and aggregate network budget. Failed
+or mismatched items keep the cycle's last-complete timestamp unchanged. Detected
+drift persists a repair marker and schedules a fresh parent listing followed by
+ordinary content work, so source validation, reservations, staging and journaled
+publication remain authoritative. The publisher binds the actual prior local
+digest into its intent when replacing scrub-confirmed damaged bytes. Status
+distinguishes pending, in-progress, incomplete, stale and current coverage; the
+30-day target remains unproven for large real-world trees and constrained links
+until measured.
+
+Step 5.3 runtime integration cancels active audit batches when ordinary
+reconciliation begins and resumes them during idle or retry backoff. Each
+successfully inspected item commits its own cursor so a canceled slow read does
+not repeat prior items. Aggregate bandwidth admission gives queued normal traffic
+priority over audit bytes; when aggregate rate limiting is enabled, audit reads
+are limited to 64-KiB chunks, and all traffic still obeys the configured
+aggregate and audit limits. Worker status
+signals distinguish stale internal progress from explicit network, limiter,
+storage, and backoff waits. `serve` performs a bounded 32-page incremental SQLite
+compaction batch with each once-per-minute reclamation pass. These are local
+implementation contracts, not measured production resource or outage results.
+
 ## Minimum-resource profile and performance evaluation
 
 The [CAP requirements](requirements.md#cap--supported-workload-and-minimum-allocation)
-are mandatory design inputs: a mixed 4 TiB live mirror, including 200,000 small
-files across folders and large files up to 4 GiB, must work with 256 MiB and one
-logical CPU core. Extra memory, swap or the other physical cores are not implicit
-capacity dependencies. Directory entries are additional to the small-file count.
+are design inputs: a mixed 4 TiB live mirror, including 200,000 small files across
+folders and large files up to 4 GiB, is targeted at 256 MiB and one logical CPU
+core. Extra memory, swap or other physical cores are not implicit capacity
+dependencies. Directory entries are additional to the small-file count. The
+full envelope is unverified; scoped acceptance uses bounded evidence.
 
 The following are proposed production configuration fields/defaults, **not current
 PoC settings**. All are optional. Default to **1 GiB memory and unlimited network
-bandwidth**; an explicit **256 MiB** memory setting must satisfy the full required
-envelope. Validate and report the effective profile at startup and through status.
+bandwidth**; the full envelope at an explicit **256 MiB** is a design target,
+not a measured result. Validate and report the effective profile at startup and
+through status.
 
 | Proposed setting | Default | Meaning |
 | --- | --- | --- |
@@ -263,18 +318,21 @@ speculative dual-stack racing so every candidate socket is admitted, while addre
 fallback remains sequential. A shared token bucket caps inbound/outbound body and
 push-message bytes with at most a 1-MiB burst. HTTP read chunks divide the burst
 across request slots and reserve 64 KiB for a bounded push message.
-`audit_bandwidth` provides an
-optional second token bucket whose waits are followed by aggregate admission; no
-audit worker is connected yet. DAV/push throttling waits are
-cancellable and excluded from their peer-idle timers. Worker, queue, descriptor,
-memory, aggregate staging-byte and inode reservations are bounded permits.
+`audit_bandwidth` provides an optional second token bucket followed by a
+priority-aware aggregate byte limiter. Normal synchronization waiters take the
+next available aggregate tokens before audit traffic; an individual audit read
+is capped at 64 KiB so background bytes have a small bound when priority changes.
+DAV and push throttling waits are cancellable and excluded from peer-idle timers.
+Worker, queue, descriptor, memory, aggregate staging-byte and inode reservations
+are bounded permits.
 
 These formulas and caps are implemented heuristics, not measured production
-profiles. The byte/inode limits bound concurrent reservations only; inspection of
-free space/quota, recovery reserves and durable staging reservations belong to
-Step 3.2. The plan and transport hooks remain disconnected from the CLI runtime.
-Status exposure, audit rate/fairness integration, full engine work submission,
-workload adaptation and scale measurements remain with their owning later steps.
+profiles. The runtime connects the planner to its repository, transports, workers,
+audits and maintenance. Audit batches yield to active synchronization, and the
+status endpoint includes bounded worker phase/progress signals. The byte/inode
+limits bound concurrent reservations only; inspection of free space/quota,
+recovery reserves and durable staging reservations belong to Step 3.2. Full
+workload adaptation and profile-scale measurements remain open.
 
 Do not copy the PoC's six downloads/four listings, 256 MiB Go soft limit or
 400 MiB Compose hard limit into the minimum-resource production profile. Start
@@ -284,7 +342,7 @@ buffers (proposed 256 KiB per transfer) and batched work instead of tree-sized m
 allocations belong inside the Go budget, not on top of it. Measure TLS/parser/DB
 allocations, thread stacks, mmap residency and charged dirty file cache. A soft
 limit does not prevent a kernel OOM; bounded dirty-write windows, cache management
-and supervisor-specific validation must keep charged memory within 256 MiB.
+and bounded Linux validation must check charged memory against 256 MiB.
 
 The older 160-MiB soft-limit/16-MiB cache starting point above is not validated:
 the routine trial used **80 MiB / 4 MiB** with 128-ID mutation batches and
@@ -359,33 +417,11 @@ remaining bandwidth/uptime under those example caps; fresh synchronization takes
 show overdue coverage. At lower configured rates, report a revised lower bound
 and achievable coverage rather than silently disabling audits or exceeding caps.
 
-Release performance evidence must include:
-
-1. Real-I/O mixed-tree initial sync at the full 4 TiB envelope with the 200,000
-   small-file population, large-file additions and documented directory count;
-   separate small-file-heavy and single-wide-directory metadata benchmarks.
-2. Exactly 4 GiB files and offsets around 2 GiB/4 GiB through download, checksum,
-   checkpoint/resume, replacement and restart; repeat on ARMv7 if supported.
-3. Warm/no-change checks, full enumeration, local scrub/remote audit, index
-   rebuild/compaction and bulk changes/deletion holds at full index population.
-4. Network loss/reconnect, disk pressure and multi-day recovery with concurrent
-   normal work and maintenance, using the minimum CPU/memory allocation without
-   swap. Peak charged memory must stay within the hard limit with no OOM kills;
-   verify socket/request caps, bandwidth rate plus bounded burst and bounded
-   threads/goroutines, descriptors, disk work and logs throughout.
-5. Throughput, CPU cost, peak RSS/charged memory and convergence/coverage ages
-   with limiter waiting distinguished from device/server time. Validate selected
-   larger profiles separately, including the 1 GiB default and a budget above
-   1 GiB on suitable hardware, demonstrating effective demand-driven cache/batch
-   scaling. Verify automatic CPU/concurrency uses larger allocations when useful
-   and obeys explicit restrictions; a default run must not inherit a one-core
-   or fixed worker/socket cap. Exercise unlimited networking and optional
-   aggregate/audit caps;
-   do not advertise minimum-profile support from
-   an unconstrained run. Generated/sparse fixtures are useful for boundary tests
-   but do not replace full-volume real-I/O measurements on target storage.
-
-These are required release measurements, not benchmark results already obtained.
+Scoped release evidence uses the bounded workload and existing boundary/profile
+evidence specified in [stage 6](refactor-stage-6.md). Record actual dataset,
+limits, environment and available resource/throughput measurements. Full 4 TiB
+I/O, multi-day recovery and physical-device tests are waived, not measured;
+neither small nor sparse fixtures prove the full envelope.
 
 ## Configuration contract
 
@@ -412,19 +448,24 @@ source/disk requires explicit re-enrollment; a rotated app password does not.
 Deployment documentation must explain disk sizing for complete data plus active
 replacements, checkpoints, retirement, index maintenance and image extraction;
 reservations cannot guarantee other host writers leave the space untouched.
-State/startup/log controls belong to the actual supervisor, with tested recipes
-for Pi Linux, RouterOS and Home Assistant. Compose remains development/integration
-tooling as required by project standards; it is not a substitute for those recipes.
+Provide a Docker deployment and systemd unit recipe for Pi Linux. The recipe is
+reviewed but actual Pi/systemd/boot behavior is not tested in this milestone.
+Other supervisors are out of scope; Compose remains development/integration tooling.
 
 ## Status and bounded logging
 
 Provide a local bounded status interface usable by the deployment health probe
-and a human-readable command. Keep network exposure disabled by default. Snapshot
-work counters, oldest due work, progress/checkpoint time, retry reason/deadline,
-capacity headroom, scan/audit ages, policy generation, deletion holds, exclusions
-and a capped list of item failures. An optional metrics endpoint uses fixed labels;
-no filenames, URLs or account IDs as labels. Status must remain available during
-an outage and log suppression, without requiring durable writes on every retry.
+and a human-readable command. The Stage 4.6 as-built interface is a private Unix
+socket below the supervisor-provisioned lock directory and is available while
+`serve` holds the volume lock; an offline command reads existing guarded state.
+It currently reports readiness/progress enums, retry class, durable pending-work
+presence, deletion confirmations, exclusions, reconciliation coverage and
+explicit pending content-audit coverage. The full target snapshot still includes
+oldest due work, checkpoint/progress ages, capacity headroom and capped item
+failure samples. Keep network exposure disabled by default. An optional metrics
+endpoint uses fixed labels; no filenames, URLs or account IDs as labels. Status
+must remain available during an outage and log suppression, without requiring
+durable writes on every retry.
 
 Proposed default log profile, to enforce in the implementation and release tests:
 
@@ -452,10 +493,9 @@ Proposed default log profile, to enforce in the implementation and release tests
   4 MiB byte cap, still using bounded retention/queues. Never dump credentials or
   raw HTTP bodies. Do not enable persistent debug in production examples.
 
-The current Compose rotation is 3 × 10 MB and already limits retained Docker
-logs for that container. It does not rate-limit emission or protect other
-supervisors; production claims require the complete pipeline above. Detailed
-budgets are design starting points, not measured hardware guarantees.
+The current Compose rotation is 3 × 10 MB and limits retained Docker logs for
+that container. It does not rate-limit emission. The proposed budgets are design
+starting points, not measured Pi host retention or long-run guarantees.
 
 ## Refactor sequence and release gates
 
@@ -477,8 +517,9 @@ this document:
    only after its complete end-to-end gate passes.
 5. Add independent scrubs, remote byte audits, artifact/state maintenance and
    long-running recovery/resource validation.
-6. Deliver platform packages/recipes and close full-volume, actual-device,
-   power/remount and multi-day release evidence for every operational case.
+6. Deliver an arm64 image and Docker/systemd recipe; review bounded Linux and
+   simulated-failure evidence for every case, recording waived physical-device,
+   full-volume and long-run checks as unverified limitations.
 
 Integration tooling moves to the first stage so later components receive real
 Nextcloud validation as they land. Every stage ends with the standard lint/vet/race

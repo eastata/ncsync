@@ -1,8 +1,9 @@
 # Step 3.3 — Journaled publisher and replay
 
-Selected step: **3.3**; status: **passed local gate**. This is the local
-publisher deliverable only. Stage 3's cumulative gate and all production
-acceptance remain open.
+Selected step: **3.3**; status: **passed local gate, including reopened
+source-rebuild ownership recovery follow-up**. This is the local publisher
+deliverable only. Stage 3's cumulative gate and all production acceptance remain
+open.
 
 ## Scope delivered
 
@@ -34,8 +35,17 @@ acceptance remain open.
   crash/replay model for lost and reordered namespace writes, and repository
   transaction regressions. Added a focused staging-boundary regression proving a
   short write cannot advance its checkpoint or expose its partial tail.
-- Updated `docs/architecture.md`. Reviewed the root README/examples; the runtime
-  is not connected to this publisher, so no user-facing behavior changed.
+- At the original Step 3.3 delivery, updated `docs/architecture.md` and reviewed
+  the root README/examples; the runtime was not yet connected to this publisher.
+  The reopened recovery contract is now documented in the README and architecture
+  pages because it affects deployed rebuild behavior.
+- Reopened the publisher ownership prerequisite from Step 4.2. Existing confined
+  unowned directories can be traversal containers without acquiring ownership;
+  matching unowned files are accepted only after local SHA-256 equality with the
+  independently validated staged payload. Conflicts stay intact. Added nested,
+  matching/conflicting-file and crash/restart regressions and updated the current
+  and proposed architecture, integration guidance, README, progress and affected
+  recovery handoffs.
 
 ## Contracts and recovery
 
@@ -61,10 +71,52 @@ acceptance remain open.
   rename does not promise an atomic tree snapshot.
 - Nested paths are published one directory at a time, parent first; the publisher
   verifies an existing confined directory parent before creating an intent.
+- For rebuilt directory observations, an already existing confined directory is
+  a non-owned traversal container: `EnsureDirectory` does not mutate it, mark it
+  owned, or permit deletion from its presence. A missing observed directory is
+  still prepared under an opaque name, synced, journaled with device/inode
+  identity and only then committed as owned. A conflicting local file blocks the
+  directory operation.
+- For an unowned existing regular file, `PublishFile` independently hashes the
+  destination after validating the checkpoint-owned stage. It permits journaled
+  ownership adoption only when the local SHA-256 equals the staged
+  source-validated SHA-256. The equal local bytes are retained; the intent's
+  expected destination digest and desired digest are the same value and are
+  rechecked during replay. The stage remains the recovery source until the local
+  file and both namespaces cross their sync barriers, then is removed before
+  transactional ownership completion. This does not infer ownership or equality
+  from remote IDs, validators, size, mtime, checksum metadata or filename. A
+  mismatch/type conflict is not journaled; local bytes and staged recovery data
+  remain, and work stays unresolved.
 - Directory identity in a journal is the guarded filesystem device/inode pair.
   It prevents replay from accepting a different directory at that path; it is
   scoped to the independently verified volume and is not a substitute for actual
   device/power-loss evidence.
+
+## Rebuilt observation recovery
+
+This is the bounded publisher contract repairing the prerequisite in the
+[Step 4.2 handoff](refactor-step-4.2.md#source-rebuild-recovery-prerequisite):
+
+- An existing confined directory matching the current directory observation is
+  usable for parent-first traversal without changing its repository ownership.
+  Presence/type are not ownership proof; no deletion or destructive type change
+  follows from this no-op. Missing directories use the regular prepared-directory
+  journal and become owned only after the prepared device/inode identity is
+  installed, synced and transactionally completed.
+- A rebuilt unowned file is compared by hashing the local regular file and the
+  already checkpoint-validated, source-validated stage. Only equal SHA-256 values
+  permit ownership adoption. The local bytes are retained; the intent records the
+  same digest as expected destination and desired content. Replay rechecks the
+  local digest, applies/syncs required metadata and destination namespace, then
+  removes/syncs the redundant stage before transactional ownership completion. If
+  the destination is absent while the stage remains, ordinary missing-file
+  publication can recover it. A different digest, type, unreadable object or
+  changed destination blocks without discarding local bytes, staged bytes or work.
+- No ownership/equality is derived from remote metadata. The SQLite repository
+  schema and state-1/2/3 protocol remain unchanged. New publisher intents use v2;
+  replay continues to accept v1 intents, while v1 publishers reject v2 intents
+  rather than guessing their semantics.
 
 ## Validation and evidence
 
@@ -80,6 +132,9 @@ integration ran in Docker Desktop LinuxKit, kernel 6.12.5, linux/arm64, Alpine
 | Linux arm64 and ARMv7 `go test -c` for `internal/publisher`, `internal/staging`, `internal/state`, and `internal/volume` | Passed with `CGO_ENABLED=0`. |
 | `TestMountedVolumeEnrollmentIntegration` on disposable Linux tmpfs | Passed. Exercised guarded retired-file open with public mode, file metadata/sync, object identity across directory rename, rename/unlink/rmdir and directory sync barriers, plus existing mount/lock/confinement regressions. Bind-alias locking and detached-mount revocation also passed. |
 | `git diff --check` | Passed. |
+| Reopened Step 3.3 recovery follow-up: `go test ./internal/publisher ./internal/state ./internal/staging -count=1` | Passed. Covers same-digest rebuilt-file adoption without replacing local inode/content, conflict preservation, unowned nested-directory traversal, publisher-created missing nested directories, v1 intent replay, and crashes/restarts after destination sync failure and after stage unlink before its namespace barrier. |
+| Reopened Step 3.3 recovery follow-up: `make check` | Passed: pinned golangci-lint v2.15.0 (0 issues), `go vet ./...`, and `go test -race ./...`. |
+| Reopened Step 3.3 recovery follow-up: `git diff --check` | Passed after implementation and documentation updates. |
 
 The publisher crash model persists repository commits and namespace snapshots at
 sync barriers; it is deterministic fault evidence, not an implementation of every
@@ -90,26 +145,40 @@ claimed. Those remain open under the mapped requirements/cases and Stage 6.
 
 ## Handoff
 
-- **Selected step/status:** 3.3, passed local gate.
+- **Selected step/status:** 3.3, passed local gate including the reopened
+  source-rebuild ownership recovery follow-up.
 - **Scope delivered:** journaled publisher/replay, transactional repository
   completion and intent operations, guarded file identity/metadata/retirement
-  access, focused tests, current-architecture update and this handoff.
-- **Contracts/decisions:** schema v1 unchanged; intent states 1/2/3; ordinary
+  access, focused tests, same-digest rebuilt-file recovery, non-owning traversal
+  of existing rebuilt directories, current/proposed architecture and affected
+  recovery documentation updates.
+- **Contracts/decisions:** SQLite schema unchanged in this follow-up; publisher
+  intents use v2 with replay support for v1; protocol states remain 1/2/3; ordinary
   file rename vs. explicit retirement for type changes/deletion; no recursive
   deletion; repeated absence candidate required and captured; checkpoint cleanup
-  is atomic with durable publication completion. Details are above and in
-  `docs/refactor-stage-3.md` §3.3.
-- **Validation:** `make check`, focused tests, Linux arm64/ARMv7 cross-builds,
+  is atomic with durable publication completion. The SQLite schema is unchanged;
+  new publisher intents use v2 and replay accepts v1 and v2. Rebuilt directories
+  remain unowned when simply traversed. An existing unowned file is adopted only when its
+  local digest equals the verified staged digest; the journal records that same
+  digest as expected old and desired content, and replay rechecks it. Equal local
+  bytes are retained; conflicts are preserved.
+  Details are above and in `docs/refactor-stage-3.md` §3.3.
+- **Validation:** `make check`, focused publisher/state/staging tests, earlier
+  Linux arm64/ARMv7 cross-builds,
   disposable LinuxKit tmpfs integration and `git diff --check` passed as listed.
   Physical power-loss/reordering, target filesystems and actual device tests are
   unrun.
-- **Remaining/blocker:** no remaining local Step 3.3 checkpoint. Runtime/engine
-  integration remains disconnected for later selected steps; policy grace and
-  generation authority remain with the reconciler. Stage 3 cumulative gate and
-  production acceptance are open.
+- **Remaining/blocker:** no remaining local Step 3.3 publisher checkpoint. The
+  rebuild-inclusive Stage 5.3 soak has not been rerun and remains the next
+  downstream evidence gate; no end-to-end rebuild/Nextcloud result is claimed.
+  Policy grace and generation authority remain with the reconciler. Stage 3
+  cumulative gate and production acceptance are open.
 - **Recovery/compatibility:** no SQLite schema version or old PoC compatibility
-  change. Unfinished intents and referenced staging/retirement objects are
-  preserved for replay; unsupported/mismatched identities block rather than
-  guess. Never connect the old PoC writer to this format.
-- **Next invocation:** **3.4**, only when explicitly started by the user.
+  change. The updated publisher replays v1 and v2 intents; a v1 publisher rejects
+  v2 intents rather than interpreting them as older file operations. Unfinished
+  intents and referenced staging/retirement objects are preserved for replay;
+  unsupported/mismatched identities block rather than guess. Never connect the
+  old PoC writer to this format.
+- **Next invocation:** **5.3** to rerun the rebuild-inclusive recovery soak,
+  only when explicitly started by the user.
 - **STOP: no further execution step ran in this session.**

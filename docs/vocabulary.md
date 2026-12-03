@@ -21,7 +21,7 @@ Terms used in the [current architecture](architecture.md),
 | Reduced assurance | Explicit target verification status when reliable version/checksum metadata is unavailable. It does not mean that size and mtime prove content identity. |
 | OCS | Nextcloud Open Collaboration Services API, used here for capabilities/Client Push discovery rather than file-content transfer. |
 | Client Push / `notify_push` | Optional Nextcloud WebSocket notification service. Messages are best-effort coalesced hints to check for changes, not a durable ordered change journal. |
-| E2EE / exclusion | Nextcloud end-to-end encrypted content / content outside the configured verification scope. PoC skips E2EE folders by default; target retains prior data with explicit unverified coverage. No decryption is implied. |
+| E2EE / exclusion | Nextcloud end-to-end encrypted content / content outside the configured verification scope. The replacement retains prior local bytes with durable incomplete coverage until a complete observation shows access has returned. No decryption is implied. |
 
 ## Discovery, policy and progress
 

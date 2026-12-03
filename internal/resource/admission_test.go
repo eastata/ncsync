@@ -21,12 +21,19 @@ func TestDeriveUsesAllocationAndProfiles(t *testing.T) {
 	if minimum.GoMemoryLimitBytes != 80<<20 || minimum.CacheTargetBytes != 4<<20 {
 		t.Fatalf("minimum memory profile = %#v", minimum)
 	}
-
-	large, err := Derive(Requested{MemoryBudgetBytes: 2 << 30}, Host{CPUs: 8, DescriptorLimit: 1024})
+	defaults, err := Derive(Requested{}, Host{CPUs: 1, DescriptorLimit: 128})
 	if err != nil {
 		t.Fatal(err)
 	}
-	if large.Workers <= minimum.Workers || large.MemoryBudgetBytes != 2<<30 {
+	if defaults.MemoryBudgetBytes != 1<<30 || defaults.GoMemoryLimitBytes != 768<<20 || defaults.CacheTargetBytes != 16<<20 {
+		t.Fatalf("default allocation profile = %#v", defaults)
+	}
+
+	large, err := Derive(Requested{MemoryBudgetBytes: 2 << 30, WorkerLimit: 3, HTTPRequestLimit: 2, TCPConnectionLimit: 3}, Host{CPUs: 8, DescriptorLimit: 1024})
+	if err != nil {
+		t.Fatal(err)
+	}
+	if large.CacheTargetBytes != 32<<20 || large.Workers != 3 || large.Requests != 2 || large.Sockets != 3 || large.MemoryBudgetBytes != 2<<30 {
 		t.Fatalf("larger allocation did not scale bounded work: minimum=%#v large=%#v", minimum, large)
 	}
 }
@@ -322,5 +329,75 @@ func TestAuditRateIsOptionalSubLimitWithinAggregate(t *testing.T) {
 	}
 	if elapsed := time.Since(started); elapsed < 5*time.Millisecond {
 		t.Fatalf("audit-specific cap was not applied: wait=%s", elapsed)
+	}
+}
+
+func TestAuditReadChunkYieldsOnlyWhenAggregateRateIsCapped(t *testing.T) {
+	unlimitedPlan, err := Derive(Requested{}, Host{CPUs: 1})
+	if err != nil {
+		t.Fatal(err)
+	}
+	unlimited := NewAdmission(unlimitedPlan)
+	if got, want := unlimited.AuditReadChunkLimit(), unlimited.ReadChunkLimit(); got != want {
+		t.Fatalf("unlimited audit chunk = %d, want normal chunk %d", got, want)
+	}
+
+	limitedPlan, err := Derive(Requested{NetworkBytesPerSecond: 1024}, Host{CPUs: 1})
+	if err != nil {
+		t.Fatal(err)
+	}
+	limited := NewAdmission(limitedPlan)
+	if got := limited.AuditReadChunkLimit(); got > maxAuditRateChunk || got < 1 {
+		t.Fatalf("rate-limited audit chunk = %d, want 1..%d", got, maxAuditRateChunk)
+	}
+}
+
+func TestNormalNetworkWaitersTakePriorityOverAuditBytes(t *testing.T) {
+	limiter := newPriorityLimiter(1, 1)
+	limiter.tokens = 0
+	limiter.last = time.Now()
+
+	normalDone := make(chan error, 1)
+	go func() { normalDone <- limiter.wait(context.Background(), 1, false) }()
+	deadline := time.Now().Add(time.Second)
+	for {
+		limiter.mu.Lock()
+		waiting := limiter.normalWaiters
+		limiter.mu.Unlock()
+		if waiting == 1 {
+			break
+		}
+		if time.Now().After(deadline) {
+			t.Fatal("normal request did not register as waiting")
+		}
+		time.Sleep(time.Millisecond)
+	}
+
+	auditCtx, cancelAudit := context.WithCancel(context.Background())
+	auditDone := make(chan error, 1)
+	go func() { auditDone <- limiter.wait(auditCtx, 1, true) }()
+
+	limiter.mu.Lock()
+	limiter.tokens = 1
+	limiter.last = time.Now()
+	limiter.signalLocked()
+	limiter.mu.Unlock()
+
+	select {
+	case err := <-normalDone:
+		if err != nil {
+			t.Fatalf("normal wait failed: %v", err)
+		}
+	case <-time.After(time.Second):
+		t.Fatal("normal synchronization did not take available tokens")
+	}
+	select {
+	case err := <-auditDone:
+		t.Fatalf("audit consumed tokens reserved for waiting sync: %v", err)
+	case <-time.After(20 * time.Millisecond):
+	}
+	cancelAudit()
+	if err := <-auditDone; !errors.Is(err, context.Canceled) {
+		t.Fatalf("canceled audit wait = %v, want context.Canceled", err)
 	}
 }

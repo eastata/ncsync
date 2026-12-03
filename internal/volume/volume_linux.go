@@ -6,6 +6,7 @@ import (
 	"bytes"
 	"crypto/rand"
 	"encoding/base64"
+	"encoding/binary"
 	"encoding/json"
 	"errors"
 	"fmt"
@@ -799,6 +800,62 @@ func (f *File) ReadDir(n int) ([]os.DirEntry, error) {
 		return err
 	})
 	return entries, err
+}
+
+// ReadDirPage reads a bounded number of entries and returns the kernel directory
+// cookie after the final returned name. Reopening the directory and seeking to
+// this cookie avoids retaining an unbounded os.File readdir buffer.
+func (f *File) ReadDirPage(cursor int64, limit int) (entries []DirectoryEntry, next int64, done bool, retErr error) {
+	if cursor < 0 || limit < 1 || limit > 256 {
+		return nil, cursor, false, errors.New("guarded directory cursor or page size is invalid")
+	}
+	err := f.withFile(func(file *os.File) error {
+		if _, err := unix.Seek(int(file.Fd()), cursor, io.SeekStart); err != nil {
+			return err
+		}
+		buffer := make([]byte, 32<<10)
+		n, err := unix.Getdents(int(file.Fd()), buffer)
+		if err != nil {
+			return err
+		}
+		if n == 0 {
+			done = true
+			return nil
+		}
+		for offset := 0; offset < n && len(entries) < limit; {
+			const headerSize = 19
+			if n-offset < headerSize {
+				return errors.New("filesystem returned a truncated directory entry")
+			}
+			record := buffer[offset:n]
+			recordSize := int(binary.NativeEndian.Uint16(record[16:18]))
+			if recordSize < headerSize || recordSize > len(record) {
+				return errors.New("filesystem returned an invalid directory record length")
+			}
+			nameBytes := record[headerSize:recordSize]
+			for index, value := range nameBytes {
+				if value == 0 {
+					nameBytes = nameBytes[:index]
+					break
+				}
+			}
+			cookie := int64(binary.NativeEndian.Uint64(record[8:16]))
+			if cookie < 0 {
+				return errors.New("filesystem returned a negative directory cookie")
+			}
+			entries = append(entries, DirectoryEntry{Name: string(nameBytes), Cookie: cookie})
+			next = cookie
+			offset += recordSize
+		}
+		return nil
+	})
+	if err != nil {
+		return nil, cursor, false, fmt.Errorf("read guarded directory page: %w", err)
+	}
+	if len(entries) == 0 && !done {
+		return nil, cursor, false, errors.New("guarded directory read made no progress")
+	}
+	return entries, next, done, nil
 }
 
 func (f *File) Name() string {

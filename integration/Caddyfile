@@ -12,3 +12,8 @@
 		reverse_proxy nextcloud:80
 	}
 }
+
+https://cloud.test {
+	tls internal
+	reverse_proxy nextcloud:80
+}

@@ -1,12 +1,14 @@
 # Refactor progress
 
-Updated: 2026-12-02. Active ID: **3.3 — passed local gate**; Stage 2 cumulative
-local gate remains passed.
-Next eligible user-invoked step: **3.4**. **Stage 1 and Stage 2's local cumulative
-gates passed; steps 2.1–2.5 and 3.1–3.3 passed their local gates. Stage 3
-cumulative and production acceptance remain open.**
-No production acceptance requirement or operational case has passed from the
-tooling/integration foundation.
+Updated: 2026-12-03. Active ID: **none; Step 5.3 passed, next eligible ID 6.1**.
+The rebuild-inclusive Step 5.3 soak passes against disposable real Nextcloud in
+Linux/arm64 256-MiB, 1-GiB and 2-GiB profiles. It quiesces the engine, rebuilds
+the index from recursively enumerated source observations, confirms rebuilt rows
+remain unowned, and verifies discovery, publication, audits and reclamation recover
+without queue growth. **Stages 1–5 cumulative local gates passed.** Steps 4.4, 4.6,
+5.1, 5.2 and 5.3 have disposable real-Nextcloud checks. Step 4.3's multi-hour
+slow-transfer soak was explicitly waived by the user; no soak result is claimed.
+Stage 6 and production acceptance requirements and operational cases remain pending.
 
 Follow the [session rules](refactoring-plan.md#session-scope--mandatory).
 Only the user may invoke a successor; this record does not authorize execution.
@@ -25,21 +27,21 @@ Only the user may invoke a successor; this record does not authorize execution.
 | 2.5 | passed | [Status, bounded diagnostics and cumulative local gate 2](refactor-step-2.5.md) |
 | 3.1 | passed | [Transactional bounded repository and handoff](refactor-step-3.1.md) |
 | 3.2 | passed | [Private staging, checkpoint ownership, aggregate reservations and handoff](refactor-step-3.2.md) |
-| 3.3 | passed | [Journaled publisher and replay handoff](refactor-step-3.3.md) |
-| 3.4 | pending | Migration and safe index rebuild; cumulative gate 3 |
-| 4.1 | pending | Complete validated streaming DAV observations |
-| 4.2 | pending | Persistent reconciliation/work generations |
-| 4.3 | pending | Version-bound transfers and resume |
-| 4.4 | pending | Independent polling, full enumeration and push |
-| 4.5 | pending | Confirmed absence and policy invalidation |
-| 4.6 | pending | Replacement-engine cutover; cumulative gate 4 |
-| 5.1 | pending | Independent local scrub and remote audit |
-| 5.2 | pending | Owned artifact reclamation |
-| 5.3 | pending | Fairness/resource soak and progress watchdog; cumulative gate 5 |
-| 6.1 | pending | Target images |
-| 6.2 | pending | Supervisor packages, storage and boot/restart recipes |
-| 6.3 | pending | Full-volume performance evidence |
-| 6.4 | pending | Actual-device failure/recovery evidence |
+| 3.3 | passed (reopened ownership recovery follow-up) | [Journaled publisher, replay and rebuild recovery handoff](refactor-step-3.3.md) |
+| 3.4 | passed | [Migration, compaction, safe rebuild and cumulative local gate 3](refactor-step-3.4.md) |
+| 4.1 | passed | [Bounded streaming DAV observations and handoff](refactor-step-4.1.md) |
+| 4.2 | passed local recovery follow-up; exercised through 5.3 rebuild soak | [Persistent bounded reconciliation and recovery handoff](refactor-step-4.2.md) |
+| 4.3 | passed | [Version-bound transfers, schema-v3 metadata; user waived multi-hour soak](refactor-step-4.3.md) |
+| 4.4 | passed | [Independent polling, forced full enumeration, real-Nextcloud push/poll check and handoff](refactor-step-4.4.md) |
+| 4.5 | passed | [Persisted absence confirmation, policy holds, restart/clock safety and handoff](refactor-step-4.5.md) |
+| 4.6 | passed | [Guarded engine cutover, real-Nextcloud restart/resume and cumulative gate 4](refactor-step-4.6.md) |
+| 5.1 | passed | [Independent local scrub, remote byte audit, real-Nextcloud repair and handoff](refactor-step-5.1.md) |
+| 5.2 | passed | [Bounded owned-artifact and abandoned-checkpoint reclamation, schema-v7 migration, pressure/recovery tests and handoff](refactor-step-5.2.md) |
+| 5.3 | passed | [Rebuild-inclusive mixed-work outage/recovery soak and cumulative gate 5](refactor-step-5.3.md) |
+| 6.1 | pending | Linux arm64 image and OCI metadata |
+| 6.2 | pending | Docker deployment and systemd unit recipe |
+| 6.3 | pending | Bounded resource/performance evidence |
+| 6.4 | pending | Simulated failure/recovery evidence |
 | 6.5 | pending | Evidence review and release documentation; cumulative gate 6 |
 
 ## Acceptance evidence
@@ -49,16 +51,36 @@ IDs and 64 operational-review case IDs**, assigned owning steps, required checks
 and environments. All production evidence is **pending**. Existing PoC tests are
 inventoried in the [1.1 record](refactor-step-1.1.md#test-inventory); they are
 regressions, not production acceptance passes. Final release evidence is owned by
-6.5, with actual-device validation in 6.4 and scale measurements in 6.3.
+6.5, with simulated-failure validation in 6.4 and bounded measurements in 6.3.
+Physical-device, full-envelope and long-run evidence are waived for this milestone
+and must remain explicitly unverified.
 
 ## Current handoff
 
-See the [step 3.3 handoff](refactor-step-3.3.md) for publisher/replay contracts
-and local validation; see [3.2](refactor-step-3.2.md) for private staging and
-aggregate capacity accounting. Steps 3.1–3.3 passed their local gates. The Stage
-3 cumulative gate has not run; 3.4 is next eligible only when explicitly invoked
-by the user. The repository, staging manager and publisher remain disconnected
-from production traffic, and target-filesystem, device, full-volume and power-loss
-acceptance remains pending under its mapped owners.
-The CLI runtime and real-Nextcloud mirroring smoke remain paused during the staged
-replacement.
+The [Step 3.3 handoff](refactor-step-3.3.md#rebuilt-observation-recovery) records
+the repaired publisher contract and local crash/restart evidence. The [Step 4.2
+handoff](refactor-step-4.2.md#source-rebuild-recovery-prerequisite) records durable
+queue repair and the focused unchanged-observation path through nested reconciliation
+and publisher recovery. Step 5.3 then passed the rebuild-inclusive three-profile
+real-Nextcloud soak and Stage 5 cumulative local gate. The current workspace's
+revalidation and detailed gate handoff are recorded in the [Cumulative Gate 5
+section](refactor-step-5.3.md#cumulative-gate-5-revalidation-2026-12-03).
+**6.1 is eligible but has not been invoked; stop here.** The [step 5.2 handoff](refactor-step-5.2.md)
+records bounded reclamation contracts and disposable integration evidence; the
+[step 5.1 handoff](refactor-step-5.1.md)
+records independent audit contracts, schema-v6 migration, repair/replay and local
+plus real-Nextcloud evidence. The previous
+[4.6 handoff](refactor-step-4.6.md) records engine contracts, cutover,
+real-Nextcloud resume/status and cumulative Stage 4 evidence. The previous
+[4.4 handoff](refactor-step-4.4.md) records independent polling, forced
+enumeration, and local plus real-Nextcloud evidence. The previous
+[4.3 handoff](refactor-step-4.3.md) records transfer contracts, schema migration,
+tests and the user's soak waiver. For persistent work, scan and post-child-check
+contracts see the [step 4.2 handoff](refactor-step-4.2.md); for the streaming DAV parser see
+[4.1](refactor-step-4.1.md). For Stage 3 migration/rebuild and publisher replay,
+see [3.4](refactor-step-3.4.md) and [3.3](refactor-step-3.3.md); see [3.2](refactor-step-3.2.md)
+for private staging and aggregate capacity accounting. The repository, staging
+manager, publisher and replacement engine are connected to the primary CLI.
+Scoped content-audit, Linux filesystem and simulated recovery acceptance remain
+pending under their mapped owners. Device, full-volume and physical power-loss
+behavior remain unverified and are not required to close this scoped milestone.

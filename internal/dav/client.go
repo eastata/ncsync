@@ -4,7 +4,6 @@ package dav
 import (
 	"context"
 	"crypto/tls"
-	"encoding/xml"
 	"errors"
 	"fmt"
 	"io"
@@ -17,6 +16,7 @@ import (
 	"time"
 
 	"ncsync/internal/controller"
+	"ncsync/internal/diagnostics"
 	"ncsync/internal/resource"
 )
 
@@ -198,19 +198,35 @@ type idleBody struct {
 	ctx       context.Context
 	admission *resource.Admission
 	release   func()
+	audit     bool
 }
 
 func (b *idleBody) Read(p []byte) (int, error) {
-	if b.admission != nil && len(p) > b.admission.ReadChunkLimit() {
-		p = p[:b.admission.ReadChunkLimit()]
+	if b.admission != nil {
+		chunkLimit := b.admission.ReadChunkLimit()
+		if b.audit {
+			chunkLimit = b.admission.AuditReadChunkLimit()
+		}
+		if len(p) > chunkLimit {
+			p = p[:chunkLimit]
+		}
 	}
 	b.timer.Reset(b.idle)
+	endWait := diagnostics.Waiting(b.ctx)
 	n, err := b.ReadCloser.Read(p)
+	endWait()
 	b.timer.Stop()
 	if n > 0 && b.admission != nil {
-		if waitErr := b.admission.WaitNetwork(b.ctx, int64(n)); waitErr != nil {
+		wait := b.admission.WaitNetwork
+		if b.audit {
+			wait = b.admission.WaitAuditNetwork
+		}
+		if waitErr := wait(b.ctx, int64(n)); waitErr != nil {
 			return n, waitErr
 		}
+	}
+	if n > 0 {
+		diagnostics.MarkProgress(b.ctx)
 	}
 	return n, err
 }
@@ -228,6 +244,10 @@ func (b *idleBody) Close() error {
 // do performs one request. Dependency retries belong to the controller so
 // parallel workers and a whole-pass retry do not multiply request retries.
 func (c *Client) do(ctx context.Context, method, rel string, hdr map[string]string, body string) (*http.Response, error) {
+	return c.doWithBudget(ctx, method, rel, hdr, body, false)
+}
+
+func (c *Client) doWithBudget(ctx context.Context, method, rel string, hdr map[string]string, body string, audit bool) (*http.Response, error) {
 	if err := ctx.Err(); err != nil {
 		return nil, err
 	}
@@ -274,7 +294,9 @@ func (c *Client) do(ctx context.Context, method, rel string, hdr map[string]stri
 	for k, v := range hdr {
 		req.Header.Set(k, v)
 	}
+	endWait := diagnostics.Waiting(rctx)
 	resp, err := c.hc.Do(req)
+	endWait()
 	timer.Stop()
 	if err != nil {
 		cancel()
@@ -297,7 +319,7 @@ func (c *Client) do(ctx context.Context, method, rel string, hdr map[string]stri
 	}
 	resp.Body = &idleBody{
 		ReadCloser: resp.Body, timer: timer, cancel: cancel, idle: c.idle,
-		ctx: rctx, admission: c.admission, release: releaseRequest,
+		ctx: rctx, admission: c.admission, release: releaseRequest, audit: audit,
 	}
 	keepRequestPermit = true
 	return resp, nil
@@ -313,118 +335,12 @@ const propfindBody = `<?xml version="1.0" encoding="utf-8"?>
 <oc:checksums/><oc:fileid/><oc:permissions/><nc:is-encrypted/>
 </d:prop></d:propfind>`
 
-type multistatus struct {
-	Responses []struct {
-		Href      string `xml:"href"`
-		Propstats []struct {
-			Status string `xml:"status"`
-			Prop   struct {
-				ETag         string `xml:"getetag"`
-				Length       string `xml:"getcontentlength"`
-				Modified     string `xml:"getlastmodified"`
-				ResourceType struct {
-					Collection *struct{} `xml:"collection"`
-				} `xml:"resourcetype"`
-				Checksums string `xml:"checksums>checksum"`
-				FileID    string `xml:"fileid"`
-				Perms     string `xml:"permissions"`
-				Encrypted string `xml:"is-encrypted"`
-			} `xml:"prop"`
-		} `xml:"propstat"`
-	} `xml:"response"`
-}
-
-func statusOK(s string) bool {
-	f := strings.Fields(s)
-	return len(f) >= 2 && f[1] == "200"
-}
-
-// relFromHref converts a multistatus href into a root-relative decoded path.
-func (c *Client) relFromHref(href string) (string, bool) {
-	u, err := url.Parse(href)
-	if err != nil {
-		return "", false
-	}
-	p := strings.Trim(u.Path, "/")
-	base := strings.Trim(c.rootPath, "/")
-	switch {
-	case p == base:
-		return "", true
-	case strings.HasPrefix(p, base+"/"):
-		return p[len(base)+1:], true
-	}
-	return "", false
-}
-
-// List runs PROPFIND with depth 0 or 1. The entry for rel itself is included
-// (Path == rel).
-func (c *Client) List(ctx context.Context, rel string, depth int) ([]Entry, error) {
-	resp, err := c.do(ctx, "PROPFIND", rel, map[string]string{
-		"Depth":        strconv.Itoa(depth),
-		"Content-Type": "application/xml; charset=utf-8",
-	}, propfindBody)
-	if err != nil {
-		return nil, err
-	}
-	defer func() { _ = resp.Body.Close() }() // Read-only body; decoding/status errors take precedence.
-	if resp.StatusCode != http.StatusMultiStatus {
-		_, _ = io.Copy(io.Discard, io.LimitReader(resp.Body, 4096))
-		return nil, &StatusError{Method: "PROPFIND", Path: rel, Code: resp.StatusCode, Status: resp.Status}
-	}
-	var ms multistatus
-	if err := xml.NewDecoder(resp.Body).Decode(&ms); err != nil {
-		return nil, fmt.Errorf("PROPFIND %q: bad XML: %w", rel, err)
-	}
-	out := make([]Entry, 0, len(ms.Responses))
-	for _, r := range ms.Responses {
-		p, ok := c.relFromHref(r.Href)
-		if !ok {
-			continue
-		}
-		e := Entry{Path: p, Size: -1}
-		got := false
-		for _, ps := range r.Propstats {
-			if !statusOK(ps.Status) {
-				continue
-			}
-			got = true
-			pr := ps.Prop
-			if t := strings.TrimSpace(pr.ETag); t != "" {
-				e.HTTPETag = t
-				e.ETag = strings.Trim(strings.TrimPrefix(t, "W/"), `"`)
-			}
-			if pr.ResourceType.Collection != nil {
-				e.IsDir = true
-			}
-			if n, err := strconv.ParseInt(strings.TrimSpace(pr.Length), 10, 64); err == nil {
-				e.Size = n
-			}
-			if t, err := http.ParseTime(strings.TrimSpace(pr.Modified)); err == nil {
-				e.MTime = t.Unix()
-			}
-			if s := strings.TrimSpace(pr.Checksums); s != "" {
-				e.Checksum = s
-			}
-			if s := strings.TrimSpace(pr.FileID); s != "" {
-				e.FileID = s
-			}
-			if s := strings.TrimSpace(pr.Perms); s != "" {
-				e.Perms = s
-			}
-			if strings.TrimSpace(pr.Encrypted) == "1" {
-				e.Encrypted = true
-			}
-		}
-		if got {
-			out = append(out, e)
-		}
-	}
-	return out, nil
-}
-
 // RootIdentity returns the credential-free DAV sync root URL. URL userinfo,
 // query parameters, and fragments are excluded so secrets are never persisted.
 func (c *Client) RootIdentity() string { return c.rootIdentity }
+
+// Admission returns the shared resource controller attached to this transport.
+func (c *Client) Admission() *resource.Admission { return c.admission }
 
 // StrongETag accepts one syntactically valid, quoted HTTP entity-tag and
 // returns it unchanged. Weak tags and header/list syntax are not resumable.
@@ -484,7 +400,7 @@ func parseContentRange(v string) (*ContentRange, error) {
 }
 
 // OpenDownload starts a GET and returns validated response metadata for the
-// syncer to interpret. Non-success statuses (except 401 and retried 5xx) are
+// transfer owner to interpret. Non-success statuses (except 401 and retried 5xx) are
 // returned with an owned body so the caller can distinguish 412 and 416.
 func (c *Client) OpenDownload(ctx context.Context, rel string, opt DownloadOptions) (*DownloadResponse, error) {
 	hdr := map[string]string{"Accept-Encoding": "identity"}
@@ -570,4 +486,48 @@ func (c *Client) Get(ctx context.Context, rel string) (io.ReadCloser, error) {
 		return nil, errors.Join(&StatusError{Method: "GET", Path: rel, Code: resp.StatusCode, Status: resp.Status}, closeErr)
 	}
 	return resp.Body, nil
+}
+
+// AuditResponse is an unconditional, identity-encoded remote byte read. The
+// caller must close Body; reads use the audit sub-limit and shared aggregate
+// network budget attached to the client.
+type AuditResponse struct {
+	Body          io.ReadCloser
+	StatusCode    int
+	Status        string
+	ContentLength int64
+}
+
+// OpenAudit always issues a full GET without If-Match, Range, or other source
+// validator. This deliberately checks bytes even when listing metadata is
+// unchanged.
+func (c *Client) OpenAudit(ctx context.Context, rel string) (*AuditResponse, error) {
+	resp, err := c.doWithBudget(ctx, http.MethodGet, rel, map[string]string{"Accept-Encoding": "identity"}, "", true)
+	if err != nil {
+		return nil, err
+	}
+	if resp.StatusCode != http.StatusOK {
+		closeErr := resp.Body.Close()
+		return nil, errors.Join(&StatusError{Method: http.MethodGet, Path: rel, Code: resp.StatusCode, Status: resp.Status}, closeErr)
+	}
+	for _, enc := range resp.Header.Values("Content-Encoding") {
+		if strings.TrimSpace(enc) != "" && !strings.EqualFold(strings.TrimSpace(enc), "identity") {
+			return nil, errors.Join(fmt.Errorf("GET %q: %w %q", rel, ErrInvalidEncoding, enc), resp.Body.Close())
+		}
+	}
+	if len(resp.Header.Values("Content-Encoding")) > 1 {
+		return nil, errors.Join(fmt.Errorf("GET %q: duplicate Content-Encoding", rel), resp.Body.Close())
+	}
+	length := int64(-1)
+	lengths := resp.Header.Values("Content-Length")
+	if len(lengths) > 1 {
+		return nil, errors.Join(fmt.Errorf("GET %q: duplicate Content-Length headers", rel), resp.Body.Close())
+	}
+	if len(lengths) == 1 {
+		length, err = strconv.ParseInt(strings.TrimSpace(lengths[0]), 10, 64)
+		if err != nil || length < 0 {
+			return nil, errors.Join(fmt.Errorf("GET %q: invalid Content-Length %q", rel, lengths[0]), resp.Body.Close())
+		}
+	}
+	return &AuditResponse{Body: resp.Body, StatusCode: resp.StatusCode, Status: resp.Status, ContentLength: length}, nil
 }

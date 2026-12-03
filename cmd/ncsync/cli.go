@@ -1,6 +1,7 @@
 package main
 
 import (
+	"context"
 	"errors"
 	"flag"
 	"fmt"
@@ -15,11 +16,11 @@ import (
 const usage = `Usage: ncsync <command> [--config PATH]
 
 Commands:
-  serve       Run continuously (currently unavailable)
-  sync-once   Run one synchronization (currently unavailable)
-  status      Show runtime status (currently unavailable)
+  serve       Run continuously with polling, full enumeration and optional push
+  sync-once   Run one synchronization pass and report durable pending work
+  status      Show guarded reconciliation and audit coverage status
   check       Validate configuration without changing data
-  enroll      Enroll a volume (currently unavailable)
+  enroll      Enroll an empty service volume
 
 Configuration precedence: built-in defaults, JSON file, then explicit NC_* overrides.
 `
@@ -38,6 +39,17 @@ func runCLIWithDependencies(
 	load func(string) (config.Generation, error),
 	checkVolume func(config.Generation) error,
 	enrollVolume func(config.Generation) error,
+) int {
+	return runCLIWithRuntime(args, stdout, stderr, load, checkVolume, enrollVolume, runRuntimeCommand)
+}
+
+func runCLIWithRuntime(
+	args []string,
+	stdout, stderr io.Writer,
+	load func(string) (config.Generation, error),
+	checkVolume func(config.Generation) error,
+	enrollVolume func(config.Generation) error,
+	runtime runtimeCommand,
 ) int {
 	if len(args) == 0 || args[0] == "--help" || args[0] == "-h" || args[0] == "help" {
 		if _, err := io.WriteString(stdout, usage); err != nil {
@@ -91,13 +103,18 @@ func runCLIWithDependencies(
 		}
 		return report(stdout, 0, "volume enrolled; mirror and private control directories are bound to this source and volume\n")
 	}
-
-	reason := map[string]string{
-		"serve":     "volume guard, storage and controller are not connected",
-		"sync-once": "volume guard and replacement synchronization engine are not connected",
-		"status":    "bounded runtime status is not connected",
-	}[command]
-	return report(stderr, 3, "%s unavailable: %s\n", command, reason)
+	result, err := runtime(context.Background(), command, generation)
+	if err != nil {
+		return report(stderr, 3, "%s", renderRuntimeFailure(err))
+	}
+	if result.Message != "" {
+		writer := stdout
+		if result.ExitCode != 0 {
+			writer = stderr
+		}
+		return report(writer, result.ExitCode, "%s", result.Message)
+	}
+	return result.ExitCode
 }
 
 func reportVolumeError(w io.Writer, operation string, err error) int {

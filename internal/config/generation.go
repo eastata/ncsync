@@ -24,6 +24,17 @@ const (
 	defaultMemoryBudget = 1 << 30
 )
 
+// PushMode selects how the continuous controller uses optional Client Push.
+// Current production configuration defaults to auto; the explicit variants
+// remain useful to isolated scheduler tests and runtime composition.
+type PushMode string
+
+const (
+	PushModeOff      PushMode = "off"
+	PushModeAuto     PushMode = "auto"
+	PushModeRequired PushMode = "required"
+)
+
 // Source identifies the remote account and the secret-file reference. Password
 // material is deliberately not part of a configuration generation.
 type Source struct {

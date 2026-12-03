@@ -10,6 +10,7 @@ import (
 	"ncsync/internal/config"
 	"ncsync/internal/controller"
 	"ncsync/internal/push"
+	"ncsync/internal/reconcile"
 )
 
 type syncHintSource interface {
@@ -21,10 +22,11 @@ type syncHintSource interface {
 
 type schedulerOptions struct {
 	Run                func(context.Context) error
+	ScheduleFullScan   func(context.Context) error
 	Listener           syncHintSource
 	PushMode           config.PushMode
 	Poll               time.Duration
-	Reconcile          time.Duration
+	FullScanInterval   time.Duration
 	Once               bool
 	Logger             *slog.Logger
 	RefreshCredentials func(context.Context) (changed bool, err error)
@@ -39,8 +41,9 @@ type schedulerOptions struct {
 	StopAdmission      func()
 }
 
-// runScheduler runs every sync pass serially. Listener notifications are
-// capacity-one hints; the syncer remains responsible for deciding what changed.
+// runScheduler serializes push hints, mandatory incremental polling and full
+// enumeration scheduling. Listener notifications are capacity-one hints; the
+// durable reconciliation queue remains responsible for deciding what changed.
 func runScheduler(ctx context.Context, opts schedulerOptions) error {
 	if opts.Run == nil {
 		return errors.New("scheduler requires a sync function")
@@ -50,6 +53,9 @@ func runScheduler(ctx context.Context, opts schedulerOptions) error {
 	}
 	if opts.Poll <= 0 {
 		opts.Poll = time.Minute
+	}
+	if opts.FullScanInterval <= 0 {
+		opts.FullScanInterval = 24 * time.Hour
 	}
 	if opts.PushMode == "" {
 		opts.PushMode = config.PushModeAuto
@@ -105,7 +111,7 @@ func runScheduler(ctx context.Context, opts schedulerOptions) error {
 		opts.Listener = nil
 		opts.Logger.Info("push disabled; polling")
 	} else {
-		opts.Logger.Info("push mode active", "mode", opts.PushMode)
+		opts.Logger.Info("push mode active; independent polling enabled", "mode", opts.PushMode)
 		if opts.PushMode == config.PushModeRequired {
 			if opts.Listener == nil {
 				return errors.New("required push listener is unavailable")
@@ -126,10 +132,6 @@ func runScheduler(ctx context.Context, opts schedulerOptions) error {
 
 	ready := func() bool { return opts.Listener != nil && opts.Listener.Ready() }
 	lastReady := ready()
-	fallback := opts.PushMode == config.PushModeAuto && opts.Listener != nil && !lastReady
-	if fallback {
-		opts.Logger.Info("push fallback polling enabled", "reason", "listener not ready")
-	}
 	updateStatus := func() bool {
 		current := ready()
 		changed := current != lastReady
@@ -139,15 +141,6 @@ func runScheduler(ctx context.Context, opts schedulerOptions) error {
 				opts.Logger.Info("push listener ready")
 			} else {
 				opts.Logger.Info("push listener disconnected")
-			}
-		}
-		wantFallback := opts.PushMode == config.PushModeAuto && opts.Listener != nil && !current
-		if wantFallback != fallback {
-			fallback = wantFallback
-			if fallback {
-				opts.Logger.Info("push fallback polling enabled", "reason", "listener unavailable")
-			} else {
-				opts.Logger.Info("push fallback polling disabled")
 			}
 		}
 		return changed
@@ -179,8 +172,28 @@ func runScheduler(ctx context.Context, opts schedulerOptions) error {
 	}
 	defer stopTimer()
 
+	var pollTicker, fullScanTicker *time.Ticker
+	var pollC, fullScanC <-chan time.Time
+	if !opts.Once {
+		pollTicker = time.NewTicker(opts.Poll)
+		pollC = pollTicker.C
+		if opts.ScheduleFullScan != nil {
+			fullScanTicker = time.NewTicker(opts.FullScanInterval)
+			fullScanC = fullScanTicker.C
+		}
+	}
+	defer func() {
+		if pollTicker != nil {
+			pollTicker.Stop()
+		}
+		if fullScanTicker != nil {
+			fullScanTicker.Stop()
+		}
+	}()
+
 	failedPass := false
 	blocked := false
+	retryFullSchedule := false
 	var probeTimer *time.Timer
 	var probeC <-chan time.Time
 	stopProbeTimer := func() {
@@ -242,8 +255,15 @@ func runScheduler(ctx context.Context, opts schedulerOptions) error {
 		}
 		opts.Logger.Warn("runtime work failed; retry scheduled", "class", outcomeName(outcome), "retry_in", retryDelay)
 		armProbeTimer()
+		armTimer(retryDelay, "retry")
+		if !blocked {
+			setState(controller.StateWaiting, nil, retryDelay)
+		}
 	}
-	runPass := func() (bool, error) {
+	runPass := func(fullScan bool) (bool, error) {
+		if fullScan && opts.ScheduleFullScan != nil {
+			retryFullSchedule = true
+		}
 		// Consume only work already pending as this pass begins. A hint received
 		// during Run stays queued and requests one follow-up pass.
 		for hints != nil {
@@ -259,13 +279,15 @@ func runScheduler(ctx context.Context, opts schedulerOptions) error {
 			return true, nil
 		}
 		err := probeDependencies()
-		if err == nil && opts.PushMode == config.PushModeRequired && !ready() {
-			setState(controller.StateWaiting, nil, opts.Poll)
-			return false, nil
-		}
 		if err == nil {
 			setState(controller.StateSyncing, nil, 0)
-			err = opts.Run(ctx)
+			if fullScan && opts.ScheduleFullScan != nil {
+				err = opts.ScheduleFullScan(ctx)
+				retryFullSchedule = err != nil
+			}
+			if err == nil {
+				err = opts.Run(ctx)
+			}
 		}
 		if ctx.Err() != nil {
 			stopAdmission()
@@ -275,63 +297,40 @@ func runScheduler(ctx context.Context, opts schedulerOptions) error {
 			return true, err
 		}
 		if err != nil {
+			if errors.Is(err, reconcile.ErrIncomplete) {
+				err = controller.Item(err)
+			}
 			recordFailure(err)
 		} else {
 			if failedPass {
 				opts.Logger.Info("sync pass recovered")
 			}
 			failedPass = false
+			retryFullSchedule = false
 			blocked = false
 			retryDelay = 0
 			policy.Reset()
 			setState(controller.StateIdle, nil, 0)
 			armProbeTimer()
+			stopTimer()
 		}
 		return false, nil
 	}
 
-	armNext := func() {
-		if failedPass {
-			armTimer(retryDelay, "retry")
-			if !blocked {
-				setState(controller.StateWaiting, nil, retryDelay)
-			}
-			return
-		}
-		isReady := ready()
-		delay := time.Duration(0)
-		kind := ""
-		switch {
-		case opts.PushMode == config.PushModeOff:
-			delay, kind = opts.Poll, "poll"
-		case opts.PushMode == config.PushModeAuto && !isReady:
-			delay, kind = opts.Poll, "poll"
-		case opts.PushMode == config.PushModeRequired && !isReady:
-			delay, kind = opts.Poll, "required-probe"
-			if delay > opts.ProbeInterval {
-				delay = opts.ProbeInterval
-			}
-		case isReady && opts.Reconcile > 0:
-			delay, kind = opts.Reconcile, "reconcile"
-		default:
-			armTimer(0, "")
-			return
-		}
-		armTimer(delay, kind)
-		setState(controller.StateWaiting, nil, delay)
-	}
-
-	stop, err := runPass()
+	stop, err := runPass(false)
 	if stop {
 		return err
 	}
-	armNext()
 	for {
 		hintEvents := hints
+		pollEvents := pollC
+		fullScanEvents := fullScanC
 		if failedPass {
 			// Keep hints queued until the delayed retry; events must not turn a
-			// persistent sync error into an immediate retry loop.
+			// persistent sync error into an immediate retry loop. A full-scan tick
+			// is coalesced into the next controller retry instead of being lost.
 			hintEvents = nil
+			pollEvents = nil
 		}
 		select {
 		case <-ctx.Done():
@@ -344,19 +343,30 @@ func runScheduler(ctx context.Context, opts schedulerOptions) error {
 				}
 				continue
 			}
-			stop, err = runPass()
+			stop, err = runPass(false)
 			if stop {
 				return err
 			}
-			armNext()
+		case <-pollEvents:
+			stop, err = runPass(false)
+			if stop {
+				return err
+			}
+		case <-fullScanEvents:
+			if failedPass {
+				retryFullSchedule = true
+				continue
+			}
+			stop, err = runPass(true)
+			if stop {
+				return err
+			}
 		case _, ok := <-statuses:
 			if !ok {
 				statuses = nil
 				continue
 			}
-			if updateStatus() && !failedPass {
-				armNext()
-			}
+			updateStatus()
 		case err, ok := <-initialResult:
 			initialResult = nil
 			if ok && err != nil {
@@ -372,7 +382,6 @@ func runScheduler(ctx context.Context, opts schedulerOptions) error {
 			}
 			if probeErr != nil {
 				recordFailure(probeErr)
-				armNext()
 			} else {
 				armProbeTimer()
 			}
@@ -381,19 +390,12 @@ func runScheduler(ctx context.Context, opts schedulerOptions) error {
 			timerC = nil
 			dueKind := timerKind
 			timerKind = ""
-			// A readiness change can race a timer select. Recheck the source of
-			// truth before allowing an obsolete fallback/reconciliation tick.
-			updateStatus()
-			if dueKind == "retry" || dueKind == "poll" &&
-				(opts.PushMode == config.PushModeOff || opts.PushMode == config.PushModeAuto && !ready()) ||
-				dueKind == "required-probe" ||
-				dueKind == "reconcile" && ready() && opts.Reconcile > 0 {
-				stop, err = runPass()
+			if dueKind == "retry" {
+				stop, err = runPass(retryFullSchedule)
 				if stop {
 					return err
 				}
 			}
-			armNext()
 		}
 	}
 }

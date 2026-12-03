@@ -26,7 +26,8 @@ import (
 
 const (
 	retiredDirectory = "control/retired"
-	intentVersion    = 1
+	intentVersion    = 2
+	legacyVersion    = 1
 	intentFile       = 1
 	intentDirectory  = 2
 	intentDelete     = 3
@@ -66,6 +67,7 @@ type storage interface {
 
 type repository interface {
 	GetEntry(context.Context, string) (state.Entry, bool, error)
+	HasAuditRepair(context.Context, string) (bool, error)
 	GetCheckpoint(context.Context, string) (state.Checkpoint, bool, error)
 	GetAbsenceCandidate(context.Context, string) (state.AbsenceCandidate, bool, error)
 	CreateIntent(context.Context, state.Intent) error
@@ -126,7 +128,8 @@ func newPublisher(storage storage, repo repository) (*Publisher, error) {
 	return &Publisher{storage: storage, repo: repo}, nil
 }
 
-// PublishFile installs a checkpoint-owned, fully verified artifact. The entry's
+// PublishFile publishes a checkpoint-owned, fully verified artifact, or adopts
+// equal unowned destination bytes after independently hashing them. The entry's
 // digest and size must agree with both the staged file and its durable checkpoint.
 // Parent directories must already exist; create them with EnsureDirectory in
 // parent-first order.
@@ -160,7 +163,7 @@ func (p *Publisher) PublishFile(ctx context.Context, entry state.Entry, artifact
 	if err := p.verifyStaged(ctx, artifactRef, entry.RemoteSize, entry.Digest, entry.ModifiedUnixNano); err != nil {
 		return err
 	}
-	old, exists, err := p.readOld(ctx, entry.Path)
+	old, exists, adopt, err := p.readOld(ctx, entry.Path, true, entry.Digest)
 	if err != nil {
 		return err
 	}
@@ -173,7 +176,16 @@ func (p *Publisher) PublishFile(ctx context.Context, entry state.Entry, artifact
 			return errors.New("unknown or unretired descendants block file replacement")
 		}
 	}
+	if adopt {
+		old, exists = state.Entry{}, false
+	}
 	intent, err := p.newIntent(entry.Path, intentFile, old, exists, artifactRef, entry.ModifiedUnixNano, entry.RemoteSize, entry.Digest)
+	if err != nil {
+		return err
+	}
+	intent.NewIdentity, err = encodeIdentity(newIdentity{Kind: state.EntryFile, Ref: artifactRef,
+		ModifiedUnixNS: entry.ModifiedUnixNano, Size: entry.RemoteSize, RemoteID: entry.RemoteID,
+		Validator: entry.Validator, ObservedUnixNano: entry.ObservedUnixNano, Checksum: entry.RemoteChecksum, Adopt: adopt})
 	if err != nil {
 		return err
 	}
@@ -187,8 +199,8 @@ func (p *Publisher) PublishFile(ctx context.Context, entry state.Entry, artifact
 }
 
 // EnsureDirectory journal-creates one missing directory or performs an owned
-// file-to-directory replacement. Its parent must already exist. Existing
-// unowned directories are left intact.
+// file-to-directory replacement. Its parent must already exist. An already
+// present unowned directory is usable for traversal, but remains unowned.
 func (p *Publisher) EnsureDirectory(ctx context.Context, entry state.Entry) (retErr error) {
 	p.mu.Lock()
 	defer p.mu.Unlock()
@@ -199,13 +211,26 @@ func (p *Publisher) EnsureDirectory(ctx context.Context, entry state.Entry) (ret
 	if err := ctx.Err(); err != nil {
 		return err
 	}
-	if err := validateEntry(entry, state.EntryDirectory); err != nil {
+	if err := validateDirectoryObservation(entry); err != nil {
 		return err
 	}
 	if err := p.verifyParent(ctx, entry.Path); err != nil {
 		return err
 	}
-	old, exists, err := p.readOld(ctx, entry.Path)
+	stored, found, err := p.repo.GetEntry(ctx, entry.Path)
+	if err != nil {
+		return fmt.Errorf("read directory observation for %q: %w", entry.Path, err)
+	}
+	kind, _, exists, err := p.inspect(ctx, mirrorPath(entry.Path))
+	if err != nil {
+		return err
+	}
+	if exists && kind == state.EntryDirectory && found && !stored.Owned && stored.Kind == state.EntryDirectory && len(stored.Digest) == 0 {
+		// A confined directory is safe as a traversal container. Its presence
+		// does not establish publisher ownership or authorize deletion.
+		return nil
+	}
+	old, exists, _, err := p.readOld(ctx, entry.Path, true, nil)
 	if err != nil {
 		return err
 	}
@@ -234,7 +259,10 @@ func (p *Publisher) EnsureDirectory(ctx context.Context, entry state.Entry) (ret
 	if err := p.storage.SyncDirectory(retiredDirectory); err != nil {
 		return fmt.Errorf("sync prepared directory namespace: %w", err)
 	}
-	intent.NewIdentity, err = encodeIdentity(newIdentity{Kind: state.EntryDirectory, Ref: newObject.Ref, Device: preparedID.Device, Inode: preparedID.Inode})
+	intent.NewIdentity, err = encodeIdentity(newIdentity{Kind: state.EntryDirectory, Ref: newObject.Ref,
+		ModifiedUnixNS: entry.ModifiedUnixNano, RemoteID: entry.RemoteID, Validator: entry.Validator,
+		ObservedUnixNano: entry.ObservedUnixNano, Checksum: entry.RemoteChecksum,
+		Device: preparedID.Device, Inode: preparedID.Inode})
 	if err != nil {
 		return err
 	}
@@ -265,7 +293,7 @@ func (p *Publisher) DeleteOwned(ctx context.Context, path string) (retErr error)
 	if err := p.verifyParent(ctx, path); err != nil {
 		return err
 	}
-	old, exists, err := p.readOld(ctx, path)
+	old, exists, _, err := p.readOld(ctx, path, false, nil)
 	if err != nil {
 		return err
 	}
@@ -342,6 +370,102 @@ func (p *Publisher) Replay(ctx context.Context) error {
 	return nil
 }
 
+// ReclaimPublished removes one bounded page of retirement objects whose
+// publication intents have been durably completed and have aged past cutoffNS.
+// Unfinished intents are excluded and remain recovery evidence.
+func (p *Publisher) ReclaimPublished(ctx context.Context, after state.IntentCursor, cutoffNS int64, maxIntents int, maxBytes, maxInodes int64) (next state.IntentCursor, done bool, retErr error) {
+	p.mu.Lock()
+	defer p.mu.Unlock()
+	if err := p.checkReady(); err != nil {
+		return after, false, err
+	}
+	if cutoffNS < 0 || maxIntents < 1 || maxIntents > intentPageSize || maxBytes < 1 || maxInodes < 1 {
+		return after, false, errors.New("published-artifact reclamation age or budget is invalid")
+	}
+	intents, err := p.repo.IntentsPage(ctx, statePublished, after, maxIntents)
+	if err != nil {
+		return after, false, fmt.Errorf("read completed publication reclamation page: %w", err)
+	}
+	if len(intents) == 0 {
+		return state.IntentCursor{}, true, nil
+	}
+	bytesUsed, inodesUsed := int64(0), int64(0)
+	for _, intent := range intents {
+		if err := ctx.Err(); err != nil {
+			return after, false, err
+		}
+		next = state.IntentCursor{CreatedUnixNS: intent.CreatedUnixNS, ID: intent.ID, Valid: true}
+		if intent.CreatedUnixNS > cutoffNS {
+			continue
+		}
+		bytes, inodes, err := p.retiredCost(intent)
+		if err != nil {
+			return after, false, err
+		}
+		if bytes > maxBytes-bytesUsed || inodes > maxInodes-inodesUsed {
+			continue
+		}
+		if err := p.applyIntent(ctx, intent); err != nil {
+			p.blocked = err
+			return after, false, fmt.Errorf("reclaim completed publication artifact: %w", err)
+		}
+		bytesUsed += bytes
+		inodesUsed += inodes
+	}
+	return next, len(intents) < maxIntents, nil
+}
+
+func (p *Publisher) retiredCost(intent state.Intent) (int64, int64, error) {
+	old, err := decodeOld(intent)
+	if err != nil {
+		return 0, 0, err
+	}
+	var bytes, inodes int64
+	if old.Kind != 0 {
+		objectBytes, exists, err := p.retiredObjectSize(old.Ref)
+		if err != nil {
+			return 0, 0, err
+		}
+		if exists {
+			bytes += objectBytes
+			inodes++
+		}
+	}
+	if intent.Kind == intentDirectory {
+		_, metadata, err := decodeNew(intent)
+		if err != nil {
+			return 0, 0, err
+		}
+		_, exists, err := p.retiredObjectSize(metadata.Ref)
+		if err != nil {
+			return 0, 0, err
+		}
+		if exists {
+			inodes++
+		}
+	}
+	return bytes, inodes, nil
+}
+
+func (p *Publisher) retiredObjectSize(path string) (int64, bool, error) {
+	opened, err := p.storage.OpenRetiredObject(path)
+	if err != nil {
+		if isNotExist(err) {
+			return 0, false, nil
+		}
+		return 0, false, fmt.Errorf("inspect completed retirement artifact: %w", err)
+	}
+	info, statErr := opened.Stat()
+	closeErr := opened.Close()
+	if err := errors.Join(statErr, closeErr); err != nil {
+		return 0, false, fmt.Errorf("stat completed retirement artifact: %w", err)
+	}
+	if info.Size() < 0 {
+		return 0, false, errors.New("completed retirement artifact has a negative size")
+	}
+	return info.Size(), true, nil
+}
+
 func (p *Publisher) checkReady() error {
 	if p.blocked != nil {
 		return errors.Join(ErrBlocked, p.blocked)
@@ -369,12 +493,17 @@ type objectIdentity struct {
 }
 
 type newIdentity struct {
-	Kind           state.EntryKind `json:"kind"`
-	Ref            string          `json:"ref,omitempty"`
-	ModifiedUnixNS int64           `json:"modified_unix_ns,omitempty"`
-	Size           int64           `json:"size,omitempty"`
-	Device         uint64          `json:"device,omitempty"`
-	Inode          uint64          `json:"inode,omitempty"`
+	Kind             state.EntryKind `json:"kind"`
+	Ref              string          `json:"ref,omitempty"`
+	ModifiedUnixNS   int64           `json:"modified_unix_ns,omitempty"`
+	Size             int64           `json:"size,omitempty"`
+	RemoteID         string          `json:"remote_id,omitempty"`
+	Validator        string          `json:"validator,omitempty"`
+	ObservedUnixNano int64           `json:"observed_unix_ns,omitempty"`
+	Checksum         string          `json:"checksum,omitempty"`
+	Adopt            bool            `json:"adopt,omitempty"` // Expected destination digest equals NewDigest; retain its bytes.
+	Device           uint64          `json:"device,omitempty"`
+	Inode            uint64          `json:"inode,omitempty"`
 }
 
 func (p *Publisher) newIntent(path string, kind int, old state.Entry, hasOld bool, stageRef string, modifiedNS, size int64, digest []byte) (state.Intent, error) {
@@ -406,40 +535,57 @@ func (p *Publisher) newIntent(path string, kind int, old state.Entry, hasOld boo
 	return intent, nil
 }
 
-func (p *Publisher) readOld(ctx context.Context, path string) (state.Entry, bool, error) {
+func (p *Publisher) readOld(ctx context.Context, path string, allowAuditedMismatch bool, adoptMatchingDigest []byte) (state.Entry, bool, bool, error) {
 	entry, owned, err := p.repo.GetEntry(ctx, path)
 	if err != nil {
-		return state.Entry{}, false, fmt.Errorf("read mirror ownership for %q: %w", path, err)
+		return state.Entry{}, false, false, fmt.Errorf("read mirror ownership for %q: %w", path, err)
 	}
 	name := mirrorPath(path)
 	kind, digest, exists, err := p.inspect(ctx, name)
 	if err != nil {
-		return state.Entry{}, false, err
+		return state.Entry{}, false, false, err
 	}
-	if !owned {
+	if !owned || !entry.Owned {
 		if exists {
-			return state.Entry{}, false, fmt.Errorf("unowned mirror object %q blocks publication", path)
+			if kind == state.EntryFile && len(adoptMatchingDigest) == sha256.Size && equal(digest, adoptMatchingDigest) && len(entry.Digest) == 0 {
+				// The local file is not assumed to be owned. Its independently
+				// computed digest matches the already verified staged content, so
+				// the journal may authorize adoption of these exact local bytes.
+				return state.Entry{}, false, true, nil
+			}
+			return state.Entry{}, false, false, fmt.Errorf("unowned mirror entry %q blocks publication", path)
 		}
-		return state.Entry{}, false, nil
-	}
-	if !entry.Owned {
-		if exists {
-			return state.Entry{}, false, fmt.Errorf("unowned mirror entry %q blocks publication", path)
-		}
-		return state.Entry{}, false, nil
+		return state.Entry{}, false, false, nil
 	}
 	if !exists {
 		// A missing owned destination is safe to repair from a newly verified
 		// artifact; absence is never inferred for destructive operations.
-		return state.Entry{}, false, nil
+		return state.Entry{}, false, false, nil
 	}
-	if kind != entry.Kind {
-		return state.Entry{}, false, fmt.Errorf("owned mirror object %q is missing or has an unexpected type", path)
+	ownedKind := state.EntryDirectory
+	if len(entry.Digest) == sha256.Size {
+		ownedKind = state.EntryFile
+	} else if len(entry.Digest) != 0 {
+		return state.Entry{}, false, false, fmt.Errorf("owned mirror object %q has invalid local ownership evidence", path)
 	}
-	if kind == state.EntryFile && (len(entry.Digest) != sha256.Size || !equal(digest, entry.Digest)) {
-		return state.Entry{}, false, fmt.Errorf("owned mirror object %q does not match its recorded digest", path)
+	if kind != ownedKind {
+		return state.Entry{}, false, false, fmt.Errorf("owned mirror object %q is missing or has an unexpected type", path)
 	}
-	return entry, true, nil
+	if ownedKind == state.EntryFile && !equal(digest, entry.Digest) {
+		if !allowAuditedMismatch {
+			return state.Entry{}, false, false, fmt.Errorf("owned mirror object %q does not match its recorded digest", path)
+		}
+		authorized, err := p.repo.HasAuditRepair(ctx, path)
+		if err != nil {
+			return state.Entry{}, false, false, fmt.Errorf("check independent audit repair evidence for %q: %w", path, err)
+		}
+		if !authorized {
+			return state.Entry{}, false, false, fmt.Errorf("owned mirror object %q does not match its recorded digest", path)
+		}
+		entry.Digest = append([]byte(nil), digest...)
+	}
+	entry.Kind = ownedKind
+	return entry, true, false, nil
 }
 
 func (p *Publisher) verifyParent(ctx context.Context, path string) error {
@@ -507,7 +653,7 @@ func (p *Publisher) applyIntent(ctx context.Context, intent state.Intent) error 
 	if err := ctx.Err(); err != nil {
 		return err
 	}
-	if intent.Version != intentVersion || intent.State < statePrepared || intent.State > statePublished || validatePath(intent.Path) != nil {
+	if !supportedIntentVersion(intent.Version) || intent.State < statePrepared || intent.State > statePublished || validatePath(intent.Path) != nil {
 		return errors.New("publication intent has an unsupported version, state or path")
 	}
 	old, err := decodeOld(intent)
@@ -520,6 +666,32 @@ func (p *Publisher) applyIntent(ctx context.Context, intent state.Intent) error 
 	}
 	if intent.State == statePublished {
 		return p.reclaimAndForget(ctx, intent, old)
+	}
+	if intent.Kind == intentFile && newMeta.Adopt {
+		kind, digest, exists, err := p.inspect(ctx, mirrorPath(intent.Path))
+		if err != nil {
+			return err
+		}
+		if exists {
+			if kind != state.EntryFile || !equal(digest, intent.NewDigest) {
+				return errors.New("adoption destination no longer matches the independently validated file digest")
+			}
+			return p.adoptMatchingFile(ctx, intent, newObj, newMeta)
+		}
+		staged, err := p.pathExists(newObj.Ref)
+		if err != nil {
+			return err
+		}
+		if !staged {
+			return errors.New("adoption destination and its recovery stage are both missing")
+		}
+		if err := p.verifyStagedRef(ctx, newObj.Ref, intent.NewDigest); err != nil {
+			return err
+		}
+		// The previously matching destination disappeared before adoption. The
+		// still-owned validated stage can safely follow the ordinary missing-file
+		// publication path; any occupied mismatching destination remains blocked.
+		newMeta.Adopt = false
 	}
 	if intent.Kind == intentFile {
 		if done, err := p.destinationMatches(ctx, mirrorPath(intent.Path), state.EntryFile, intent.NewDigest); err != nil {
@@ -654,6 +826,45 @@ func (p *Publisher) applyIntent(ctx context.Context, intent state.Intent) error 
 		checkpointRef = newObj.Ref
 	}
 	return p.complete(ctx, intent, newMeta, intent.NewDigest, checkpointRef)
+}
+
+// adoptMatchingFile completes ownership of an unowned destination without
+// replacing its equal bytes. The durable intent itself records the expected old
+// identity as NewDigest; the staged source copy remains the recovery source until
+// the existing destination and both namespaces have crossed sync barriers.
+func (p *Publisher) adoptMatchingFile(ctx context.Context, intent state.Intent, staged objectIdentity, metadata newIdentity) error {
+	stageExists, err := p.pathExists(staged.Ref)
+	if err != nil {
+		return err
+	}
+	if stageExists {
+		if err := p.verifyStagedRef(ctx, staged.Ref, intent.NewDigest); err != nil {
+			return err
+		}
+	}
+	if err := p.setFileMetadata(mirrorPath(intent.Path), metadata.ModifiedUnixNS); err != nil {
+		return err
+	}
+	if err := p.syncFile(mirrorPath(intent.Path)); err != nil {
+		return err
+	}
+	if err := p.storage.SyncDirectory(parentPath(mirrorPath(intent.Path))); err != nil {
+		return fmt.Errorf("sync adopted destination directory: %w", err)
+	}
+	if matches, err := p.destinationMatches(ctx, mirrorPath(intent.Path), state.EntryFile, intent.NewDigest); err != nil {
+		return err
+	} else if !matches {
+		return errors.New("adoption destination changed before ownership completion")
+	}
+	if stageExists {
+		if err := p.storage.Remove(staged.Ref); err != nil && !isNotExist(err) {
+			return fmt.Errorf("remove redundant validated adoption stage: %w", err)
+		}
+	}
+	if err := p.storage.SyncDirectory("control/staging"); err != nil {
+		return fmt.Errorf("sync consumed adoption stage namespace: %w", err)
+	}
+	return p.complete(ctx, intent, metadata, intent.NewDigest, staged.Ref)
 }
 
 func (p *Publisher) retireOld(ctx context.Context, intent state.Intent, old objectIdentity, newKind state.EntryKind) error {
@@ -854,8 +1065,10 @@ func (p *Publisher) install(ctx context.Context, intent state.Intent, prepared o
 func (p *Publisher) complete(ctx context.Context, intent state.Intent, metadata newIdentity, digest []byte, checkpointRef string) error {
 	var entry *state.Entry
 	if intent.Kind != intentDelete {
-		value := state.Entry{Path: intent.Path, Kind: metadata.Kind, RemoteSize: metadata.Size,
-			ModifiedUnixNano: metadata.ModifiedUnixNS, Owned: true, Digest: append([]byte(nil), digest...)}
+		value := state.Entry{Path: intent.Path, Kind: metadata.Kind, RemoteID: metadata.RemoteID, Validator: metadata.Validator,
+			RemoteSize: metadata.Size, RemoteSizeKnown: true, RemoteChecksum: metadata.Checksum,
+			ModifiedUnixNano: metadata.ModifiedUnixNS, ObservedUnixNano: metadata.ObservedUnixNano,
+			Owned: true, Digest: append([]byte(nil), digest...)}
 		entry = &value
 	}
 	if intent.State != statePublished {
@@ -1135,7 +1348,7 @@ func decodeNew(intent state.Intent) (objectIdentity, newIdentity, error) {
 	}
 	switch intent.Kind {
 	case intentFile:
-		if metadata.Kind != state.EntryFile || !validStagingRef(metadata.Ref) || metadata.Size < 0 || len(intent.NewDigest) != sha256.Size {
+		if metadata.Kind != state.EntryFile || !validStagingRef(metadata.Ref) || metadata.Size < 0 || len(intent.NewDigest) != sha256.Size || metadata.Adopt && (intent.Version != intentVersion || intent.OldIdentity != "" || len(intent.OldDigest) != 0) {
 			return objectIdentity{}, newIdentity{}, errors.New("intent staged-file identity is invalid")
 		}
 	case intentDirectory:
@@ -1146,6 +1359,10 @@ func decodeNew(intent state.Intent) (objectIdentity, newIdentity, error) {
 		return objectIdentity{}, newIdentity{}, errors.New("intent operation kind is unsupported")
 	}
 	return objectIdentity{Kind: metadata.Kind, Ref: metadata.Ref}, metadata, nil
+}
+
+func supportedIntentVersion(version int) bool {
+	return version == legacyVersion || version == intentVersion
 }
 
 func encodeIdentity(value any) (string, error) {
@@ -1165,6 +1382,16 @@ func validateEntry(entry state.Entry, expected state.EntryKind) error {
 	}
 	if expected == state.EntryFile && (entry.RemoteSize < 0 || len(entry.Digest) != sha256.Size) {
 		return errors.New("published file size or digest is invalid")
+	}
+	return nil
+}
+
+func validateDirectoryObservation(entry state.Entry) error {
+	if err := validatePath(entry.Path); err != nil {
+		return err
+	}
+	if entry.Path == "" || entry.Kind != state.EntryDirectory || !entry.Owned && len(entry.Digest) != 0 {
+		return errors.New("directory observation path, type or unowned digest is invalid")
 	}
 	return nil
 }

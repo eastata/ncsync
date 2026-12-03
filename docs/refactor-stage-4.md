@@ -13,12 +13,12 @@ REC2–5, DATA4, DEL1–4, RES1/3/5–7; cases S04–9, N04/N07, R01–11, F01�
 C03–6, O01–3/O05. Keep development/test entry points isolated until 4.6. No content
 audit/orphan maintenance or platform work; those belong to stages 5/6.
 
-Source entry points: `internal/dav/client.go` for 4.1;
-`internal/syncer/syncer.go` and repository work APIs for 4.2/4.5;
-`internal/syncer/{download,partial}.go` and DAV download tests for 4.3;
+Source entry points: `internal/dav/{client,list}.go` for 4.1;
+`internal/reconcile/` and repository work APIs for 4.2/4.5;
+`internal/transfer/`, staging and DAV download tests for 4.3;
 `cmd/ncsync/loop.go`, `internal/push/` and their integration tests for 4.4;
-`cmd/ncsync/main.go` and candidate-engine integration for 4.6. Use successor code
-locations from predecessor handoffs when those PoC files have been replaced.
+`cmd/ncsync/{cli,runtime}.go`, publisher integration and the primary-path test for
+4.6. The former direct-write PoC syncer/state store are removed at cutover.
 
 ## 4.1 — Streaming validated DAV observations
 
@@ -47,7 +47,9 @@ scheduler. Transfer outcomes may be fixture-fed until 4.3.
 **Local validation:** changing parent/children, a permanently failing/changing item,
 access loss, restart and unchanged etags preserve unresolved work while stable
 items progress. Full metadata population/wide/deep fixtures bound queues/goroutines/
-descriptors on minimum profile. Standard checks; **stop before 4.3**.
+descriptors on minimum profile. Rebuild/reopen fixtures also verify that unchanged
+unowned observations enqueue content and nested-directory work without restoring
+ownership from source metadata. Standard checks; **stop before 4.3**.
 
 ## 4.3 — Validated transfers and version-bound resume
 
@@ -113,6 +115,6 @@ direct writer bypass. Confirm policy-driven changes to old tests. Standard check
 Verify all 4.1–4.6 evidence together: listing/absence safety, source/root identity,
 durable dirty work, fair retries/transfers, silent push-loss recovery, 4-GiB bounds
 and minimum-profile large metadata behavior. Deletion/removal failure prevents
-false parent/full-reconciliation success. Full 4-TiB I/O is stage 6; audit coverage
-remains pending for stage 5. Record engine contracts/cutover evidence, eligible
+false parent/full-reconciliation success. Full 4-TiB I/O is waived and unverified;
+audit coverage remains pending for stage 5. Record engine contracts/cutover evidence, eligible
 next ID **5.1** and **stop; do not start stage 5**.

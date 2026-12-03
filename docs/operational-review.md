@@ -37,23 +37,26 @@ Evidence references used below:
 - **K:** `Dockerfile`, `docker-compose.yml`: portable image and Docker restart/
   retained-log limits; no mount identity, status probe or platform packages.
 
-Each acceptance check below is **required future evidence**, not an existing test.
-Run injections with isolated owned fixtures. For recoverable conditions, restore
-the dependency and assert automatic convergence, preserved complete content,
+These are historical review scenarios, not claims of existing tests. For the
+current milestone the [requirements](requirements.md#release-evidence),
+[stage 6](refactor-stage-6.md) and [evidence map](refactor-evidence.md) define
+the revised scoped checks and waived physical, full-volume and long-run evidence.
+Run applicable injections with isolated owned fixtures. For recoverable conditions,
+restore the dependency and assert automatic convergence, preserved complete content,
 truthful status and bounded resources without restarting the application manually.
 
 ## 1. Hardware, power and storage
 
 | Case | Current assessment | Required outcome and acceptance check |
 | --- | --- | --- |
-| H01 | Y/T/S: checkpoint durability is partial; ordinary publication and state do not form a crash protocol. | DATA3, DATA6: kill/power-cut at every write/sync/rename/removal/commit boundary; replay must retain or restore a complete object and finish/retry, never skip lost content. |
-| H02 | M/Y: I/O errors reach some pass failures; no volume reattachment controller. | DATA1, REC1–3, RES2: fault/disconnect NVMe, including read-only remount; pause mutation, reacquire verified volume/handles and resume after recovery. Test kernel stalls at host level too. |
+| H01 | Y/T/S: checkpoint durability is partial; ordinary publication and state do not form a crash protocol. | DATA3, DATA6: use isolated process and lost-write boundary injection; replay must retain or restore a complete object and finish/retry. Physical power loss is unverified. |
+| H02 | M/Y: I/O errors reach some pass failures; no volume reattachment controller. | DATA1, REC1–3, RES2: inject I/O and read-only faults in isolation; pause mutation, reacquire verified volume/handles and resume. Physical NVMe and kernel stalls are unverified. |
 | H03 | Y/S: unchanged etags hide damaged local bytes; corrupt state lines can be skipped. | DATA5–6: corrupt same-size/mtime local bytes, checkpoint and state separately; independent scrubs repair content, invalid checkpoints restart, untrusted state rebuilds without destructive ownership guesses. |
 | H04 | Y/S create directories; K bind paths do not establish mounted storage. | DATA1, CFG5: start with mount absent and remove it while running; assert zero writes to underlying boot directory and recovery only on the expected mount. |
-| H05 | C/S bind by paths, not disk/mirror identity. | DATA1, CFG3: mount unrelated/replacement disk at identical path; remain blocked without mutation; restore expected disk and recover. Intentional new disk needs enrollment. |
+| H05 | C/S bind by paths, not disk/mirror identity. | DATA1, CFG3: simulate an unrelated/replacement volume at the same path; remain blocked without mutation; restore expected identity and recover. Intentional new disk needs enrollment. |
 | H06 | Y/T/S lack aggregate capacity admission and recovery reserve. | RES2, RES4: exhaust bytes, inodes and quota separately during staging, commit and compaction; preserve old content and replay evidence, reclaim only owned disposable work, resume after capacity returns. |
 | H07 | C has worker limits/soft memory control; no host-load budget or fair maintenance. | REC3, RES3: throttle CPU/I/O and compete with host workload; healthy slow transfers survive, bounded work yields and lag is visible rather than provoking restart storms. |
-| H08 | Same unguarded mount behavior as H02/H04; path existence is not readiness. | DATA1, REC1, CFG5: USB disconnect/reconnect and repeated reset through actual container mappings; no fallback writes, finite probe cadence, fresh verified handles and automatic recovery after remount. |
+| H08 | Same unguarded mount behavior as H02/H04; path existence is not readiness. | DATA1, REC1, CFG5: isolated mount-loss injection; no fallback writes, finite probes and fresh verified handles. Physical disconnect/reset is unverified. |
 
 ## 2. SaaS server issues and significant misconfigurations
 
@@ -76,7 +79,7 @@ truthful status and bounded resources without restarting the application manuall
 | N01 | D has finite request retries; push reconnects; M retries passes at fixed delay. | REC1–2/4: interrupt network/routes mid-transfer and restore; fresh transport/push catch-up and scheduled reconciliation converge without request storms. |
 | N02 | D uses Go dialer/normal resolver; DNS/dual-stack recovery not validated end to end. | REC2–3: DNS failure, address change and blackholed IPv6 with working IPv4; bounded dials and fresh resolution recover without caching the outage indefinitely. |
 | N03 | D body-idle/header/connect timeouts and push heartbeat provide useful bounds. | REC3, CFG5: blackhole established connections/headers and simulate half-open sockets; workers become reusable, checkpoints survive, controller stays responsive; watchdog distinguishes internal hang from dependency wait. |
-| N04 | T resumes only eligible known-size strong-etag files. | DATA4, REC3/5: multi-hour low-rate transfer with repeated disconnects; verified checkpoints make net progress without total-duration expiry or starving small files. No-range/weak-validator fallback must report reduced resumability. |
+| N04 | T resumes only eligible known-size strong-etag files. | DATA4, REC3/5: short or simulated slow transfers and disconnects exercise checkpoint progress and fairness. Multi-hour behavior is unverified. No-range/weak-validator fallback must report reduced resumability. |
 | N05 | TLS verification defaults on; M/D retry behavior lacks explicit persistent status. | REC1–2, CFG2: expired chain/wrong time followed by correction; remain secure, slow probes recover with no insecure fallback or log flood. Trust-store updates use documented deployment mechanism. |
 | N06 | M/push use Go timers; persisted safety deadlines are not designed. | REC3, DEL2: jump clock forward/backward across retries, restart and deletion holds; no immediate destructive expiry, negative freshness or retry burst; expose uncertain ages until revalidated. |
 | N07 | Push/M coalesce hints and reconnect catch-up; no independent default safety scan. | REC4–5, RES3: duplicate/burst/reorder/drop events, including during a long pass; bounded queue, fair follow-up and full reconciliation recover all changes. |
@@ -95,7 +98,7 @@ truthful status and bounded resources without restarting the application manuall
 | R08 | D may omit access failures; Y can confuse them with absence. | DEL1/3, REC5: unshare/deny listed children or GET, then restore; retain old data, mark scope inaccessible and automatically revisit; no deletion from permission-loss evidence. |
 | R09 | Y commits listed self etag after child work without a scan-generation protocol. | REC4–5, DATA3, DEL1: mutate parents/children throughout traversal; record unresolved/dirty scope, require fresh absence evidence and converge when the tree settles. |
 | R10 | Y skips encrypted dirs; skipping is not an explicit durable coverage/policy state. | DEL3, CFG4: accessible↔encrypted/skipped plus config change; retain existing complete data, surface exclusion and force reconsideration when accessible again. Do not claim E2EE decryption support. |
-| R11 | Mirror faithfully propagates server corruption/deletion; checksums do not identify historical correctness. | DEL2/4, OBS1: inject mass changes/deletions; holds/status reflect impact without permanent approval wait; document and validate independent backup recovery separately from mirror convergence. |
+| R11 | Mirror faithfully propagates server corruption/deletion; checksums do not identify historical correctness. | DEL2/4, OBS1: inject mass changes/deletions; holds/status reflect impact without permanent approval wait; document independent backup responsibility separately from mirror convergence. |
 
 ## 5. Filenames, encoding and filesystem limitations
 
@@ -134,7 +137,7 @@ truthful status and bounded resources without restarting the application manuall
 | C06 | C checks individual ranges, not memory/worker/timeout relationships. | CFG1, RES3, REC3: exercise valid-but-unsustainable budgets; reject contradictory profiles before mutations, bound actual RSS/FD/work and retain slow-transfer progress under supported settings. |
 | C07 | M exits on malformed config/initial auth; NC_ONCE can silently end service successfully. | CFG1–2/5, REC1: invalid config yields secret-free check failure and supervisor backoff; service mode cannot become one-shot accidentally; corrected config restarts under supervisor, secret file corrects live. |
 | C08 | S log lacks schema/migration contract; T preserves some future-version manifests. | CFG4, DATA6: kill every migration step and attempt unsupported downgrade; old/new complete generations remain recoverable, no rewrite by older binary, documented rollback/rebuild works. |
-| C09 | K supplies restart policy only for Docker; no real platform enrollment/boot checks. | CFG5: validate images/permissions/mounts and reboot/crash recovery per supported supervisor. Wrong architecture or disabled startup must be caught by deployment validation; application self-repair is impossible while absent. |
+| C09 | K supplies restart policy only for Docker; no real platform enrollment/boot checks. | CFG5: validate image/permissions/mounts in isolated Linux and review the Docker/systemd recipe. Actual reboot/systemd behavior is unverified; application self-repair is impossible while absent. |
 
 ## 8. Scale, resource pressure and hidden loss of progress
 
@@ -143,7 +146,7 @@ truthful status and bounded resources without restarting the application manuall
 | O01 | D decodes all XML; S indexes entire tree; Y spawns per-child goroutines. | RES3, DEL1: millions of entries/wide directories and oversized fields/XML; disk-backed batched work stays within measured memory envelope, limit rejection never commits incomplete absence evidence. |
 | O02 | Semaphores bound requests, not total goroutines/queue/index size. | RES3, CFG1: low FD/memory limits with concurrent traversal/transfers/reconnect; admission stays bounded, avoids cascading failure and respects shared-host profile. |
 | O03 | Y retries whole dirty branches; no persistent fair per-item scheduling. | REC5, RES3, OBS1: sustained incoming work plus one permanent failure; stable items complete, failing item cools down and backlog/oldest work/freshness remain truthful. |
-| O04 | K rotates Docker logs, but M/Y/push emit recurring/per-item logs; T cleanup is traversal-dependent. | OBS2–4, RES4, REC2: multi-day outage, flapping, high-cardinality failures and restarts; assert emitted/retained bytes, artifact age/space, index and queues remain bounded; recover without manual cleanup. |
+| O04 | K rotates Docker logs, but M/Y/push emit recurring/per-item logs; T cleanup is traversal-dependent. | OBS2–4, RES4, REC2: short or simulated-time outage/flapping/high-cardinality/restart checks; review bounded diagnostics and recovery. Multi-day and host-retention behavior is unverified. |
 | O05 | No status interface; socket readiness and pass/root-etag success can hide incomplete coverage. | OBS1, REC4–5, CFG5: stuck item, hidden local corruption, lost push and dependency outage; liveness remains distinct from freshness, status identifies incomplete work and watchdog restarts only demonstrable internal failure. |
 
 ## Existing verification and remaining evidence
@@ -157,20 +160,17 @@ regressions, not proof of the acceptance rows above. State tests do not exercise
 failed syncs, operation ordering or crash-safe compaction. There is no isolated
 real Nextcloud Compose test stack.
 
-### Required scale and resource profile
+### Historical scale and resource target
 
-Apply the [CAP envelope](requirements.md#cap--supported-workload-and-minimum-allocation)
-to performance evaluation and all applicable acceptance cases: up to 4 TiB live
-data, a population of 200,000 small files across folders plus large files up to
-4 GiB, with only 256 MiB and one logical CPU core allocated. These requirements
-apply together, not as independent best-case demonstrations. In particular,
-H06/H07, N03/N04, F03/F06, P01/P03/P05, C06 and O01–O05 must exercise the bounded
-minimum-resource profile and its concurrent maintenance/recovery work.
+The [CAP envelope](requirements.md#cap--supported-workload-and-minimum-allocation)
+is a design target: up to 4 TiB live data, 200,000 small files plus large files up
+to 4 GiB, with 256 MiB and one logical CPU core. Scoped acceptance reviews bounded
+workloads and does not establish the combined full envelope.
 
 RES5–7 define optional memory/bandwidth configuration and shared worker/request/
 socket defaults. The production proposal's
 [performance evaluation](production-architecture.md#minimum-resource-profile-and-performance-evaluation)
-defines full-envelope measurements and bandwidth-derived duration bounds. Existing
+describes bounded measurements and bandwidth-derived duration bounds. Existing
 mock tests are not evidence that the PoC can mirror that volume/population within
 the minimum allocation or enforce the proposed bandwidth/TCP limits.
 The default memory budget is 1 GiB and bandwidth is unlimited; 256 MiB remains
@@ -183,6 +183,6 @@ scaling and explicit ceilings; the one-core minimum is not a default CPU cap.
 Highest-priority release blockers are volume/source ownership and confinement,
 durable publication/state error handling, listing/deletion safety, independent
 discovery/audits and bounded resources/diagnostics. Follow the staged gates in the
-proposal; record automated and actual-device evidence per case before claiming
-maintenance-free production operation. Logs should explain exceptional diagnosis,
+proposal; record automated evidence and explicit device limitations per case before
+scoped acceptance. Logs should explain exceptional diagnosis,
 not provide the trigger or instructions for routine recovery.

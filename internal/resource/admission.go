@@ -14,14 +14,17 @@ import (
 
 	"golang.org/x/sync/semaphore"
 	"golang.org/x/time/rate"
+	"ncsync/internal/diagnostics"
 )
 
 const (
 	minimumMemoryBytes  = int64(256 << 20)
 	transferObjectCap   = int64(4 << 30)
 	maxRateBurst        = 1 << 20
+	maxAuditRateChunk   = 64 << 10
 	controlBurstReserve = int64(64 << 10)
 	reservedDescriptors = int64(32)
+	maxSQLiteCacheKiB   = int64(1<<31 - 1)
 )
 
 // Requested contains optional user ceilings. Zero selects automatic behavior;
@@ -114,6 +117,10 @@ func Derive(requested Requested, host Host) (Plan, error) {
 			return Plan{}, errors.New("go memory limit exceeds the effective budget-derived limit")
 		}
 		goMemoryLimit = requested.GoMemoryLimitBytes
+	}
+	cacheLimitKiB := min(int64(int(^uint(0)>>1)), maxSQLiteCacheKiB)
+	if budget/64/1024 > cacheLimitKiB {
+		return Plan{}, errors.New("effective memory budget exceeds the supported cache-target integer range")
 	}
 	memoryWorkers := workerMemory / (8 << 20)
 	if memoryWorkers < 1 {
@@ -213,7 +220,7 @@ const (
 type Admission struct {
 	plan         Plan
 	pools        map[Class]*semaphore.Weighted
-	limiter      *rate.Limiter
+	limiter      *priorityLimiter
 	auditLimiter *rate.Limiter
 	throttle     atomic.Int64
 }
@@ -241,7 +248,7 @@ func NewAdmission(plan Plan) *Admission {
 		admission.pools[class] = semaphore.NewWeighted(limit)
 	}
 	if plan.NetworkBytesPerSecond > 0 {
-		admission.limiter = rate.NewLimiter(rate.Limit(plan.NetworkBytesPerSecond), maxRateBurst)
+		admission.limiter = newPriorityLimiter(plan.NetworkBytesPerSecond, maxRateBurst)
 	}
 	if plan.AuditBytesPerSecond > 0 {
 		admission.auditLimiter = rate.NewLimiter(rate.Limit(plan.AuditBytesPerSecond), maxRateBurst)
@@ -265,6 +272,15 @@ func (a *Admission) ReadChunkLimit() int {
 	return int(max(int64(1), (int64(maxRateBurst)-controlBurstReserve)/requests))
 }
 
+// AuditReadChunkLimit bounds the amount of background payload that can be
+// admitted ahead of newly arriving normal work.
+func (a *Admission) AuditReadChunkLimit() int {
+	if a.limiter == nil {
+		return a.ReadChunkLimit()
+	}
+	return min(a.ReadChunkLimit(), maxAuditRateChunk)
+}
+
 // Acquire reserves n units until the returned release function is called.
 func (a *Admission) Acquire(ctx context.Context, class Class, n int64) (func(), error) {
 	pool, ok := a.pools[class]
@@ -274,8 +290,16 @@ func (a *Admission) Acquire(ctx context.Context, class Class, n int64) (func(), 
 	if n > poolSize(a.plan, class) {
 		return nil, errors.New("resource reservation exceeds configured ceiling")
 	}
-	if err := pool.Acquire(ctx, n); err != nil {
+	if err := ctx.Err(); err != nil {
 		return nil, err
+	}
+	if !pool.TryAcquire(n) {
+		endWait := diagnostics.Waiting(ctx)
+		err := pool.Acquire(ctx, n)
+		endWait()
+		if err != nil {
+			return nil, err
+		}
 	}
 	var releaseOnce sync.Once
 	return func() {
@@ -325,27 +349,43 @@ func (a *Admission) AcquireDataRequest(ctx context.Context) (func(), error) {
 // bucket. The bucket is unlimited when no rate was configured. Waits observe
 // cancellation and their duration is exposed for status/diagnostics.
 func (a *Admission) WaitNetwork(ctx context.Context, n int64) error {
-	return a.waitLimiter(ctx, n, a.limiter)
+	return a.waitAggregate(ctx, n, false)
 }
 
 // WaitAuditNetwork applies an optional audit sub-limit and always also applies
 // the shared aggregate network limit. With no audit cap it is equivalent to
 // WaitNetwork.
 func (a *Admission) WaitAuditNetwork(ctx context.Context, n int64) error {
-	if err := a.waitLimiter(ctx, n, a.auditLimiter); err != nil {
+	if err := a.waitAuditLimit(ctx, n); err != nil {
 		return err
 	}
-	return a.waitLimiter(ctx, n, a.limiter)
+	return a.waitAggregate(ctx, n, true)
 }
 
-func (a *Admission) waitLimiter(ctx context.Context, n int64, limiter *rate.Limiter) error {
-	if n <= 0 || limiter == nil {
+func (a *Admission) waitAggregate(ctx context.Context, n int64, audit bool) error {
+	if n <= 0 || a.limiter == nil {
+		return nil
+	}
+	started := time.Now()
+	endWait := diagnostics.Waiting(ctx)
+	err := a.limiter.wait(ctx, n, audit)
+	endWait()
+	if elapsed := time.Since(started); elapsed > 0 {
+		a.throttle.Add(int64(elapsed))
+	}
+	return err
+}
+
+func (a *Admission) waitAuditLimit(ctx context.Context, n int64) error {
+	if n <= 0 || a.auditLimiter == nil {
 		return nil
 	}
 	for n > 0 {
 		chunk := min(int64(maxRateBurst), n)
 		started := time.Now()
-		err := limiter.WaitN(ctx, int(chunk))
+		endWait := diagnostics.Waiting(ctx)
+		err := a.auditLimiter.WaitN(ctx, int(chunk))
+		endWait()
 		if elapsed := time.Since(started); elapsed > 0 {
 			a.throttle.Add(int64(elapsed))
 		}

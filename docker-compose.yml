@@ -41,7 +41,7 @@ services:
       MYSQL_PASSWORD: ${MYSQL_PASSWORD:?run scripts/integration.sh first}
       NEXTCLOUD_ADMIN_USER: ${NEXTCLOUD_ADMIN_USER:?run scripts/integration.sh first}
       NEXTCLOUD_ADMIN_PASSWORD: ${NEXTCLOUD_ADMIN_PASSWORD:?run scripts/integration.sh first}
-      NEXTCLOUD_TRUSTED_DOMAINS: fault-proxy caddy localhost
+      NEXTCLOUD_TRUSTED_DOMAINS: fault-proxy caddy cloud.test localhost nextcloud
       REDIS_HOST: redis
       OVERWRITEHOST: fault-proxy:8080
       OVERWRITEPROTOCOL: http
@@ -63,6 +63,7 @@ services:
         condition: service_healthy
     volumes:
       - ./integration/Caddyfile:/etc/caddy/Caddyfile:ro
+      - caddy-data:/data
 
   fault-proxy:
     image: ghcr.io/shopify/toxiproxy:2.12.0
@@ -70,6 +71,9 @@ services:
     ports:
       - "127.0.0.1:${IT_HTTP_PORT:-18080}:8080"
       - "127.0.0.1:${IT_TOXIPROXY_API_PORT:-18474}:8474"
+    networks:
+      default:
+        aliases: [cloud.test]
 
   notify-push:
     profiles: [push]
@@ -89,62 +93,7 @@ services:
       - nextcloud-data:/var/www/html:ro
     expose: ["7867"]
 
-  ncsync:
-    profiles: [client]
-    build: .
-    image: ncsync:integration
-    user: "1000:1000"
-    environment:
-      NC_URL: http://fault-proxy:8080
-      NC_USER: ${NEXTCLOUD_ADMIN_USER:?run scripts/integration.sh first}
-      NC_APP_PASSWORD: ${NEXTCLOUD_ADMIN_PASSWORD:?run scripts/integration.sh first}
-      NC_REMOTE_PATH: fixtures
-      NC_DEST: /data
-      NC_STATE: /state/ncsync.state
-      NC_PUSH: off
-      NC_POLL: 5s
-      NC_RECONCILE: 0
-      NC_ONCE: true
-      NC_DELETE: true
-      NC_SKIP_E2EE: true
-      NC_VERIFY: true
-      NC_RESUME: true
-      NC_RESUME_MIN_BYTES: 67108864
-      NC_IDLE_TIMEOUT: 30s
-      NC_DOWNLOADS: 2
-      NC_LISTERS: 2
-      NC_MEMLIMIT_MB: 256
-      NC_INSECURE_TLS: false
-      NC_LOG_LEVEL: info
-    depends_on:
-      nextcloud:
-        condition: service_healthy
-      fault-proxy:
-        condition: service_started
-    volumes:
-      - mirror-data:/data
-      - state-data:/state
-
-  volume-init:
-    profiles: [client]
-    image: alpine:3.21.3
-    user: "0:0"
-    entrypoint: ["/bin/sh", "-ec"]
-    command: ["chown -R 1000:1000 /data /state"]
-    volumes:
-      - mirror-data:/data
-      - state-data:/state
-
-  fixture-check:
-    profiles: [client]
-    image: alpine:3.21.3
-    entrypoint: ["/bin/sh", "-ec"]
-    volumes:
-      - mirror-data:/data:ro
-      - ./integration/fixtures:/fixtures:ro
-
 volumes:
   db-data:
   nextcloud-data:
-  mirror-data:
-  state-data:
+  caddy-data:

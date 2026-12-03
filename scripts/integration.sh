@@ -6,7 +6,6 @@ cd "$ROOT"
 
 PROJECT=ncsync-integration
 ENV_FILE=.integration.env
-CLIENT_CONTAINER=ncsync-integration-client
 NOTIFY_PUSH_VERSION=1.4.2
 ENV_CREATED=0
 
@@ -66,6 +65,16 @@ ensure_fault_proxy() {
 				-d '{"name":"ncsync-cloud","listen":"0.0.0.0:8080","upstream":"caddy:80","enabled":true}' >/dev/null
 			;;
 		*) printf 'unexpected Toxiproxy API response: HTTP %s\n' "$code" >&2; exit 1 ;;
+	esac
+	code=$(curl -sS -o /dev/null -w '%{http_code}' "$api/proxies/ncsync-cloud-tls" || true)
+	case "$code" in
+		200) ;;
+		404)
+			curl -fsS -X POST "$api/proxies" \
+				-H 'Content-Type: application/json' \
+				-d '{"name":"ncsync-cloud-tls","listen":"0.0.0.0:8443","upstream":"caddy:443","enabled":true}' >/dev/null
+			;;
+		*) printf 'unexpected TLS Toxiproxy API response: HTTP %s\n' "$code" >&2; exit 1 ;;
 	esac
 }
 
@@ -178,24 +187,6 @@ fixture_upload() {
 		"$base/remote.php/dav/files/$user/fixtures/${phase}.txt" >/dev/null
 }
 
-wait_for_file() {
-	path=$1
-	i=0
-	while [ "$i" -lt 90 ]; do
-		if compose run --rm --no-deps fixture-check "test -f '/data/$path'" >/dev/null 2>&1; then
-			return
-		fi
-		i=$((i + 1))
-		sleep 2
-	done
-	printf 'ncsync did not mirror fixtures/%s before timeout\n' "$path" >&2
-	exit 1
-}
-
-verify_all_fixtures() {
-	compose run --rm --no-deps fixture-check 'diff -r /fixtures /data'
-}
-
 add_latency() {
 	api="http://127.0.0.1:${IT_TOXIPROXY_API_PORT}"
 	curl -fsS -X POST "$api/proxies/ncsync-cloud/toxics" \
@@ -210,68 +201,268 @@ clear_latency() {
 	case "$code" in 200|204|404) ;; *) printf 'could not clear latency toxic: HTTP %s\n' "$code" >&2; exit 1 ;; esac
 }
 
-cleanup_smoke() {
+cleanup_stage44() {
 	result=$?
 	trap - EXIT HUP INT TERM
-	docker rm -f "$CLIENT_CONTAINER" >/dev/null 2>&1 || true
-	if [ -f "$ENV_FILE" ]; then
-		compose down --volumes --remove-orphans >/dev/null || result=1
-	fi
 	if [ "$ENV_CREATED" -eq 1 ]; then
+		compose down --volumes --remove-orphans >/dev/null || result=1
 		rm -f "$ENV_FILE"
+		rm -f ".integration/stage44.env"
 		rm -f ".integration/notify_push-v${NOTIFY_PUSH_VERSION}.tar.gz"
 		rmdir .integration 2>/dev/null || true
 	fi
 	exit "$result"
 }
 
-smoke() {
-	trap cleanup_smoke EXIT HUP INT TERM
+stage44() {
+	require_command docker
+	if [ -e "$ENV_FILE" ] || [ -e ".integration" ] || [ -n "$(docker ps -aq --filter "label=com.docker.compose.project=$PROJECT")" ] || [ -n "$(docker volume ls -q --filter "label=com.docker.compose.project=$PROJECT")" ]; then
+		printf 'step 4.4 requires an unused disposable %s Compose project; existing state was left untouched.\n' "$PROJECT" >&2
+		exit 2
+	fi
+	trap cleanup_stage44 EXIT HUP INT TERM
 	prepare_stack
-	compose run --rm --no-deps volume-init >/dev/null
-	fixture_upload polling
-	add_latency
-	curl -fsS "http://127.0.0.1:${IT_HTTP_PORT}/status.php" >/dev/null
-	clear_latency
-	compose run --rm --no-deps -e NC_ONCE=true -e NC_PUSH=off ncsync
-	wait_for_file polling.txt
-
 	install_notify_push_app
-	docker rm -f "$CLIENT_CONTAINER" >/dev/null 2>&1 || true
-	compose run -d --no-deps --name "$CLIENT_CONTAINER" \
-		-e NC_ONCE=false -e NC_PUSH=required ncsync >/dev/null
+	umask 077
+	printf 'NC_STAGE44_USER=%s\nNC_STAGE44_PASSWORD=%s\n' "$NEXTCLOUD_ADMIN_USER" "$NEXTCLOUD_ADMIN_PASSWORD" >".integration/stage44.env"
+	docker run --rm --network "${PROJECT}_default" \
+		-v "$ROOT:/src" -w /src \
+		--env-file "$ROOT/.integration/stage44.env" \
+		-e NC_STAGE44_URL=http://fault-proxy:8080 \
+		-e NC_STAGE44_PROXY_API=http://fault-proxy:8474 \
+		golang:1.27 go test -count=1 -run '^TestNextcloudStage44$' -v ./internal/reconcile
+	printf 'Step 4.4 real-Nextcloud polling, full-enumeration and push validation passed. Disposable stack and generated credentials will be removed.\n'
+}
+
+cleanup_stage46() {
+	result=$?
+	trap - EXIT HUP INT TERM
+	if [ "$ENV_CREATED" -eq 1 ]; then
+		compose down --volumes --remove-orphans >/dev/null || result=1
+		rm -f "$ENV_FILE" ".integration/stage46.env" ".integration/caddy-root.crt"
+		rmdir .integration 2>/dev/null || true
+	fi
+	exit "$result"
+}
+
+stage46() {
+	require_command docker
+	if [ -e "$ENV_FILE" ] || [ -e ".integration" ] || [ -n "$(docker ps -aq --filter "label=com.docker.compose.project=$PROJECT")" ] || [ -n "$(docker volume ls -q --filter "label=com.docker.compose.project=$PROJECT")" ]; then
+		printf 'step 4.6 requires an unused disposable %s Compose project; existing state was left untouched.\n' "$PROJECT" >&2
+		exit 2
+	fi
+	trap cleanup_stage46 EXIT HUP INT TERM
+	prepare_stack
+	mkdir -p .integration
 	i=0
-	while [ "$i" -lt 60 ]; do
-		if docker logs "$CLIENT_CONTAINER" 2>&1 | grep -q 'push listener authenticated'; then
+	while [ "$i" -lt 30 ]; do
+		nextcloud_container=$(compose ps -q nextcloud)
+		if docker exec "$nextcloud_container" curl -kfsS \
+			"https://cloud.test:8443/status.php" >/dev/null 2>&1; then
 			break
-		fi
-		state=$(docker inspect -f '{{.State.Status}}' "$CLIENT_CONTAINER" 2>/dev/null || true)
-		if [ "$state" != running ]; then
-			printf 'ncsync exited before authenticating the push listener\n' >&2
-			docker logs "$CLIENT_CONTAINER" >&2 || true
-			exit 1
 		fi
 		i=$((i + 1))
 		sleep 2
 	done
-	if [ "$i" -eq 60 ]; then
-		printf 'ncsync push listener did not authenticate before timeout\n' >&2
+	if [ "$i" -eq 30 ]; then
+		printf 'isolated TLS Nextcloud proxy did not become ready\n' >&2
 		exit 1
 	fi
+	caddy_container=$(compose ps -q caddy)
+	docker cp "$caddy_container:/data/caddy/pki/authorities/local/root.crt" .integration/caddy-root.crt
+	chmod 644 .integration/caddy-root.crt
+	umask 077
+	printf 'NCSYNC_STAGE46_URL=https://cloud.test:8443\nNCSYNC_STAGE46_PROXY_API=http://fault-proxy:8474\nNCSYNC_STAGE46_USER=%s\nNCSYNC_STAGE46_PASSWORD=%s\n' \
+		"$NEXTCLOUD_ADMIN_USER" "$NEXTCLOUD_ADMIN_PASSWORD" >".integration/stage46.env"
+	docker run --rm --network "${PROJECT}_default" \
+		--tmpfs "/service-volume:rw,nosuid,nodev,size=2g" \
+		--tmpfs "/run/lock/ncsync:rw,nosuid,nodev,mode=0700,size=1m" \
+		-v "$ROOT:/src" \
+		-v "$ROOT/.integration/caddy-root.crt:/tmp/caddy-root.crt:ro" \
+		-v "$ROOT/.integration/stage46.env:/tmp/stage46.env:ro" \
+		-w /src -e SSL_CERT_FILE=/tmp/caddy-root.crt \
+		-e GOCACHE=/tmp/ncsync-go-cache -e GOMODCACHE=/tmp/ncsync-go-mod \
+		--env-file "$ROOT/.integration/stage46.env" golang:1.27 \
+		go test -count=1 -run '^TestStage46PrimaryCutoverAgainstNextcloud$' -v ./cmd/ncsync
+	printf 'Step 4.6 real-Nextcloud candidate-to-primary cutover validation passed. Disposable tmpfs mirror, local lock, stack and generated credentials have been removed.\n'
+}
 
-	fixture_upload push
-	wait_for_file push.txt
-	docker stop --time 3 "$CLIENT_CONTAINER" >/dev/null
-	fixture_upload restart
-	docker start "$CLIENT_CONTAINER" >/dev/null
-	wait_for_file restart.txt
-	verify_all_fixtures
-	printf 'Integration smoke passed: polling, push, interruption/restart, proxy control, fixture verification.\n'
+cleanup_stage51() {
+	result=$?
+	trap - EXIT HUP INT TERM
+	if [ "$ENV_CREATED" -eq 1 ]; then
+		compose down --volumes --remove-orphans >/dev/null || result=1
+		rm -f "$ENV_FILE" ".integration/stage51.env" ".integration/caddy-root.crt"
+		rmdir .integration 2>/dev/null || true
+	fi
+	exit "$result"
+}
+
+cleanup_stage52() {
+	result=$?
+	trap - EXIT HUP INT TERM
+	if [ "$ENV_CREATED" -eq 1 ]; then
+		compose down --volumes --remove-orphans >/dev/null || result=1
+		rm -f "$ENV_FILE" ".integration/stage52.env" ".integration/caddy-root.crt"
+		rmdir .integration 2>/dev/null || true
+	fi
+	exit "$result"
+}
+
+cleanup_stage53() {
+	result=$?
+	trap - EXIT HUP INT TERM
+	if [ "$ENV_CREATED" -eq 1 ]; then
+		compose down --volumes --remove-orphans >/dev/null || result=1
+		rm -f "$ENV_FILE"
+		rm -rf .integration
+	fi
+	exit "$result"
+}
+
+stage51() {
+	require_command docker
+	if [ -e "$ENV_FILE" ] || [ -e ".integration" ] || [ -n "$(docker ps -aq --filter "label=com.docker.compose.project=$PROJECT")" ] || [ -n "$(docker volume ls -q --filter "label=com.docker.compose.project=$PROJECT")" ]; then
+		printf 'step 5.1 requires an unused disposable %s Compose project; existing state was left untouched.\n' "$PROJECT" >&2
+		exit 2
+	fi
+	trap cleanup_stage51 EXIT HUP INT TERM
+	prepare_stack
+	mkdir -p .integration
+	i=0
+	while [ "$i" -lt 30 ]; do
+		nextcloud_container=$(compose ps -q nextcloud)
+		if docker exec "$nextcloud_container" curl -kfsS \
+			"https://cloud.test:8443/status.php" >/dev/null 2>&1; then
+			break
+		fi
+		i=$((i + 1))
+		sleep 2
+	done
+	if [ "$i" -eq 30 ]; then
+		printf 'isolated TLS Nextcloud proxy did not become ready\n' >&2
+		exit 1
+	fi
+	caddy_container=$(compose ps -q caddy)
+	docker cp "$caddy_container:/data/caddy/pki/authorities/local/root.crt" .integration/caddy-root.crt
+	chmod 644 .integration/caddy-root.crt
+	umask 077
+	printf 'NCSYNC_STAGE51_URL=https://cloud.test:8443\nNCSYNC_STAGE51_USER=%s\nNCSYNC_STAGE51_PASSWORD=%s\n' \
+		"$NEXTCLOUD_ADMIN_USER" "$NEXTCLOUD_ADMIN_PASSWORD" >".integration/stage51.env"
+	docker run --rm --network "${PROJECT}_default" \
+		--tmpfs "/service-volume:rw,nosuid,nodev,size=2g" \
+		--tmpfs "/run/lock/ncsync:rw,nosuid,nodev,mode=0700,size=1m" \
+		-v "$ROOT:/src" \
+		-v "$ROOT/.integration/caddy-root.crt:/tmp/caddy-root.crt:ro" \
+		-v "$ROOT/.integration/stage51.env:/tmp/stage51.env:ro" \
+		-w /src -e SSL_CERT_FILE=/tmp/caddy-root.crt \
+		-e GOCACHE=/tmp/ncsync-go-cache -e GOMODCACHE=/tmp/ncsync-go-mod \
+		--env-file "$ROOT/.integration/stage51.env" golang:1.27 \
+		go test -count=1 -run '^TestStage51IndependentAuditsAgainstNextcloud$' -v ./cmd/ncsync
+	printf 'Step 5.1 real-Nextcloud independent scrub/audit and repair validation passed. Disposable volume, stack and generated credentials have been removed.\n'
+}
+
+stage52() {
+	require_command docker
+	if [ -e "$ENV_FILE" ] || [ -e ".integration" ] || [ -n "$(docker ps -aq --filter "label=com.docker.compose.project=$PROJECT")" ] || [ -n "$(docker volume ls -q --filter "label=com.docker.compose.project=$PROJECT")" ]; then
+		printf 'step 5.2 requires an unused disposable %s Compose project; existing state was left untouched.\n' "$PROJECT" >&2
+		exit 2
+	fi
+	trap cleanup_stage52 EXIT HUP INT TERM
+	prepare_stack
+	mkdir -p .integration
+	i=0
+	while [ "$i" -lt 30 ]; do
+		nextcloud_container=$(compose ps -q nextcloud)
+		if docker exec "$nextcloud_container" curl -kfsS \
+			"https://cloud.test:8443/status.php" >/dev/null 2>&1; then
+			break
+		fi
+		i=$((i + 1))
+		sleep 2
+	done
+	if [ "$i" -eq 30 ]; then
+		printf 'isolated TLS Nextcloud proxy did not become ready\n' >&2
+		exit 1
+	fi
+	caddy_container=$(compose ps -q caddy)
+	docker cp "$caddy_container:/data/caddy/pki/authorities/local/root.crt" .integration/caddy-root.crt
+	chmod 644 .integration/caddy-root.crt
+	umask 077
+	printf 'NCSYNC_STAGE52_URL=https://cloud.test:8443\nNCSYNC_STAGE52_USER=%s\nNCSYNC_STAGE52_PASSWORD=%s\n' \
+		"$NEXTCLOUD_ADMIN_USER" "$NEXTCLOUD_ADMIN_PASSWORD" >".integration/stage52.env"
+	docker run --rm --network "${PROJECT}_default" \
+		--tmpfs "/service-volume:rw,nosuid,nodev,size=2g" \
+		--tmpfs "/run/lock/ncsync:rw,nosuid,nodev,mode=0700,size=1m" \
+		-v "$ROOT:/src" \
+		-v "$ROOT/.integration/caddy-root.crt:/tmp/caddy-root.crt:ro" \
+		-v "$ROOT/.integration/stage52.env:/tmp/stage52.env:ro" \
+		-w /src -e SSL_CERT_FILE=/tmp/caddy-root.crt \
+		-e GOCACHE=/tmp/ncsync-go-cache -e GOMODCACHE=/tmp/ncsync-go-mod \
+		--env-file "$ROOT/.integration/stage52.env" golang:1.27 \
+		go test -count=1 -run '^TestStage52ReclamationAgainstNextcloud$' -v ./cmd/ncsync
+	printf 'Step 5.2 real-Nextcloud reclamation and deletion-disabled mirror preservation validation passed. Disposable volume, stack and generated credentials have been removed.\n'
+}
+
+run_stage53_profile() {
+	budget=$1
+	memory=$2
+	capped=$3
+	docker run --rm --network "${PROJECT}_default" \
+		--tmpfs "/service-volume:rw,nosuid,nodev,size=2g" \
+		--tmpfs "/run/lock/ncsync:rw,nosuid,nodev,mode=0700,size=1m" \
+		-v "$ROOT/.integration/stage53.test:/stage53.test:ro" \
+		-v "$ROOT/.integration/caddy-root.crt:/tmp/caddy-root.crt:ro" \
+		-v "$ROOT/.integration/stage53.env:/tmp/stage53.env:ro" \
+		-e SSL_CERT_FILE=/tmp/caddy-root.crt -e GOMAXPROCS=1 \
+		-e NCSYNC_STAGE53_BUDGET="$budget" -e NCSYNC_STAGE53_CAPPED="$capped" \
+		--env-file "$ROOT/.integration/stage53.env" --cpus=1 --memory="$memory" --memory-swap="$memory" \
+		--entrypoint /stage53.test golang:1.27 \
+		-test.run '^TestStage53MixedWorkOutageRecoveryAgainstNextcloud$' -test.count=1 -test.v
+}
+
+stage53() {
+	require_command docker
+	if [ -e "$ENV_FILE" ] || [ -e ".integration" ] || [ -n "$(docker ps -aq --filter "label=com.docker.compose.project=$PROJECT")" ] || [ -n "$(docker volume ls -q --filter "label=com.docker.compose.project=$PROJECT")" ]; then
+		printf 'step 5.3 requires an unused disposable %s Compose project; existing state was left untouched.\n' "$PROJECT" >&2
+		exit 2
+	fi
+	trap cleanup_stage53 EXIT HUP INT TERM
+	prepare_stack
+	mkdir -p .integration
+	i=0
+	while [ "$i" -lt 30 ]; do
+		nextcloud_container=$(compose ps -q nextcloud)
+		if docker exec "$nextcloud_container" curl -kfsS \
+			"https://cloud.test:8443/status.php" >/dev/null 2>&1; then
+			break
+		fi
+		i=$((i + 1))
+		sleep 2
+	done
+	if [ "$i" -eq 30 ]; then
+		printf 'isolated TLS Nextcloud proxy did not become ready\n' >&2
+		exit 1
+	fi
+	caddy_container=$(compose ps -q caddy)
+	docker cp "$caddy_container:/data/caddy/pki/authorities/local/root.crt" .integration/caddy-root.crt
+	chmod 644 .integration/caddy-root.crt
+	umask 077
+	printf 'NCSYNC_STAGE53_URL=https://cloud.test:8443\nNCSYNC_STAGE53_DIRECT_URL=http://nextcloud:80\nNCSYNC_STAGE53_PROXY_API=http://fault-proxy:8474\nNCSYNC_STAGE53_USER=%s\nNCSYNC_STAGE53_PASSWORD=%s\n' \
+		"$NEXTCLOUD_ADMIN_USER" "$NEXTCLOUD_ADMIN_PASSWORD" >".integration/stage53.env"
+	docker run --rm --network "${PROJECT}_default" \
+		-v "$ROOT:/src" -w /src -v "$ROOT/.integration:/evidence" \
+		-e GOCACHE=/evidence/go-cache -e GOMODCACHE=/evidence/go-mod \
+		golang:1.27 go test -c -o /evidence/stage53.test ./cmd/ncsync
+	run_stage53_profile 256MiB 256m 1
+	run_stage53_profile 1GiB 1g 0
+	run_stage53_profile 2GiB 2g 1
+	printf 'Step 5.3 mixed-work outage/recovery soak passed in disposable Linux/arm64 256-MiB, 1-GiB and 2-GiB profiles. Disposable volume, stack and generated credentials have been removed.\n'
 }
 
 usage() {
 	cat <<'EOF'
-Usage: scripts/integration.sh <up|smoke|down|push-setup|fixtures|fault-latency|fault-clear|logs>
+Usage: scripts/integration.sh <up|smoke|stage-4.4|stage-4.6|stage-5.1|stage-5.2|stage-5.3|down|push-setup|fixtures|fault-latency|fault-clear|logs>
 
 All resources use the isolated ncsync-integration Compose project. Credentials
 are generated in .integration.env; the production .env is never read.
@@ -290,8 +481,22 @@ case "$command" in
 		printf 'Nextcloud is ready at http://127.0.0.1:%s\n' "$IT_HTTP_PORT"
 		;;
 	smoke)
-		printf 'Integration smoke is paused until the guarded replacement engine is connected.\n' >&2
-		exit 3
+		stage46
+		;;
+	stage-4.4)
+		stage44
+		;;
+	stage-4.6)
+		stage46
+		;;
+	stage-5.1)
+		stage51
+		;;
+	stage-5.2)
+		stage52
+		;;
+	stage-5.3)
+		stage53
 		;;
 	down)
 		if [ ! -f "$ENV_FILE" ]; then
@@ -299,10 +504,9 @@ case "$command" in
 			exit 0
 		fi
 		ensure_env
-		docker rm -f "$CLIENT_CONTAINER" >/dev/null 2>&1 || true
 		compose down --volumes --remove-orphans
 		rm -f "$ENV_FILE"
-		rm -f ".integration/notify_push-v${NOTIFY_PUSH_VERSION}.tar.gz"
+		rm -f ".integration/notify_push-v${NOTIFY_PUSH_VERSION}.tar.gz" ".integration/caddy-root.crt" ".integration/stage44.env" ".integration/stage46.env"
 		rmdir .integration 2>/dev/null || true
 		;;
 	fixtures)

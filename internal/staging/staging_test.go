@@ -1,13 +1,17 @@
 package staging
 
 import (
+	"bytes"
 	"context"
+	"crypto/sha256"
 	"errors"
 	"io"
 	"os"
 	"path/filepath"
+	"sort"
 	"sync"
 	"testing"
+	"time"
 
 	"golang.org/x/sys/unix"
 	"ncsync/internal/resource"
@@ -182,6 +186,363 @@ func TestStagingCheckpointSurvivesRestartAndUnknownLookalikesArePreserved(t *tes
 	}
 }
 
+func TestReclaimOrphansRotatesAcrossRestartAndPreservesCheckpointedAndUnknownFiles(t *testing.T) {
+	ctx := context.Background()
+	store := newFakeStorage(t, 1<<20, 10)
+	repository := newFakeCheckpoints()
+	manager := testManager(t, store, repository, Policy{RecoveryBytes: 1, RecoveryInodes: 1})
+	active, err := manager.Create(ctx, Owner{Path: "active/transfer", SourceIdentity: "source"}, 4)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if err := active.Close(); err != nil {
+		t.Fatal(err)
+	}
+
+	orphanRef := stagingPrefix + "aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa"
+	orphanPath := filepath.Join(store.root, filepath.FromSlash(orphanRef))
+	if err := os.WriteFile(orphanPath, []byte("orphan"), 0o600); err != nil {
+		t.Fatal(err)
+	}
+	unknownPath := filepath.Join(store.root, filepath.FromSlash(stagingDirectory), "future-format")
+	if err := os.WriteFile(unknownPath, []byte("preserve"), 0o600); err != nil {
+		t.Fatal(err)
+	}
+	lookalikePath := filepath.Join(store.root, filepath.FromSlash(stagingPrefix+"bbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbb"))
+	if err := os.Symlink(unknownPath, lookalikePath); err != nil {
+		t.Fatal(err)
+	}
+	cutoff := time.Now().Add(-time.Hour)
+	old := cutoff.Add(-time.Hour)
+	if err := os.Chtimes(orphanPath, old, old); err != nil {
+		t.Fatal(err)
+	}
+	if err := os.Chtimes(filepath.Join(store.root, filepath.FromSlash(active.Ref())), old, old); err != nil {
+		t.Fatal(err)
+	}
+
+	var cursor int64
+	removed := false
+	for page := 0; page < 12; page++ {
+		var done bool
+		cursor, done, _, _, err = manager.ReclaimOrphans(ctx, cursor, cutoff, 1, 64, 1)
+		if err != nil {
+			t.Fatal(err)
+		}
+		if _, err := os.Stat(orphanPath); errors.Is(err, os.ErrNotExist) {
+			removed = true
+		}
+		if done {
+			break
+		}
+		// Reconstructing the manager simulates process restart while retaining
+		// the caller-owned durable directory cursor.
+		manager = testManager(t, store, repository, Policy{RecoveryBytes: 1, RecoveryInodes: 1})
+	}
+	if !removed {
+		t.Fatal("aged unreferenced staging artifact was not reclaimed")
+	}
+	for _, path := range []string{filepath.Join(store.root, filepath.FromSlash(active.Ref())), unknownPath, lookalikePath} {
+		if _, err := os.Stat(path); err != nil {
+			t.Fatalf("active or unknown staging artifact %q was not preserved: %v", path, err)
+		}
+	}
+}
+
+func TestReclaimOrphansHonorsByteInodeBudgetsAndRevisitsSkippedNames(t *testing.T) {
+	ctx := context.Background()
+	store := newFakeStorage(t, 1<<20, 10)
+	repository := newFakeCheckpoints()
+	manager := testManager(t, store, repository, Policy{RecoveryBytes: 1, RecoveryInodes: 1})
+	largeRef := stagingPrefix + "aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa"
+	smallRef := stagingPrefix + "bbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbb"
+	for ref, contents := range map[string][]byte{largeRef: []byte("large"), smallRef: []byte("ok")} {
+		if err := os.WriteFile(filepath.Join(store.root, filepath.FromSlash(ref)), contents, 0o600); err != nil {
+			t.Fatal(err)
+		}
+	}
+	cutoff := time.Now().Add(-time.Hour)
+	old := cutoff.Add(-time.Hour)
+	for _, ref := range []string{largeRef, smallRef} {
+		if err := os.Chtimes(filepath.Join(store.root, filepath.FromSlash(ref)), old, old); err != nil {
+			t.Fatal(err)
+		}
+	}
+	cursor, done, freed, inodes, err := manager.ReclaimOrphans(ctx, 0, cutoff, 2, 3, 1)
+	if err != nil || done || freed != 2 || inodes != 1 || cursor == 0 {
+		t.Fatalf("first constrained cleanup = cursor %d done %v bytes %d inodes %d err %v", cursor, done, freed, inodes, err)
+	}
+	if _, err := os.Stat(filepath.Join(store.root, filepath.FromSlash(largeRef))); err != nil {
+		t.Fatalf("over-budget object was reclaimed: %v", err)
+	}
+	if _, err := os.Stat(filepath.Join(store.root, filepath.FromSlash(smallRef))); !errors.Is(err, os.ErrNotExist) {
+		t.Fatalf("within-budget object was not reclaimed: %v", err)
+	}
+	if _, done, _, _, err := manager.ReclaimOrphans(ctx, cursor, cutoff, 2, 3, 1); err != nil || !done {
+		t.Fatalf("finish first directory pass = done %v err %v", done, err)
+	}
+	_, _, freed, inodes, err = manager.ReclaimOrphans(ctx, 0, cutoff, 2, 8, 1)
+	if err != nil || freed != 5 || inodes != 1 {
+		t.Fatalf("next pass did not revisit previously skipped work: bytes %d inodes %d err %v", freed, inodes, err)
+	}
+}
+
+func TestReclaimAbandonedCheckpointsPreservesLiveOwnerAndReclaimsAgedWork(t *testing.T) {
+	ctx := context.Background()
+	store := newFakeStorage(t, 1<<20, 10)
+	repository := newFakeCheckpoints()
+	manager := testManager(t, store, repository, Policy{RecoveryBytes: 1, RecoveryInodes: 1})
+	cutoff := time.Now().Add(-time.Hour).UnixNano()
+
+	abandoned, err := manager.Create(ctx, Owner{Path: "files/a-abandoned", SourceIdentity: "source"}, 2)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if _, err := abandoned.Write(ctx, []byte("ok")); err != nil {
+		t.Fatal(err)
+	}
+	if err := abandoned.SyncCheckpoint(ctx, nil); err != nil {
+		t.Fatal(err)
+	}
+	abandonedRef := abandoned.Ref()
+	if err := abandoned.Close(); err != nil {
+		t.Fatal(err)
+	}
+
+	active, err := manager.Create(ctx, Owner{Path: "files/z-active", SourceIdentity: "source"}, 2)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if _, err := active.Write(ctx, []byte("ok")); err != nil {
+		t.Fatal(err)
+	}
+	if err := active.SyncCheckpoint(ctx, nil); err != nil {
+		t.Fatal(err)
+	}
+	activeRef := active.Ref()
+	repository.mu.Lock()
+	for path, checkpoint := range repository.items {
+		checkpoint.ProgressUnixNS = cutoff - 1
+		repository.items[path] = checkpoint
+	}
+	repository.mu.Unlock()
+
+	cursor, done, freed, inodes, err := manager.ReclaimAbandonedCheckpoints(ctx, state.CheckpointReclaimCursor{}, cutoff, 1, 2, 1)
+	if err != nil || done || cursor.AfterPath != "files/a-abandoned" || freed != 2 || inodes != 1 {
+		t.Fatalf("first checkpoint reclamation = cursor %+v done=%t bytes=%d inodes=%d err=%v", cursor, done, freed, inodes, err)
+	}
+	if _, err := os.Stat(filepath.Join(store.root, filepath.FromSlash(abandonedRef))); !errors.Is(err, os.ErrNotExist) {
+		t.Fatalf("aged abandoned artifact remains: %v", err)
+	}
+	if _, err := os.Stat(filepath.Join(store.root, filepath.FromSlash(activeRef))); err != nil {
+		t.Fatalf("active checkpoint artifact was reclaimed: %v", err)
+	}
+	if _, found, err := repository.GetCheckpoint(ctx, "files/z-active"); err != nil || !found {
+		t.Fatalf("active checkpoint evidence was removed: found=%t err=%v", found, err)
+	}
+	_, done, _, _, err = manager.ReclaimAbandonedCheckpoints(ctx, cursor, cutoff, 1, 2, 1)
+	if err != nil || !done {
+		t.Fatalf("finish checkpoint reclamation pass: done=%t err=%v", done, err)
+	}
+	if err := active.Discard(ctx); err != nil {
+		t.Fatal(err)
+	}
+}
+
+func TestCheckpointReclamationFreesOnlyDisposableBytesAboveRecoveryReserve(t *testing.T) {
+	ctx := context.Background()
+	store := newFakeStorage(t, 100, 3)
+	repository := newFakeCheckpoints()
+	manager := testManager(t, store, repository, Policy{RecoveryBytes: 80, RecoveryInodes: 1})
+	if err := os.MkdirAll(filepath.Join(store.root, "mirror"), 0o700); err != nil {
+		t.Fatal(err)
+	}
+	oldMirror := filepath.Join(store.root, "mirror", "complete")
+	if err := os.WriteFile(oldMirror, []byte("complete previous bytes"), 0o600); err != nil {
+		t.Fatal(err)
+	}
+	artifact, err := manager.Create(ctx, Owner{Path: "files/abandoned", SourceIdentity: "source"}, 20)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if _, err := artifact.Write(ctx, []byte("01234567890123456789")); err != nil {
+		t.Fatal(err)
+	}
+	if err := artifact.SyncCheckpoint(ctx, nil); err != nil {
+		t.Fatal(err)
+	}
+	if err := artifact.Close(); err != nil {
+		t.Fatal(err)
+	}
+	cutoff := time.Now().Add(-time.Hour).UnixNano()
+	repository.mu.Lock()
+	checkpoint := repository.items["files/abandoned"]
+	checkpoint.ProgressUnixNS = cutoff - 1
+	repository.items[checkpoint.Path] = checkpoint
+	repository.mu.Unlock()
+
+	if _, done, freed, inodes, err := manager.ReclaimAbandonedCheckpoints(ctx, state.CheckpointReclaimCursor{}, cutoff, 8, 20, 1); err != nil || !done || freed != 20 || inodes != 1 {
+		t.Fatalf("reclaim at pressure = done=%t bytes=%d inodes=%d err=%v", done, freed, inodes, err)
+	}
+	if got, err := os.ReadFile(oldMirror); err != nil || string(got) != "complete previous bytes" {
+		t.Fatalf("reclamation changed complete mirror content: %q err=%v", got, err)
+	}
+	replacement, err := manager.Create(ctx, Owner{Path: "files/replacement", SourceIdentity: "source"}, 20)
+	if err != nil {
+		t.Fatalf("reclaimed disposable capacity did not admit work above the reserve: %v", err)
+	}
+	if _, err := manager.Create(ctx, Owner{Path: "files/over-reserve", SourceIdentity: "source"}, 1); !errors.Is(err, ErrCapacity) {
+		t.Fatalf("staging crossed the recovery reserve: %v", err)
+	}
+	if err := replacement.Discard(ctx); err != nil {
+		t.Fatal(err)
+	}
+}
+
+func TestCheckpointUnlinkFailureRestartsAsAgedUnownedOrphan(t *testing.T) {
+	ctx := context.Background()
+	store := newFakeStorage(t, 1<<20, 10)
+	repository := newFakeCheckpoints()
+	manager := testManager(t, store, repository, Policy{RecoveryBytes: 1, RecoveryInodes: 1})
+	artifact, err := manager.Create(ctx, Owner{Path: "files/unlink-failure", SourceIdentity: "source"}, 4)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if _, err := artifact.Write(ctx, []byte("data")); err != nil {
+		t.Fatal(err)
+	}
+	if err := artifact.SyncCheckpoint(ctx, nil); err != nil {
+		t.Fatal(err)
+	}
+	ref := artifact.Ref()
+	if err := artifact.Close(); err != nil {
+		t.Fatal(err)
+	}
+	path := filepath.Join(store.root, filepath.FromSlash(ref))
+	cutoff := time.Now().Add(-time.Hour)
+	if err := os.Chtimes(path, cutoff.Add(-time.Hour), cutoff.Add(-time.Hour)); err != nil {
+		t.Fatal(err)
+	}
+	repository.mu.Lock()
+	checkpoint := repository.items["files/unlink-failure"]
+	checkpoint.ProgressUnixNS = cutoff.UnixNano() - 1
+	repository.items[checkpoint.Path] = checkpoint
+	repository.mu.Unlock()
+	store.mu.Lock()
+	store.removeErr = unix.ENOSPC
+	store.mu.Unlock()
+	if _, _, _, _, err := manager.ReclaimAbandonedCheckpoints(ctx, state.CheckpointReclaimCursor{}, cutoff.UnixNano(), 4, 16, 1); !errors.Is(err, unix.ENOSPC) {
+		t.Fatalf("checkpoint unlink pressure error = %v", err)
+	}
+	if _, found, err := repository.GetCheckpoint(ctx, "files/unlink-failure"); err != nil || found {
+		t.Fatalf("checkpoint transaction was not durable before unlink: found=%t err=%v", found, err)
+	}
+	if _, err := os.Stat(path); err != nil {
+		t.Fatalf("failed unlink did not preserve the remaining owned-name orphan: %v", err)
+	}
+	store.mu.Lock()
+	store.removeErr = nil
+	store.mu.Unlock()
+	manager = testManager(t, store, repository, Policy{RecoveryBytes: 1, RecoveryInodes: 1})
+	if _, done, freed, inodes, err := manager.ReclaimOrphans(ctx, 0, cutoff, 4, 16, 1); err != nil || done || freed != 4 || inodes != 1 {
+		t.Fatalf("restart orphan sweep = done=%t bytes=%d inodes=%d err=%v", done, freed, inodes, err)
+	}
+	if _, err := os.Stat(path); !errors.Is(err, os.ErrNotExist) {
+		t.Fatalf("orphan survived restart sweep: %v", err)
+	}
+}
+
+func TestResumeOwnedVerifiesPrefixAndDropsUncheckpointedTail(t *testing.T) {
+	ctx := context.Background()
+	store := newFakeStorage(t, 1<<20, 10)
+	repository := newFakeCheckpoints()
+	manager := testManager(t, store, repository, Policy{RecoveryBytes: 1, RecoveryInodes: 1})
+	owner := Owner{Path: "tree/object", SourceIdentity: "enrollment", Validator: `"version-1"`}
+	artifact, err := manager.Create(ctx, owner, 10)
+	if err != nil {
+		t.Fatal(err)
+	}
+	prefix := []byte("prefix")
+	if n, err := artifact.Write(ctx, prefix); err != nil || n != len(prefix) {
+		t.Fatalf("write prefix = %d, %v", n, err)
+	}
+	prefixDigest := sha256.Sum256(prefix)
+	if err := artifact.SyncCheckpoint(ctx, prefixDigest[:]); err != nil {
+		t.Fatal(err)
+	}
+	ref := artifact.Ref()
+	if err := artifact.Close(); err != nil {
+		t.Fatal(err)
+	}
+	payloadPath := filepath.Join(store.root, filepath.FromSlash(ref))
+	if err := os.WriteFile(payloadPath, []byte("prefix-uncheckpointed"), 0o600); err != nil {
+		t.Fatal(err)
+	}
+
+	resumed, err := manager.ResumeOwned(ctx, owner, 10)
+	if err != nil {
+		t.Fatal(err)
+	}
+	remainder := []byte("DATA")
+	if n, err := resumed.Write(ctx, remainder); err != nil || n != len(remainder) {
+		t.Fatalf("write resumed suffix = %d, %v", n, err)
+	}
+	full := append(append([]byte(nil), prefix...), remainder...)
+	digest := sha256.Sum256(full)
+	if err := resumed.SyncCheckpoint(ctx, digest[:]); err != nil {
+		t.Fatal(err)
+	}
+	if err := resumed.Close(); err != nil {
+		t.Fatal(err)
+	}
+	got, err := os.ReadFile(payloadPath)
+	if err != nil || string(got) != string(full) {
+		t.Fatalf("recovered staged bytes = %q, err=%v", got, err)
+	}
+	checkpoint, ok, err := repository.GetCheckpoint(ctx, owner.Path)
+	if err != nil || !ok || checkpoint.Offset != int64(len(full)) || !bytes.Equal(checkpoint.Digest, digest[:]) {
+		t.Fatalf("resumed checkpoint = %+v, found=%v, err=%v", checkpoint, ok, err)
+	}
+}
+
+func TestResumeOwnedRejectsCorruptPrefixAndDiscardsOnlyOwnedArtifact(t *testing.T) {
+	ctx := context.Background()
+	store := newFakeStorage(t, 1<<20, 10)
+	repository := newFakeCheckpoints()
+	manager := testManager(t, store, repository, Policy{RecoveryBytes: 1, RecoveryInodes: 1})
+	owner := Owner{Path: "tree/corrupt", SourceIdentity: "enrollment", Validator: `"version-1"`}
+	artifact, err := manager.Create(ctx, owner, 8)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if _, err := artifact.Write(ctx, []byte("verified")); err != nil {
+		t.Fatal(err)
+	}
+	digest := sha256.Sum256([]byte("verified"))
+	if err := artifact.SyncCheckpoint(ctx, digest[:]); err != nil {
+		t.Fatal(err)
+	}
+	ref := artifact.Ref()
+	if err := artifact.Close(); err != nil {
+		t.Fatal(err)
+	}
+	if err := os.WriteFile(filepath.Join(store.root, filepath.FromSlash(ref)), []byte("corrupt!"), 0o600); err != nil {
+		t.Fatal(err)
+	}
+	if _, err := manager.ResumeOwned(ctx, owner, 8); !errors.Is(err, ErrArtifact) {
+		t.Fatalf("corrupt prefix error = %v", err)
+	}
+	if err := manager.DiscardOwned(ctx, owner.Path); err != nil {
+		t.Fatal(err)
+	}
+	if _, found, err := repository.GetCheckpoint(ctx, owner.Path); err != nil || found {
+		t.Fatalf("corrupt checkpoint remains: found=%v err=%v", found, err)
+	}
+	if _, err := os.Stat(filepath.Join(store.root, filepath.FromSlash(ref))); !errors.Is(err, os.ErrNotExist) {
+		t.Fatalf("owned corrupt artifact remains, stat error=%v", err)
+	}
+}
+
 func TestQuotaWriteFailurePreservesMirrorAndOwnedEvidence(t *testing.T) {
 	ctx := context.Background()
 	store := newFakeStorage(t, 100, 10)
@@ -326,6 +687,7 @@ type fakeStorage struct {
 	mu         sync.Mutex
 	capacity   volume.Capacity
 	writeErr   error
+	removeErr  error
 	shortWrite bool
 }
 
@@ -339,6 +701,21 @@ func (s *fakeStorage) EnsurePrivateDirectory(name string) error {
 	return os.MkdirAll(filepath.Join(s.root, filepath.FromSlash(name)), 0o700)
 }
 
+func (s *fakeStorage) OpenPrivateDirectory(name string) (directory, error) {
+	if name != stagingDirectory {
+		return nil, errors.New("fake storage rejected private directory")
+	}
+	entries, err := os.ReadDir(filepath.Join(s.root, filepath.FromSlash(name)))
+	if err != nil {
+		return nil, err
+	}
+	page := make([]volume.DirectoryEntry, 0, len(entries))
+	for index, entry := range entries {
+		page = append(page, volume.DirectoryEntry{Name: entry.Name(), Cookie: int64(index + 1)})
+	}
+	return &fakeDirectory{entries: page}, nil
+}
+
 func (s *fakeStorage) Capacity() (volume.Capacity, error) {
 	s.mu.Lock()
 	defer s.mu.Unlock()
@@ -349,7 +726,11 @@ func (s *fakeStorage) OpenFile(name string, flags int, mode os.FileMode) (file, 
 	if !validArtifactName(name) {
 		return nil, errors.New("fake storage rejected non-opaque name")
 	}
-	opened, err := os.OpenFile(filepath.Join(s.root, filepath.FromSlash(name)), flags, mode)
+	path := filepath.Join(s.root, filepath.FromSlash(name))
+	if info, err := os.Lstat(path); err == nil && info.Mode()&os.ModeSymlink != 0 {
+		return nil, unix.ELOOP
+	}
+	opened, err := os.OpenFile(path, flags, mode)
 	if err == nil && flags&os.O_CREATE != 0 {
 		s.mu.Lock()
 		s.capacity.AvailableInodes--
@@ -364,6 +745,12 @@ func (s *fakeStorage) OpenFile(name string, flags int, mode os.FileMode) (file, 
 func (s *fakeStorage) Remove(name string) error {
 	if !validArtifactName(name) {
 		return errors.New("fake storage rejected non-opaque name")
+	}
+	s.mu.Lock()
+	removeErr := s.removeErr
+	s.mu.Unlock()
+	if removeErr != nil {
+		return removeErr
 	}
 	path := filepath.Join(s.root, filepath.FromSlash(name))
 	info, err := os.Stat(path)
@@ -392,6 +779,22 @@ type fakeFile struct {
 	*os.File
 	owner *fakeStorage
 }
+
+type fakeDirectory struct {
+	entries []volume.DirectoryEntry
+}
+
+func (d *fakeDirectory) ReadDirPage(cursor int64, limit int) ([]volume.DirectoryEntry, int64, bool, error) {
+	start := int(cursor)
+	if start >= len(d.entries) {
+		return nil, cursor, true, nil
+	}
+	end := min(start+limit, len(d.entries))
+	page := append([]volume.DirectoryEntry(nil), d.entries[start:end]...)
+	return page, int64(end), false, nil
+}
+
+func (*fakeDirectory) Close() error { return nil }
 
 func (f *fakeFile) Write(payload []byte) (int, error) {
 	f.owner.mu.Lock()
@@ -427,6 +830,7 @@ func (r *fakeCheckpoints) CreateCheckpoint(_ context.Context, checkpoint state.C
 	if _, exists := r.items[checkpoint.Path]; exists {
 		return errors.New("checkpoint path already owned")
 	}
+	checkpoint.ProgressUnixNS = time.Now().UnixNano()
 	r.items[checkpoint.Path] = checkpoint
 	return nil
 }
@@ -437,9 +841,11 @@ func (r *fakeCheckpoints) UpdateCheckpoint(_ context.Context, checkpoint state.C
 	if r.updateErr != nil {
 		return r.updateErr
 	}
-	if current, exists := r.items[checkpoint.Path]; !exists || current.ArtifactRef != checkpoint.ArtifactRef {
+	current, exists := r.items[checkpoint.Path]
+	if !exists || current.ArtifactRef != checkpoint.ArtifactRef {
 		return ErrArtifact
 	}
+	checkpoint.ProgressUnixNS = max(current.ProgressUnixNS, time.Now().UnixNano())
 	r.items[checkpoint.Path] = checkpoint
 	return nil
 }
@@ -460,4 +866,51 @@ func (r *fakeCheckpoints) DeleteCheckpoint(_ context.Context, path, artifactRef 
 	}
 	delete(r.items, path)
 	return nil
+}
+
+func (r *fakeCheckpoints) HasCheckpointArtifact(_ context.Context, artifactRef string) (bool, error) {
+	r.mu.Lock()
+	defer r.mu.Unlock()
+	for _, checkpoint := range r.items {
+		if checkpoint.ArtifactRef == artifactRef {
+			return true, nil
+		}
+	}
+	return false, nil
+}
+
+func (r *fakeCheckpoints) ReclaimableCheckpointsPage(_ context.Context, cutoffNS int64, cursor state.CheckpointReclaimCursor, limit int) ([]state.Checkpoint, state.CheckpointReclaimCursor, bool, error) {
+	r.mu.Lock()
+	defer r.mu.Unlock()
+	paths := make([]string, 0, len(r.items))
+	for path, checkpoint := range r.items {
+		if checkpoint.ProgressUnixNS <= cutoffNS && (!cursor.Valid || path > cursor.AfterPath) {
+			paths = append(paths, path)
+		}
+	}
+	sort.Strings(paths)
+	done := len(paths) <= limit
+	if len(paths) > limit {
+		paths = paths[:limit]
+	}
+	page := make([]state.Checkpoint, 0, len(paths))
+	for _, path := range paths {
+		page = append(page, r.items[path])
+	}
+	next := state.CheckpointReclaimCursor{}
+	if !done && len(paths) > 0 {
+		next = state.CheckpointReclaimCursor{AfterPath: paths[len(paths)-1], Valid: true}
+	}
+	return page, next, done, nil
+}
+
+func (r *fakeCheckpoints) DeleteAbandonedCheckpoint(_ context.Context, checkpoint state.Checkpoint, cutoffNS int64) (bool, error) {
+	r.mu.Lock()
+	defer r.mu.Unlock()
+	current, exists := r.items[checkpoint.Path]
+	if !exists || current.ArtifactRef != checkpoint.ArtifactRef || current.ProgressUnixNS != checkpoint.ProgressUnixNS || current.ProgressUnixNS > cutoffNS {
+		return false, nil
+	}
+	delete(r.items, checkpoint.Path)
+	return true, nil
 }

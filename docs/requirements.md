@@ -41,12 +41,12 @@ recovery requires an independent backup mechanism.
 - Use memory, CPU, disk I/O, file descriptors and network bandwidth efficiently.
   Bound all work queues, concurrency, buffers, retries and network responses;
   avoid resource usage proportional to file size where streaming works. Scale
-  sensibly with available resources while preserving resources for router and
-  Home Assistant workloads. A Go soft memory limit is not a hard container or
+  sensibly with available resources while preserving resources for other host
+  workloads. A Go soft memory limit is not a hard container or
   RSS limit; budget headroom for the runtime, kernel and other processes.
-- Support `linux/arm64` for all target devices; account for a 32-bit Raspberry Pi
-  OS with `linux/arm/v7` where supported and `linux/amd64` for development and
-  testing. Keep cross-builds and runtime dependencies small. See
+- Build `linux/arm64` images for Apple Silicon Docker Desktop and 64-bit Raspberry
+  Pi OS Docker. Other architectures and platforms are outside the current delivery
+  scope. Keep builds and runtime dependencies small. See
   [hardware](hardware.md) for platform-specific constraints.
 - Use safe defaults, encrypted and authenticated connections, least privilege,
   persistent storage and bounded logs. Never expose credentials in logs, state,
@@ -71,9 +71,12 @@ configuration names need not survive the refactor.
 
 For acceptance, interpret the requested 4 TB, 4 GB and 256 MB conservatively as
 **4 TiB, 4 GiB and 256 MiB** respectively (binary units, bytes rather than bits).
-These are required production capabilities, not measured PoC limits.
+These are design targets, not measured limits or a full-scale release-test
+requirement. Scoped acceptance uses the bounded evidence in
+[stage 6](refactor-stage-6.md); full-envelope operation remains unverified until
+actually measured. Do not present a design target as demonstrated support.
 
-| Dimension | Required envelope |
+| Dimension | Design envelope |
 | --- | --- |
 | Complete live mirrored content | Up to 4 TiB (4,398,046,511,104 bytes), excluding private state, staging, recovery space and logs. |
 | Small-file population | Up to 200,000 small files distributed among different folders, including wide and deeply nested layouts within supported path limits. |
@@ -81,31 +84,31 @@ These are required production capabilities, not measured PoC limits.
 | Minimum service memory allocation | 256 MiB (268,435,456 bytes), including the service/runtime and memory charged to its container, with no swap required. Host OS and other services need separate memory. |
 | Minimum CPU allocation | One logical CPU core's capacity; the device's other cores are not assumed available to ncsync. |
 
-- **CAP1:** Support these dimensions together: a mixed mirror up to 4 TiB,
+- **CAP1:** Design for these dimensions together: a mixed mirror up to 4 TiB,
   containing the 200,000-small-file population plus large files, on the minimum
   allocation. Budget directories and large-file records in addition to small-file
-  records; 200,000 is not a cap on all state entries. Publish benchmark directory
-  counts, depth and name lengths. Larger workloads may work but are outside the
-  required envelope until separately validated.
+  records; 200,000 is not a cap on all state entries. Publish the measured fixture
+  distribution and identify the untested full envelope.
 - **CAP2:** Evaluate every performance-sensitive design and resource default
   against that envelope. Steady sync, initial sync, full enumeration, audit,
   index rebuild/compaction and outage recovery must complete without OOM,
   file-size-proportional buffering, unbounded queues or manual intervention on
-  the minimum allocation. More RAM/cores may improve throughput but must not be
-  necessary for correctness or supported capacity.
+  the minimum allocation as a design goal. Verify bounded representative work at
+  that allocation; do not claim the full workload has been verified.
 - **CAP3:** Provision usable storage for the live mirror **plus** aggregate
   in-flight replacements, retained complete objects, partials, state/migration,
   filesystem overhead and recovery reserve. A nominal 4 TB disk cannot contain a
   4 TiB live mirror, and even a disk exactly matching live bytes has no working
   headroom. Use 64-bit file sizes, offsets, byte counters and reservations on all
-  architectures; test the 2 GiB and 4 GiB boundaries, including ARMv7 if supported.
+  architectures. Use existing 2 GiB/4 GiB boundary evidence where available;
+  no new long-running or full-volume test is required.
 - **CAP4:** Performance reports must state hardware, filesystem, allocated CPU,
   hard memory limit, effective application budgets, link latency/rate, dataset
   distribution and concurrency. Record peak RSS and container-charged memory,
   CPU, threads/goroutines, TCP connections, descriptors, bytes transferred,
-  file throughput, scan/recovery duration and lag. Enforce memory, bandwidth and
-  concurrency ceilings during measurement; do not infer support from an
-  unconstrained developer machine or a sparse-file-only correctness test.
+  file throughput, scan/recovery duration and lag where available. State missing
+  measurements and enforce applicable ceilings; do not infer full-envelope support
+  from a small fixture, an unconstrained machine or a sparse-file-only test.
 
 ### REC — Unattended recovery and progress
 
@@ -203,7 +206,7 @@ These are required production capabilities, not measured PoC limits.
 
 ### RES — Storage and resource budgets
 
-- **RES1:** Validate the actual destination filesystem's name/size/case/Unicode,
+- **RES1:** Evaluate the destination filesystem's name/size/case/Unicode,
   atomic rename, locking, durability and permission semantics. Isolate unsupported
   items and name collisions without lossy name rewriting or overwrite. Preserve
   empty directories and zero-byte files. Bound path/depth inputs explicitly.
@@ -218,7 +221,7 @@ These are required production capabilities, not measured PoC limits.
   bounded cache. Do not launch one waiting goroutine per tree entry. Reconciliation,
   audits, checkpointing and compaction must yield to useful transfer work and host
   workloads. Document measured tree-size, memory, bandwidth and temporary-space
-  envelopes for each supported device profile.
+  values for each tested profile and identify unmeasured envelopes.
 - **RES4:** Sweep owned orphan staging/checkpoints independently of directory
   changes using finite age, byte and inode budgets. Preserve active/recoverable
   transfers where possible; under pressure evict only verified owned disposable
@@ -226,8 +229,8 @@ These are required production capabilities, not measured PoC limits.
   with bounded memory and reserved recovery space.
 - **RES5:** Offer optional memory-budget and aggregate network-bandwidth settings
   with a default service memory budget of **1 GiB** and **unlimited network
-  bandwidth**. Explicitly support a 256 MiB service memory budget at the full CAP
-  envelope without swap;
+  bandwidth**. Design for a 256 MiB service memory budget at the full CAP
+  envelope without swap, and test a bounded representative workload;
   derive a smaller Go soft limit and bounded caches/queues/buffers with headroom.
   A deployment-enforced hard limit is required where strict memory restriction is
   needed; a Go soft limit alone is not that guarantee. Discover a tighter container
@@ -287,14 +290,14 @@ These are required production capabilities, not measured PoC limits.
   downgrades without rewriting state. Document rollback or safe index-rebuild
   behavior; a PoC import may reuse verified bytes but never trust old completion
   markers as production ownership or durability proof.
-- **CFG5:** Deployment packages must provide persistent storage/mount identity,
-  non-root permissions, boot startup, delayed restart, bounded runtime logs,
-  graceful-stop allowance and health integration for the actual supervisor.
-  Docker Compose, RouterOS and Home Assistant have distinct contracts. Health
-  checks must not restart the service solely for an external outage. A watchdog
-  may restart internal deadlock; uninterruptible kernel I/O or a stopped host
-  requires host/supervisor recovery. Wrong images or disabled boot startup cannot
-  be repaired by an application that is not running.
+- **CFG5:** Provide a Docker deployment and systemd unit recipe for Raspberry Pi
+  OS covering persistent storage/mount identity, non-root permissions, boot
+  ordering, delayed restart, bounded logs, graceful stop and health. Review the
+  unit statically and exercise Docker in isolated Linux; actual systemd installation,
+  boot/restart and host log retention are not required evidence. Other supervisors
+  are out of scope. Health must not cause restarts solely for an external outage.
+  Uninterruptible kernel I/O or a stopped host requires host recovery; a stopped
+  application cannot correct wrong images or disabled startup.
 
 ### OBS — Status and flash-conscious diagnostics
 
@@ -315,18 +318,22 @@ These are required production capabilities, not measured PoC limits.
   when a sink is slow/full. Suppression/drop counters and the current failure must
   remain visible in status. Redact before formatting/truncation; never log response
   bodies, authorization, passwords, URL userinfo/query secrets or secret-file data.
-- **OBS4:** Production profiles must declare a tested idle/outage write budget,
-  rotation limit and sink behavior on the host's actual log filesystem. Do not
+- **OBS4:** Production profiles must document intended idle/outage write budgets,
+  rotation limits and sink behavior, distinguishing measured from untested host
+  retention. Do not
   double-log to files and container capture. Debug collection must have a finite
-  duration and byte cap and automatically return to normal. Test a prolonged
-  outage and high-cardinality failures: logs, partials, queues and state maintenance
-  must remain bounded, without relying on somebody cleaning them up.
+  duration and byte cap and automatically return to normal. Exercise bounded
+  outages and high-cardinality failures using short or simulated-time tests;
+  long-run behavior remains unverified without a long-run test.
 
 ## Release evidence
 
-Every operational case needs the acceptance check in the review, including
-interruption followed by recovery without manual restart. Deterministic injected
-tests must cover commit boundaries and filesystem failures; an isolated real
-Nextcloud integration stack must cover DAV/push/proxy behavior. Validate mount,
-power-loss, log retention, resource pressure and startup/restart on actual target
-Linux hardware/supervisors. Passing macOS tests alone is not production evidence.
+Review every operational case and link relevant earlier and stage 6 evidence;
+classify outcomes and limitations as described in the
+[evidence map](refactor-evidence.md). Deterministic injected tests cover relevant
+commit boundaries and filesystem failures; existing isolated real Nextcloud and
+Linux tests provide integration evidence. No production Nextcloud, 4 TiB I/O,
+long-run, physical-device or actual systemd/boot test is required. Record these
+as unverified, not passed. Scoped production acceptance is distinct from a
+measured full-envelope or physically proven resilience claim; genuine failures
+in the supported tested scope block it.

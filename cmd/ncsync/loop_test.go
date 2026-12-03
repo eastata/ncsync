@@ -68,7 +68,7 @@ func TestSchedulerSerializesAndCoalescesHintsWhilePassRuns(t *testing.T) {
 				return nil
 			},
 			Listener: listener, PushMode: config.PushModeAuto,
-			Poll: 20 * time.Millisecond, Logger: schedulerLogger(),
+			Poll: time.Hour, Logger: schedulerLogger(),
 		})
 	}()
 	select {
@@ -99,7 +99,7 @@ func TestSchedulerSerializesAndCoalescesHintsWhilePassRuns(t *testing.T) {
 	}
 }
 
-func TestSchedulerFallbackPollingStopsWhenPushBecomesReady(t *testing.T) {
+func TestSchedulerPollingContinuesWhenPushBecomesReady(t *testing.T) {
 	ctx, cancel := context.WithCancel(context.Background())
 	defer cancel()
 	listener := newFakeHintSource(false, push.ErrAuthentication)
@@ -114,17 +114,18 @@ func TestSchedulerFallbackPollingStopsWhenPushBecomesReady(t *testing.T) {
 	}()
 	waitForPassCount(t, &passes, 1)
 	waitForPassCount(t, &passes, 2) // auto mode keeps polling while setup is unavailable
-	fallbackPasses := passes.Load()
+	beforeReady := passes.Load()
 	listener.setReady(true)
-	time.Sleep(60 * time.Millisecond) // let any old fallback poll tick go stale
-	if got := passes.Load(); got != fallbackPasses {
-		t.Fatalf("stale fallback poll ran after push became ready: count = %d, want %d", got, fallbackPasses)
+	waitForPassCount(t, &passes, beforeReady+2)
+	if got := passes.Load(); got < beforeReady+2 {
+		t.Fatalf("independent polls stopped after push became ready: count = %d", got)
 	}
-	enqueueHint(listener) // authentication catch-up
-	waitForPassCount(t, &passes, fallbackPasses+1)
-	time.Sleep(100 * time.Millisecond)
-	if got := passes.Load(); got != fallbackPasses+1 {
-		t.Fatalf("pass count after push became healthy = %d, want %d", got, fallbackPasses+1)
+	// The authentication catch-up hint remains useful in addition to polling.
+	beforeHint := passes.Load()
+	enqueueHint(listener)
+	waitForPassCount(t, &passes, beforeHint+1)
+	if got := passes.Load(); got < beforeHint+1 {
+		t.Fatalf("push hint did not trigger a pass: count = %d", got)
 	}
 	cancel()
 	if err := <-loopDone; err != nil {
@@ -132,7 +133,7 @@ func TestSchedulerFallbackPollingStopsWhenPushBecomesReady(t *testing.T) {
 	}
 }
 
-func TestSchedulerRequiredFailureAndOnceBypass(t *testing.T) {
+func TestSchedulerRequiredUnavailableStillPollsAndOnceBypasses(t *testing.T) {
 	ctx, cancel := context.WithCancel(context.Background())
 	defer cancel()
 	listener := newFakeHintSource(false, push.ErrAuthentication)
@@ -145,14 +146,14 @@ func TestSchedulerRequiredFailureAndOnceBypass(t *testing.T) {
 			Poll: 20 * time.Millisecond, Logger: schedulerLogger(),
 		})
 	}()
-	time.Sleep(60 * time.Millisecond)
+	waitForPassCount(t, &passes, 2)
 	select {
 	case err := <-loopDone:
 		t.Fatalf("required listener auth failure stopped continuous runtime: %v", err)
 	default:
 	}
-	if got := passes.Load(); got != 0 {
-		t.Fatalf("passes before required push readiness = %d, want 0", got)
+	if got := passes.Load(); got < 2 {
+		t.Fatalf("required push mode disabled independent polling: %d passes", got)
 	}
 	listener.setReady(true)
 	enqueueHint(listener)
@@ -385,7 +386,7 @@ func TestSchedulerStopsAdmissionAndCancelsCurrentWorkOnShutdown(t *testing.T) {
 	}
 }
 
-func TestSchedulerRequiredDisconnectDoesNotEnablePolling(t *testing.T) {
+func TestSchedulerRequiredDisconnectKeepsPollingEnabled(t *testing.T) {
 	ctx, cancel := context.WithCancel(context.Background())
 	defer cancel()
 	listener := newFakeHintSource(true, nil)
@@ -400,9 +401,9 @@ func TestSchedulerRequiredDisconnectDoesNotEnablePolling(t *testing.T) {
 	}()
 	waitForPassCount(t, &passes, 1)
 	listener.setReady(false)
-	time.Sleep(80 * time.Millisecond)
-	if got := passes.Load(); got != 1 {
-		t.Fatalf("required-mode disconnect triggered fallback polling: count = %d", got)
+	waitForPassCount(t, &passes, 3)
+	if got := passes.Load(); got < 3 {
+		t.Fatalf("required-mode disconnect stopped polling: count = %d", got)
 	}
 	cancel()
 	if err := <-loopDone; err != nil {
@@ -410,7 +411,7 @@ func TestSchedulerRequiredDisconnectDoesNotEnablePolling(t *testing.T) {
 	}
 }
 
-func TestSchedulerOffPollingAndHealthyReconciliation(t *testing.T) {
+func TestSchedulerOffAndHealthyPushBothPoll(t *testing.T) {
 	t.Run("off polls", func(t *testing.T) {
 		ctx, cancel := context.WithCancel(context.Background())
 		defer cancel()
@@ -428,7 +429,7 @@ func TestSchedulerOffPollingAndHealthyReconciliation(t *testing.T) {
 			t.Fatalf("scheduler returned %v", err)
 		}
 	})
-	t.Run("healthy reconciliation", func(t *testing.T) {
+	t.Run("healthy push", func(t *testing.T) {
 		ctx, cancel := context.WithCancel(context.Background())
 		defer cancel()
 		listener := newFakeHintSource(true, nil)
@@ -438,7 +439,7 @@ func TestSchedulerOffPollingAndHealthyReconciliation(t *testing.T) {
 			loopDone <- runScheduler(ctx, schedulerOptions{
 				Run:      func(context.Context) error { passes.Add(1); return nil },
 				Listener: listener, PushMode: config.PushModeAuto,
-				Poll: time.Second, Reconcile: 20 * time.Millisecond, Logger: schedulerLogger(),
+				Poll: 20 * time.Millisecond, FullScanInterval: time.Hour, Logger: schedulerLogger(),
 			})
 		}()
 		waitForPassCount(t, &passes, 2)
@@ -447,6 +448,74 @@ func TestSchedulerOffPollingAndHealthyReconciliation(t *testing.T) {
 			t.Fatalf("scheduler returned %v", err)
 		}
 	})
+}
+
+func TestSchedulerSchedulesFullEnumerationIndependently(t *testing.T) {
+	ctx, cancel := context.WithCancel(context.Background())
+	defer cancel()
+	var scheduled, runs atomic.Int32
+	loopDone := make(chan error, 1)
+	go func() {
+		loopDone <- runScheduler(ctx, schedulerOptions{
+			Run: func(context.Context) error { runs.Add(1); return nil },
+			ScheduleFullScan: func(context.Context) error {
+				if scheduled.Add(1) == 1 {
+					return errors.New("temporary full-scan enqueue failure")
+				}
+				return nil
+			},
+			PushMode: config.PushModeOff, Poll: time.Hour, FullScanInterval: 20 * time.Millisecond,
+			RetryMin: 10 * time.Millisecond, RetryMax: 10 * time.Millisecond,
+			Jitter: func(delay time.Duration) time.Duration { return delay },
+			Logger: schedulerLogger(),
+		})
+	}()
+	waitForPassCount(t, &runs, 2)
+	if got := scheduled.Load(); got < 2 {
+		t.Fatalf("full enumeration schedule retries = %d, want at least 2", got)
+	}
+	cancel()
+	if err := <-loopDone; err != nil {
+		t.Fatalf("scheduler returned %v", err)
+	}
+}
+
+func TestSchedulerCoalescesFullScanTickWhileRetryIsPending(t *testing.T) {
+	ctx, cancel := context.WithCancel(context.Background())
+	defer cancel()
+	var scheduled, runs atomic.Int32
+	loopDone := make(chan error, 1)
+	go func() {
+		loopDone <- runScheduler(ctx, schedulerOptions{
+			Run: func(context.Context) error {
+				if runs.Add(1) == 1 {
+					return errors.New("temporary dependency failure")
+				}
+				cancel()
+				return nil
+			},
+			ScheduleFullScan: func(context.Context) error { scheduled.Add(1); return nil },
+			PushMode:         config.PushModeOff, Poll: time.Hour, FullScanInterval: 10 * time.Millisecond,
+			RetryMin: 120 * time.Millisecond, RetryMax: 120 * time.Millisecond,
+			Jitter: func(delay time.Duration) time.Duration { return delay }, Logger: schedulerLogger(),
+		})
+	}()
+	waitForPassCount(t, &runs, 1)
+	time.Sleep(40 * time.Millisecond) // at least one full-scan tick while the retry timer is pending.
+	if runs.Load() != 1 || scheduled.Load() != 0 {
+		t.Fatalf("failed-pass full-scan tick bypassed retry: runs=%d schedules=%d", runs.Load(), scheduled.Load())
+	}
+	select {
+	case err := <-loopDone:
+		if err != nil {
+			t.Fatalf("scheduler returned %v", err)
+		}
+	case <-time.After(time.Second):
+		t.Fatal("coalesced full scan did not run on the scheduled retry")
+	}
+	if runs.Load() != 2 || scheduled.Load() != 1 {
+		t.Fatalf("coalesced retry result: runs=%d schedules=%d", runs.Load(), scheduled.Load())
+	}
 }
 
 func TestSchedulerDefersHintsUntilFailedPassRetry(t *testing.T) {

@@ -59,6 +59,10 @@ func (*File) Chtimes(time.Time, time.Time) error { return ErrUnsupported }
 
 func (*File) ReadDir(int) ([]os.DirEntry, error) { return nil, ErrUnsupported }
 
+func (*File) ReadDirPage(int64, int) ([]DirectoryEntry, int64, bool, error) {
+	return nil, 0, false, ErrUnsupported
+}
+
 func (*File) Name() string { return "" }
 
 func (*File) Close() error { return ErrUnsupported }

@@ -1,222 +1,197 @@
 # ncsync
 
-One-way (server → local) Nextcloud mirror, built for many small files, low
-bandwidth and Raspberry Pi class hardware. Uses Go plus the pure-Go Gorilla
-WebSocket package for Nextcloud Client Push; builds without CGO.
+ncsync is a one-way Nextcloud-to-local mirror for constrained devices and
+low-bandwidth links. It never uploads local changes. Remote deletions are
+disabled by default; when enabled, removal follows a persisted confirmation
+policy. A mirror is not a versioned or immutable backup.
 
-The command dispatcher is in the guarded-runtime refactor: configuration `check`,
-read-only volume readiness, and explicit Linux volume enrollment are active. The
-syncing/runtime commands remain unavailable until their owning components are
-connected. The implementation notes below describe the existing proof-of-concept
-engine and are not a claim that the current CLI runs it.
+## Commands and behavior
 
-## How it works
+The Linux runtime uses a bounded persistent reconciler, verified streaming
+downloads, private resumable staging and a journaled publisher. Directories and
+file work survive restart. Client Push is an optional accelerator; `serve`
+always polls every minute and queues a full enumeration every 24 hours.
 
-Nextcloud changes the etag of every parent directory when any file changes.
+```text
+ncsync check --config ncsync.json
+ncsync enroll --config ncsync.json
+ncsync check --readiness --config ncsync.json
+ncsync sync-once --config ncsync.json
+ncsync serve --config ncsync.json
+ncsync status --config ncsync.json
+```
 
-1. Each pass starts with **one** `PROPFIND Depth:0` on the root. Same etag as last
-   time → nothing to do, pass ends.
-2. Otherwise it walks down, listing (`Depth:1`) **only directories whose etag
-   changed**, in parallel, and downloads only changed files (bounded concurrent
-   requests, HTTP/2 keep-alive, gzip for XML). Traversal still creates a goroutine
-   per changed child; it is not a bounded worker pool.
-3. Child listing/download failures prevent the parent etag from being recorded,
-   allowing retries on the next pass. Deletion errors can still leave a parent
-   recorded as complete; publication and state updates are not crash-safe transactions.
-4. Downloads are verified (size and SHA256/SHA1/MD5 when the server has one),
-   get the server mtime, then are renamed into place. Small and non-resumable
-   downloads use disposable `.<name>.~<hex>` files. Eligible large files use
-   desktop-client-ignored sibling payload/manifest files and resume from a
-   durable byte checkpoint after a failed pass, shutdown, or restart.
+`check` validates configuration without touching the service volume. `enroll`
+explicitly creates an empty `mirror/` and private `control/` namespace bound to
+the configured source and volume. The first `sync-once` or `serve` initializes
+state only when that enrolled control namespace has no existing state artifacts.
+Existing repository generations migrate side-by-side before use.
+`check --readiness` verifies only the mount and enrollment descriptor; it exits 3
+because that read-only command does not probe remote credentials or repository
+recovery. Use `sync-once` to exercise those runtime dependencies.
 
-Large-file checkpoints are written every 64 MiB, with a payload fsync and an
-atomic manifest update. This trades additional disk I/O for retaining verified
-progress; a crash can lose the uncheckpointed window, which is downloaded again.
-Resume requires a known size and a strong HTTP ETag. When those are unavailable,
-or when the server ignores Range, ncsync safely falls back to a full download.
-Downloads are checked against known sizes and, when verification is enabled,
-supported server checksums. Publication does not sync destination directories,
-and disposable downloads do not fsync payloads. Power-loss recovery is not proven;
-file/directory type changes can remove the old object before its replacement is ready.
+`sync-once` exits 0 when currently due reconciliation work is clear and there
+are no deletion confirmations waiting on policy. It exits 3 and describes
+durable failures/work, encrypted scopes or future deletion holds; it does not
+wait for cooldowns or grace periods. Each one-shot run advances one bounded page
+of each due content audit; `serve` advances the independent audit cursors
+alongside reconciliation. Neither waits for full audit coverage. `serve` retries
+automatically and preserves unfinished work. `status`
+prints bounded JSON from the running service's private local socket, or reads
+the existing guarded repository while the service is stopped. Status separates
+reconciliation, local scrub and remote byte-audit coverage, including last
+complete times and missed-item counts.
+Live status also lists bounded controller, scan, transfer, publisher, audit and
+maintenance worker phases with their last useful-progress times. Deliberate
+network, limiter, storage and retry-backoff waits are reported as external waits,
+not as stalled workers.
 
-## Run locally
+Scrub and remote byte-audit cycles rotate independently through owned files.
+Local damage or missing content and remote byte drift queue the regular validated
+transfer path for repair. Incomplete or over-target cycles stay visible in status;
+a successful reconciliation alone does not prove a complete content audit.
+During active reconciliation, background audits yield and resume from their
+durable per-item cursors when useful synchronization work is idle or backing off.
+Production/device and target-filesystem acceptance also remain open.
 
-The command line now uses explicit commands and a versioned JSON configuration
-with optional `NC_*` overrides. For example, configure `NC_URL`, `NC_ACCOUNT`,
-`NC_SECRET_FILE`, `NC_VOLUME_ROOT`, and `NC_VOLUME_IDENTITY` from a protected
-environment or a JSON file, then validate it without changing data:
+## Configure and enroll
+
+Configuration comes from built-in defaults, then a strict versioned JSON file,
+then explicit `NC_*` environment overrides. Put the Nextcloud app password in a
+private regular secret file; it is never accepted as a configuration value.
+See [`.env.example`](.env.example) for the environment fields and
+[`docs/architecture.md`](docs/architecture.md) for current runtime boundaries.
+
+Before enrollment, the supervisor must independently verify and mount the
+intended Linux filesystem. Configure `volume.root` to the filesystem-root mount
+point, and provide the protected identity token derived from that mount's
+`/proc/self/mountinfo` entry. The token binds device major/minor, mount root,
+filesystem type and source. The runtime rejects bind-mounted subdirectories,
+nested mounts, unsupported `openat2`/`statx` environments and mismatched
+enrollment descriptors. Other operating systems support configuration checks
+but fail closed for runtime mutation.
+
+The supervisor must provision `/run/lock/ncsync` as service-owned mode `0700`
+and share it across every writer that could access the filesystem. This lock
+directory also hosts the private status socket while `serve` runs. Keep the
+secret file and JSON configuration readable only by the service account.
 
 ```bash
 go run ./cmd/ncsync check --config ncsync.json
-```
-
-After the supervisor has independently verified and mounted the configured
-filesystem, explicitly enroll it:
-
-```bash
 go run ./cmd/ncsync enroll --config ncsync.json
 go run ./cmd/ncsync check --readiness --config ncsync.json
+go run ./cmd/ncsync sync-once --config ncsync.json
 ```
 
-The readiness check does not write and continues to exit 3 until the remaining
-runtime readiness components are connected.
+Run `serve` under a supervisor configured to stop/restart the process cleanly.
+SIGINT and SIGTERM cancel network and transfer work, preserve verified durable
+checkpoints, close state, and release the volume lock.
 
-The replacement runtime is being connected in stages. `enroll` proves the
-configured Linux mount and creates a durable descriptor for empty sibling
-`mirror/` and `control/` directories. Before enrollment, the deployment must
-independently verify the mounted filesystem (for example, its UUID) and provide a
-protected `volume.identity` token derived from that verified mount's
-`/proc/self/mountinfo` entry. The token binds device major/minor, mount root,
-filesystem type, and source; it is regenerated by the supervisor when device
-numbers change. The configured volume root must be that mount point's filesystem
-root; bind mounts of a subdirectory are rejected. The supervisor must also
-provision `/run/lock/ncsync`, owned by the service with mode
-`0700` and shared by every ncsync instance that could write this filesystem, for
-filesystem-wide writer exclusion. Enrollment fails closed if those conditions,
-Linux `openat2` confinement, or the empty-directory checks are not met.
-`check --readiness` validates the mount and descriptor without writing, then
-reports exit code 3 while controller/storage readiness is not yet connected.
-`serve`, `sync-once`, and `status` also return exit code 3. `NC_ONCE` and plaintext
-`NC_APP_PASSWORD` are rejected. See
-[environment settings](#environment-settings) for supported inputs and exit modes.
+## Deletion, exclusions and transfers
 
-## Run in Docker (Raspberry Pi)
+`policy.delete_remote` defaults to `false`. When enabled, normal removal needs
+two independent complete observations at least ten minutes apart and a 24-hour
+grace. Suspected bulk loss extends the hold to 72 hours and requires a fresh full
+enumeration at expiry. Restart or wall-clock uncertainty resets elapsed-time
+proof. Until policy permits removal, `sync-once` reports the durable hold and
+keeps the previously mirrored content.
 
-Build the image and run the read-only configuration check with the supported
-environment overrides. Syncing/runtime commands remain unavailable until their
-guarded components are connected.
+Nextcloud end-to-end encrypted content is not decrypted. Encrypted files and
+directories retain existing local bytes and keep reconciliation coverage
+incomplete until a later complete observation shows the content is accessible.
+Local-only and unknown descendants are never recursively removed.
+
+Files are streamed with bounded memory and checked against size, framing and
+supported source checksums; accepted files also receive a local SHA-256 digest.
+Objects are capped at 4 GiB. Resume requires a known size, strong ETag and a
+verified source/path/version-bound checkpoint. Other objects use a bounded
+one-shot transfer with reduced assurance. Only the journaled publisher changes
+mirror contents. After an index rebuild, existing directories can be traversed
+without being claimed, while an existing file is adopted only when its local
+SHA-256 matches a freshly validated download; conflicting local data is retained.
+
+## Migration and rollback
+
+The former JSON-lines proof-of-concept state and direct-write engine are not
+compatible with the guarded runtime. Do not point the new runtime at old state,
+reuse old etags/partials as ownership proof, or run an old writer against the
+new `mirror/` and `control/` layout. Start with a separately preserved, empty
+service volume and enroll it. Keep the old deployment and its original data/state
+untouched for rollback; rollback means restoring that preserved deployment and
+storage, not switching writers on the new volume. The active SQLite repository
+upgrades schemas v1–v6 through validated side-by-side generations to v7.
+
+## Docker and development integration
+
+Build the Linux image and run configuration validation:
 
 ```bash
 docker buildx build --load -t ncsync:local .
-docker run --rm --read-only --env-file .env ncsync:local check
+docker run --rm --read-only --env-file .env \
+  --mount type=bind,src="$(pwd)/ncsync.json",dst=/etc/ncsync/ncsync.json,readonly \
+  ncsync:local check --config /etc/ncsync/ncsync.json
 ```
 
-Cross-build on a PC for a Pi with
-`docker buildx build --platform linux/arm64 --load -t ncsync:local .`
-(`linux/arm/v7` for a 32-bit OS).
+For runtime deployment, mount the independently verified service filesystem at
+its configured root and mount the shared protected lock directory at
+`/run/lock/ncsync`. Mount configuration and secret files read-only. The volume
+identity must describe the mount visible in the runtime's mount namespace.
 
-## Development integration stack
+The repository Compose project is isolated and disposable. Run the real-service
+checks with Docker Desktop:
 
-The project Compose file is reserved for an isolated, disposable Nextcloud test
-stack. Its polling/push smoke is paused while the explicit replacement runtime
-commands are connected; the existing harness still documents the stage-1 test
-environment and scoped cleanup. See [`docs/integration.md`](docs/integration.md)
-for current availability, fixture loading, fault controls and teardown. The
-stack never reads production `.env`.
+```bash
+./scripts/integration.sh stage-4.4
+./scripts/integration.sh stage-4.6
+./scripts/integration.sh stage-5.1
+./scripts/integration.sh stage-5.2
+./scripts/integration.sh stage-5.3
+```
 
-## Client Push prerequisites
+Stage 4.4 exercises real Nextcloud discovery, polling, full enumeration and
+Client Push. Stage 4.6 drives a candidate engine and then the primary CLI through
+real Nextcloud updates, type changes, rename/deletion holds, transfer
+cancellation/resume after restart, and status. Stage 5.1 validates local
+same-size/mtime damage, remote byte drift against the stored observation,
+guarded repair and separate audit status. `make integration-smoke` aliases the
+Stage 4.6 disposable run. Stage 5.2 checks aged owned-artifact reclamation,
+checkpoint activity, recovery reserve and deletion-disabled mirror preservation.
+Stage 5.3 runs the mixed-work outage/recovery soak under 256-MiB, 1-GiB and
+2-GiB Linux memory limits.
+See [`docs/integration.md`](docs/integration.md)
+for stack boundaries and cleanup behavior. No production `.env` or data volume
+is read by the test scripts.
 
-Continuous push operation requires the Nextcloud server-side **Client Push**
-app (`notify_push`) to be installed and configured, its push daemon running,
-and Redis configured as required by that app. The server must advertise its
-WebSocket endpoint through Nextcloud capabilities, and any reverse proxy or
-ingress between ncsync and Nextcloud must support and forward WebSocket
-connections. Follow the upstream
-[notify_push installation and configuration instructions](https://github.com/nextcloud/notify_push#installation),
-including `occ notify_push:setup` (run the command as the Nextcloud server
-administrator, with the URL appropriate to your server/proxy).
+## Settings and checks
 
-The previous proof-of-concept client defaulted to `NC_PUSH=auto`: when push discovery or connection is
-unavailable, it logs the reason and uses the normal `NC_POLL` interval until
-push is healthy. `NC_PUSH=off` always uses polling. `NC_PUSH=required` fails
-startup if the initial push setup cannot become ready; after a later disconnect
-it reconnects without polling fallback. Once connected, the listener maintains
-WebSocket heartbeat traffic, so “zero idle traffic” means no periodic DAV
-polling, not no network packets. Notifications are best effort; reconnects
-trigger a catch-up sync, and `NC_RECONCILE` can provide periodic safety checks
-while push is healthy (for example, `NC_RECONCILE=30m`). The default `0`
-disables reconciliation and periodic DAV checks while push remains healthy. These
-legacy variables are not accepted by the current explicit configuration contract;
-push behavior returns with the owning runtime steps.
-
-## Environment settings
-
-Copy `.env.example` to `.env` for Docker or export the variables directly. The
-same values can be written in a strict, versioned JSON file; precedence is
-built-in defaults, JSON file, then explicit environment overrides. Unknown `NC_*`
-variables and empty explicit overrides are errors. The password itself belongs
-in a protected secret file and is never accepted as a configuration value.
+Supported environment variables:
 
 | Variable | Default | Description |
 | --- | --- | --- |
-| `NC_URL` | — | Required HTTPS Nextcloud base URL; URL userinfo, query and fragment are rejected. |
+| `NC_URL` | — | Required HTTPS Nextcloud base URL without userinfo, query or fragment. |
 | `NC_ACCOUNT` | — | Required Nextcloud account name. |
-| `NC_REMOTE_ROOT` | empty | Optional relative folder under the account. Parent traversal is rejected. |
-| `NC_SECRET_FILE` | — | Required absolute path to the protected app-password file. `NC_APP_PASSWORD` is rejected. |
-| `NC_VOLUME_ROOT` | — | Required absolute filesystem-root path for the service volume. |
-| `NC_VOLUME_IDENTITY` | — | Required protected token derived from `/proc/self/mountinfo` after the supervisor independently verifies the intended filesystem; binds device, mount root, filesystem type and source. |
-| `NC_DELETE_REMOTE` | `false` | Whether configuration requests remote deletions to be mirrored. No deletion runs until the guarded engine exists. |
-| `NC_MEMORY_BUDGET` | `1GiB` | Total service budget; accepts decimal bytes or `B`, `KiB`, `MiB`, and `GiB`. Values below 256 MiB are rejected. |
-| `NC_GO_MEMORY_LIMIT` | derived | Optional lower Go soft limit; values above the budget-derived profile are rejected. |
-| `NC_CPU_LIMIT` | allocation-aware | Optional positive planning ceiling, including fractions such as `1.5`; it can only lower detected capacity and does not impose a CPU-time throttle. |
-| `NC_WORKER_LIMIT` | allocation-aware | Optional positive ceiling for active work workers. |
-| `NC_HTTP_REQUEST_LIMIT` | allocation-aware | Optional positive shared ceiling for active HTTP requests/HTTP/2 streams. |
-| `NC_TCP_CONNECTION_LIMIT` | allocation-aware | Optional positive ceiling for connecting, active and idle TCP sockets. A one-socket profile disables optional push. |
-| `NC_NETWORK_BANDWIDTH` | `unlimited` | Optional aggregate application-byte cap such as `10MiB/s`; `unlimited` disables throttling. |
-| `NC_AUDIT_BANDWIDTH` | `unlimited` | Optional audit-specific sub-limit; audit traffic also consumes the aggregate bandwidth bucket. |
+| `NC_REMOTE_ROOT` | empty | Optional relative folder under the account. |
+| `NC_SECRET_FILE` | — | Required absolute path to the protected app-password file. |
+| `NC_VOLUME_ROOT` | — | Required absolute path to the filesystem-root mount point. |
+| `NC_VOLUME_IDENTITY` | — | Required protected token for the independently verified mount. |
+| `NC_DELETE_REMOTE` | `false` | Enable policy-confirmed local removal of remotely absent owned content. |
+| `NC_MEMORY_BUDGET` | `1GiB` | Total planning budget; accepts bytes or `B`, `KiB`, `MiB`, `GiB`. Minimum 256 MiB. |
+| `NC_GO_MEMORY_LIMIT` | derived | Optional lower Go soft memory limit. |
+| `NC_CPU_LIMIT` | automatic | Optional positive allocation ceiling, including fractional CPU quotas. |
+| `NC_WORKER_LIMIT` | automatic | Optional positive worker ceiling. |
+| `NC_HTTP_REQUEST_LIMIT` | automatic | Optional shared HTTP request ceiling. |
+| `NC_TCP_CONNECTION_LIMIT` | automatic | Optional shared connecting/active/idle socket ceiling. |
+| `NC_NETWORK_BANDWIDTH` | unlimited | Optional aggregate byte cap, e.g. `10MiB/s`. |
+| `NC_AUDIT_BANDWIDTH` | unlimited | Optional content-audit sub-limit; also obeys the aggregate bandwidth cap. |
 
-The equivalent JSON keys are `schema_version`, `source.{url,account,root,secret_file}`,
-`volume.{root,identity}`, `policy.delete_remote`, and
+The equivalent JSON keys are `schema_version`, `source.{url,account,root,secret_file}`, `volume.{root,identity}`, `policy.delete_remote`, and
 `resources.{memory_budget,go_memory_limit,cpu_limit,worker_limit,http_request_limit,tcp_connection_limit,network_bandwidth,audit_bandwidth}`.
-The runtime planner clamps configured memory to a tighter detected Linux cgroup
-limit, derives worker/request/socket ceilings from CPU, memory and descriptor
-allocation, and shares cancellable permits and the optional rate limiter across
-DAV and push transports. These isolated runtime components are not yet connected
-to `serve`. Linux enrollment requires a mounted
-filesystem root, an empty mirror/control namespace, and the protected lock
-directory described above. Other platforms return an explicit unsupported result.
-Unknown and duplicate JSON keys, unsupported schema versions, insecure source
-URLs, and invalid cross-field/resource values are rejected; configuration files
-are capped at 1 MiB. `check` exits 0 when
-configuration is valid, 2 for invalid/unsafe configuration, and 3 when an
-optional readiness check or runtime dependency is unavailable; 1 is reserved for
-unexpected failures.
-
-## Tests
+Unknown/duplicate JSON keys, unknown/duplicate `NC_*` overrides, plaintext
+`NC_APP_PASSWORD`, and implicit `NC_ONCE` are rejected.
 
 ```bash
 make check
 ```
 
-This runs golangci-lint **v2.15.0**, vet and race tests using Go **1.27.4**,
-matching `.go-version` and `go.mod`. The linter is fetched through `go run` on
-first use; no globally installed linter is required. Run `make lint`, `make vet`
-or `make test` for an individual check.
-
-## Behaviour notes
-
-The following details describe the former proof-of-concept engine and may return
-when the guarded replacement runtime is connected; they do not describe active
-commands in this refactor checkpoint.
-
-- **Auth (previous PoC engine):** use an app password; it works with TOTP enabled.
-- **End-to-end encrypted folders are skipped** (`NC_SKIP_E2EE=true`). Detection
-  uses the `nc:is-encrypted` property. Verify it on your server:
-  ```bash
-  curl -s -u USER:APP_PW -X PROPFIND -H 'Depth: 1' \
-    --data '<?xml version="1.0"?><d:propfind xmlns:d="DAV:" xmlns:nc="http://nextcloud.org/ns"><d:prop><nc:is-encrypted/></d:prop></d:propfind>' \
-    https://HOST/remote.php/dav/files/USER/ | grep -i encrypted
-  ```
-- **Local drift:** a file deleted/modified locally is repaired only when its
-  folder is re-listed (i.e. when something in that folder changes on the server).
-- **Local-only files** are never uploaded. They can be removed if they are
-  inside a previously mirrored directory that is deleted on the server.
-- **Large-download resume:** eligible files require a known size and a strong
-  HTTP ETag. Partial payloads and manifests live beside the destination file on
-  the same filesystem required for atomic rename. Keep enough free space for
-  both the old complete file and the replacement. Resuming rereads the committed local prefix to
-  verify its SHA256 and rebuild any whole-file server-checksum state; this is
-  linear disk I/O but uses bounded memory. Checkpoints fsync large-file data
-  periodically. Old partials are cleaned when their containing directory is
-  next listed; directories no longer traversed can retain partials until
-  visited again or manually cleaned. Disabling resume removes owned partials
-  lazily on the next listing of each directory.
-- **Desktop-client state:** ncsync maintains its own state file and does not use
-  the desktop client's `.sync_*.db` journal.
-- State is held entirely in RAM, and DAV listings are decoded into memory.
-  Tree-size and memory capacity on constrained devices have not been measured;
-  the Go soft memory limit does not establish a supported workload or RSS ceiling.
-- State close failures are logged and make the process exit nonzero. Background
-  flush/sync failures are still ignored, so a successful pass is not proof of
-  durable progress in the former engine. Use an independent versioned backup for
-  historical recovery.
+This runs the pinned `golangci-lint`, `go vet` and race tests using the Go version
+in `.go-version` and `go.mod`.

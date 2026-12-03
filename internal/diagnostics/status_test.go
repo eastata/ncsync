@@ -54,6 +54,69 @@ func TestStatusIsLocalBoundedAndDoesNotInventFutureCoverage(t *testing.T) {
 	}
 }
 
+func TestMonitorDistinguishesUsefulProgressExternalWaitsAndStalls(t *testing.T) {
+	store := NewStore()
+	monitor := NewMonitor(store)
+	now := time.Date(2026, 12, 3, 12, 0, 0, 0, time.UTC)
+	monitor.now = func() time.Time { return now }
+	ctx, finish := monitor.Begin(context.Background(), WorkerTransfer)
+	defer finish()
+	start := now
+
+	store.SetWorker(WorkerTransfer, WorkerRunning, start.Add(-3*time.Minute))
+	if got := monitor.Snapshot(start).Workers[2].State; got != WorkerStalled {
+		t.Fatalf("old internal progress state = %q, want stalled", got)
+	}
+
+	endWait := Waiting(ctx)
+	if got := monitor.Snapshot(start.Add(72 * time.Hour)).Workers[2].State; got != WorkerWaitingExternal {
+		t.Fatalf("long external wait state = %q, want waiting_external", got)
+	}
+	endWait()
+	if got := monitor.Snapshot(start.Add(72 * time.Hour)).Workers[2].State; got != WorkerStalled {
+		t.Fatalf("ending a wait invented progress: state = %q", got)
+	}
+
+	now = start.Add(72 * time.Hour)
+	MarkProgress(ctx)
+	if got := monitor.Snapshot(now).Workers[2].State; got != WorkerRunning {
+		t.Fatalf("useful progress state = %q, want running", got)
+	}
+
+	outer := Waiting(ctx)
+	inner := Waiting(ctx)
+	outer()
+	if got := monitor.Snapshot(now).Workers[2].State; got != WorkerWaitingExternal {
+		t.Fatalf("nested wait was ended too early: %q", got)
+	}
+	inner()
+	if got := monitor.Snapshot(now).Workers[2].State; got != WorkerRunning {
+		t.Fatalf("worker did not return to running after waits: %q", got)
+	}
+}
+
+func TestMonitorAggregatesConcurrentWorkerActivities(t *testing.T) {
+	monitor := NewMonitor(nil)
+	first, finishFirst := monitor.Begin(context.Background(), WorkerAuditor)
+	_, finishSecond := monitor.Begin(context.Background(), WorkerAuditor)
+	defer finishFirst()
+	defer finishSecond()
+
+	endWait := Waiting(first)
+	if got := monitor.Snapshot(time.Now()).Workers[4].State; got != WorkerRunning {
+		t.Fatalf("one external activity hid concurrent internal work: %q", got)
+	}
+	finishSecond()
+	if got := monitor.Snapshot(time.Now()).Workers[4].State; got != WorkerWaitingExternal {
+		t.Fatalf("remaining external activity state = %q, want waiting_external", got)
+	}
+	endWait()
+	finishFirst()
+	if got := monitor.Snapshot(time.Now()).Workers[4].State; got != WorkerStopped {
+		t.Fatalf("finished activities state = %q, want stopped", got)
+	}
+}
+
 func TestStatusSnapshotDoesNotWaitForWriterAndIncludesLogCounters(t *testing.T) {
 	store := NewStore()
 	now := time.Now()

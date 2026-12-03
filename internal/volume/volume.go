@@ -4,7 +4,11 @@
 package volume
 
 import (
+	"crypto/sha256"
+	"encoding/hex"
 	"errors"
+	"fmt"
+	"path/filepath"
 
 	"ncsync/internal/config"
 )
@@ -46,6 +50,13 @@ type ObjectID struct {
 	Inode  uint64
 }
 
+// DirectoryEntry is one name returned by a guarded bounded directory read.
+// Cookie can be persisted and supplied to the next page on Linux filesystems.
+type DirectoryEntry struct {
+	Name   string
+	Cookie int64
+}
+
 // Check verifies the mounted volume and its durable enrollment descriptor. It
 // does not create directories, acquire a writer lock, or modify the volume.
 func Check(generation config.Generation) error {
@@ -56,4 +67,15 @@ func Check(generation config.Generation) error {
 // remote source and independently provisioned expected volume identity.
 func Enroll(generation config.Generation) error {
 	return enrollVolume(generation)
+}
+
+// StatusSocketPath returns the bounded local status endpoint associated with
+// this configured service volume. It contains no source URL, account or secret.
+func StatusSocketPath(generation config.Generation) (string, error) {
+	volume := generation.Volume()
+	if volume.Root == "" || volume.Identity == "" {
+		return "", fmt.Errorf("status endpoint requires a configured volume identity")
+	}
+	key := sha256.Sum256([]byte(filepath.Clean(volume.Root) + "\x00" + volume.Identity))
+	return filepath.Join("/run/lock/ncsync", "status-"+hex.EncodeToString(key[:16])+".sock"), nil
 }

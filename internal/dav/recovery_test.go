@@ -19,6 +19,12 @@ import (
 	"ncsync/internal/resource"
 )
 
+func validRootListing() string {
+	return `<d:multistatus xmlns:d="DAV:"><d:response><d:href>/remote.php/dav/files/alice/</d:href>` +
+		`<d:propstat><d:prop><d:resourcetype><d:collection/></d:resourcetype></d:prop>` +
+		`<d:status>HTTP/1.1 200 OK</d:status></d:propstat></d:response></d:multistatus>`
+}
+
 func TestDAVRequestReturnsRetryAfterWithoutNestedRetries(t *testing.T) {
 	var requests atomic.Int32
 	server := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, _ *http.Request) {
@@ -95,7 +101,7 @@ func TestDAVAdmissionCountsHTTP2RequestsAcrossStreams(t *testing.T) {
 		started <- struct{}{}
 		<-release
 		w.WriteHeader(http.StatusMultiStatus)
-		_, _ = w.Write([]byte(`<d:multistatus xmlns:d="DAV:"></d:multistatus>`))
+		_, _ = w.Write([]byte(validRootListing()))
 		active.Add(-1)
 	}))
 	server.EnableHTTP2 = true
@@ -188,7 +194,7 @@ func TestDAVCredentialSourceRefreshesPerRequest(t *testing.T) {
 			return
 		}
 		w.WriteHeader(http.StatusMultiStatus)
-		_, _ = w.Write([]byte(`<d:multistatus xmlns:d="DAV:"></d:multistatus>`))
+		_, _ = w.Write([]byte(validRootListing()))
 	}))
 	defer server.Close()
 	client, err := New(Options{
@@ -262,7 +268,7 @@ func TestDAVTransportErrorOmitsURLCredentials(t *testing.T) {
 func TestDAVRetriesWithFreshDialAfterAddressCorrection(t *testing.T) {
 	server := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, _ *http.Request) {
 		w.WriteHeader(http.StatusMultiStatus)
-		_, _ = w.Write([]byte(`<d:multistatus xmlns:d="DAV:"></d:multistatus>`))
+		_, _ = w.Write([]byte(validRootListing()))
 	}))
 	defer server.Close()
 	serverURL, err := url.Parse(server.URL)

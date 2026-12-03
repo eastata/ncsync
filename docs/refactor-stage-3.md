@@ -64,6 +64,14 @@ destructive scope changes. Recovery validates staged/retired/destination objects
 then finishes or restores/reschedules idempotently before new mutations. Storage
 failure pauses unsafe publication/reclamation and preserves evidence. Atomic file
 visibility does not imply atomic tree snapshots. No unscoped recursive deletion.
+After source-index rebuild, an existing confined directory may be used as a
+non-owned traversal container without claiming it or authorizing its deletion.
+An unowned existing file may be adopted only when its locally computed SHA-256
+matches the source-validated staged file; record that digest as both expected
+destination and desired content so replay rechecks it. Otherwise preserve the
+destination and leave work unresolved. New publisher intents use v2, including
+the adoption contract; retain replay support for existing v1 intents. The
+repository schema does not change.
 
 **Local validation:** inject short/failed writes, flush, file/directory sync, rename,
 unlink, transaction and close failures at every protocol barrier, including state
@@ -72,7 +80,8 @@ cover new files/directories, replacements/types, deletion and partial reclamatio
 Repeat replay; retain recoverable complete old data until new publication is durable,
 preserve unknown children and never complete ahead of durable bytes/namespace.
 Test capacity/read-only faults in those paths. Linux verifies required namespace
-barriers; physical power evidence is stage 6. Standard checks; **stop before 3.4**.
+barriers; physical power evidence is waived and unverified. Standard checks;
+**stop before 3.4**.
 
 ## 3.4 — Migration, compaction and safe rebuild
 
@@ -97,4 +106,5 @@ Verify 3.1–3.4 evidence against every data/state/namespace barrier and format.
 Publication never outruns durability; errors remain visible; recovery does not
 need clean shutdown, lost evidence or removal of the last complete object. Record
 formats/state machines, failure matrix and publisher/rebuild API. Actual power-loss
-evidence remains stage 6. Eligible next ID **4.1**; **stop, do not start stage 4**.
+evidence is waived and unverified. Eligible next ID **4.1**; **stop, do not start
+stage 4**.

@@ -1,10 +1,18 @@
 # Production refactoring plan
 
-Status: **Stage 1 and Stage 2's local cumulative gates passed; steps 2.1–2.5 and 3.1–3.3 passed locally; step 3.4 is next eligible**. See
+Status: **Stages 1–5 cumulative local gates passed. Steps 2.1–2.5, 3.1–3.4,
+4.1–4.6 and 5.1–5.3 passed their local gates. Step 4.2's reopened
+queue/recovery follow-up and Step 3.3's reopened publisher ownership prerequisite
+passed local checks. The Step 5.3 rebuild-inclusive outage/recovery soak now passes
+in disposable real-Nextcloud Linux/arm64 profiles at 256 MiB, 1 GiB and 2 GiB.
+Steps 4.4, 4.6, 5.1, 5.2 and 5.3 have disposable real-Nextcloud evidence. Step
+4.3's multi-hour soak was explicitly waived by the user; no soak result is claimed.
+Stage 6 and production acceptance remain pending.**
+See
 [progress and handoffs](refactor-progress.md). Architecture/code review:
 2026-12-02. [Requirements](requirements.md) define acceptance;
 [production architecture](production-architecture.md) defines the target;
-[current architecture](architecture.md) describes the PoC.
+[current architecture](architecture.md) describes the guarded replacement engine.
 
 ## Session scope — mandatory
 
@@ -79,7 +87,10 @@ requires its cumulative stage gate. No later stage starts with an open gate.
 | 3. Durable storage and mutation | **3.1** repository; **3.2** staging/reservations; **3.3** publisher/replay; **3.4** migration/rebuild | [Stage 3](refactor-stage-3.md) |
 | 4. Replacement engine | **4.1** streaming DAV; **4.2** persistent reconciliation; **4.3** validated transfers/resume; **4.4** polling/full scans/push; **4.5** absence policy; **4.6** engine cutover | [Stage 4](refactor-stage-4.md) |
 | 5. Independent maintenance | **5.1** scrub/audit; **5.2** artifact reclamation; **5.3** fairness/resource soak | [Stage 5](refactor-stage-5.md) |
-| 6. Platform acceptance | **6.1** images; **6.2** supervisor packages/recipes; **6.3** full-volume performance; **6.4** device failures; **6.5** evidence/release documentation | [Stage 6](refactor-stage-6.md) |
+| 6. Scoped platform acceptance | **6.1** arm64 image; **6.2** Docker/systemd recipe; **6.3** bounded performance evidence; **6.4** simulated failures; **6.5** evidence/release documentation | [Stage 6](refactor-stage-6.md) |
+
+After this milestone, shared-filesystem subdirectory support is a separate
+[future refactor](refactor-shared-storage.md), not part of stage 6.
 
 ## Implementation approach: simple, proven and readable
 
@@ -138,8 +149,9 @@ IDs, status and evidence links, plus the active ID and next user-invoked ID. Sto
 detailed per-step handoffs/evidence in linked documents when they grow; later
 sessions load only the summary and needed entries. Track all requirement IDs and
 operational-review case IDs with owning steps, checks, environments and results.
-Scope evidence to deterministic injection, real Nextcloud, Linux or actual device;
-none substitutes for another without justification.
+Scope evidence to deterministic injection, isolated real Nextcloud or Linux;
+physical-device evidence is waived for stage 6 and must not be implied. See the
+[evidence map](refactor-evidence.md) for scoped classifications and limitations.
 
 Write this handoff before ending **every** execution session:
 
@@ -168,7 +180,7 @@ see its [separate baseline/post-change evidence](refactor-step-1.1.md).
 No implementation/integration/device gate is passed by the documentation review
 or the tooling gate.
 
-## Architecture comparison and safe replacement
+## Architecture comparison and safe replacement (review-time PoC baseline)
 
 Replacing only the state engine leaves unsafe publication, listing/deletion and
 scheduling intact. The inspected differences drive these bounded work owners:
@@ -185,19 +197,18 @@ scheduling intact. The inspected differences drive these bounded work owners:
 | Existing streaming/range/prefix checks, sibling path-scoped partials | 4.3 adapt useful validation to private identity/version-bound staging and publisher |
 | Listing-dependent local stat/cleanup; no byte audits | 5.1 independent content verification; 5.2 owned reclamation |
 | Repeated stderr logs; no status | 2.5 bounded diagnostics; 5.3 progress-aware watchdog |
-| Single-service Compose; no platform packages | 1.3 dev/integration stack; 6.1–6.4 real deployment evidence |
+| Single-service Compose; no platform packages | 1.3 dev/integration stack; 6.1–6.4 scoped image, deployment and simulated-failure evidence |
 
-Retain meaningful fixtures in DAV, syncer, push, scheduler and state tests. Replace
-assertions for immediate deletion, first-auth fatal exit, healthy-push polling
-suppression and optional zero reconciliation when the owning step changes them.
-Current state tests cover persistence/torn-tail/same-path locking, not failed syncs
-or journal replay. A large-offset header test is not a real 4 GiB transfer test.
+The original PoC syncer, JSON-lines state store and direct-write tests were removed
+at step 4.6 after their relevant behavioral cases were retained in DAV,
+reconciliation, transfer, repository and publisher tests. Immediate deletion and
+healthy-push polling suppression are no longer valid assertions. The original
+large-offset header test was not considered a real 4-GiB transfer test; step 4.3
+records the separate large-object evidence and soak waiver.
 
-Until 4.6, exercise new components through explicit isolated development/test
-entry points; do not connect a partial engine to production traffic. Never let the
-old syncer bypass the guard or run old/new writers on the same destination. Do not
-dual-write formats. No PoC format compatibility is required: prefer new enrollment
-and a fresh index. Reused bytes require source validation before new ownership or
-completion; old etags/manifests/filenames do not prove either. Preserve old
-data/state for a sized transition. Never roll an old writer onto a new-format
-volume; use preserved old deployment/storage or documented re-enrollment/rebuild.
+The replacement engine is selected as primary at step 4.6. No PoC format
+compatibility is provided: use a new enrollment and fresh index. Reused bytes
+require source validation before new ownership or completion; old etags,
+manifests and filenames do not prove either. Preserve old deployment/storage for
+a sized transition. Never roll an old writer onto a new-format volume; rollback
+uses only the preserved old deployment and storage.

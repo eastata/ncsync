@@ -4,8 +4,9 @@ go 1.27.4
 
 require (
 	github.com/gorilla/websocket v1.5.3
-	golang.org/x/sync v0.24.0
+	golang.org/x/sync v0.25.0
 	golang.org/x/sys v0.49.0
+	golang.org/x/text v0.44.0
 	golang.org/x/time v0.12.0
 	modernc.org/sqlite v1.64.0
 )

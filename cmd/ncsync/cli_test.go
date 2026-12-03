@@ -2,6 +2,7 @@ package main
 
 import (
 	"bytes"
+	"context"
 	"errors"
 	"os"
 	"path/filepath"
@@ -48,9 +49,9 @@ func TestRunCLICommandAndExitBehavior(t *testing.T) {
 		wantCode  int
 		wantError string
 	}{
-		{name: "serve is unavailable", args: []string{"serve"}, wantCode: 3, wantError: "serve unavailable"},
-		{name: "one-shot is unavailable", args: []string{"sync-once"}, wantCode: 3, wantError: "sync-once unavailable"},
-		{name: "status is unavailable", args: []string{"status"}, wantCode: 3, wantError: "status unavailable"},
+		{name: "serve runtime failure is bounded", args: []string{"serve"}, wantCode: 3, wantError: "runtime unavailable"},
+		{name: "one-shot runtime failure is bounded", args: []string{"sync-once"}, wantCode: 3, wantError: "runtime unavailable"},
+		{name: "status runtime failure is bounded", args: []string{"status"}, wantCode: 3, wantError: "runtime unavailable"},
 		{name: "enrollment is unavailable off Linux", args: []string{"enroll"}, wantCode: 3, wantError: "volume guard is unsupported"},
 		{name: "readiness needs an enrollment", args: []string{"check", "--readiness"}, wantCode: 3, wantError: "volume is not enrolled"},
 		{name: "unknown command", args: []string{"sync"}, wantCode: 2, wantError: "unknown command"},
@@ -60,14 +61,37 @@ func TestRunCLICommandAndExitBehavior(t *testing.T) {
 	for _, test := range tests {
 		t.Run(test.name, func(t *testing.T) {
 			var stdout, stderr bytes.Buffer
-			code := runCLIWithDependencies(test.args, &stdout, &stderr, loader,
+			code := runCLIWithRuntime(test.args, &stdout, &stderr, loader,
 				func(config.Generation) error { return volume.ErrNotEnrolled },
 				func(config.Generation) error { return volume.ErrUnsupported },
+				func(context.Context, string, config.Generation) (commandResult, error) {
+					return commandResult{}, volume.ErrUnsupported
+				},
 			)
 			if code != test.wantCode || !strings.Contains(stderr.String(), test.wantError) {
 				t.Fatalf("runCLI() = %d, stdout=%q stderr=%q; want %d and %q", code, stdout.String(), stderr.String(), test.wantCode, test.wantError)
 			}
 		})
+	}
+}
+
+func TestRunCLIReportsConnectedRuntimeResult(t *testing.T) {
+	loader := func(string) (config.Generation, error) { return config.Generation{}, nil }
+	var stdout, stderr bytes.Buffer
+	called := false
+	code := runCLIWithRuntime([]string{"sync-once"}, &stdout, &stderr, loader,
+		func(config.Generation) error { return nil },
+		func(config.Generation) error { return nil },
+		func(_ context.Context, command string, _ config.Generation) (commandResult, error) {
+			called = true
+			if command != "sync-once" {
+				t.Fatalf("runtime command = %q", command)
+			}
+			return commandResult{ExitCode: 3, Message: "sync-once incomplete: deletion confirmation is held\n"}, nil
+		},
+	)
+	if !called || code != 3 || !strings.Contains(stderr.String(), "deletion confirmation is held") || stdout.Len() != 0 {
+		t.Fatalf("connected runtime result: called=%v code=%d stdout=%q stderr=%q", called, code, stdout.String(), stderr.String())
 	}
 }
 

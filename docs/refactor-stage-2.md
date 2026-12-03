@@ -10,7 +10,8 @@ Read the stage 1 contract decisions and relevant config/runtime/volume/status co
 Load proposal configuration/storage-identity/runtime/resource/logging sections only
 for their owning ID. Primary requirements: CFG1–3, REC1–3, DATA1–2, OBS1–3,
 RES5–7 foundations. Cases: H02/H04/H05/H08, S01–3, N01–3/N05–6, F04/F07,
-P07–8, C01–2/C05–7, O02/O04–5. Actual-device closure is stage 6.
+P07–8, C01–2/C05–7, O02/O04–5. Stage 6 reviews scoped evidence; actual-device
+checks are waived and remain unverified.
 
 This stage builds isolated runtime components, not the new repository or sync
 engine. Use narrow fakes/fixtures where those dependencies do not yet exist. Do not
@@ -99,6 +100,7 @@ bounded debug. External waits do not imply deadlock. Standard checks pass.
 
 Verify 2.1–2.5 evidence together: guard-before-state ordering, identity/overlap
 safety on Linux, bounded automatic/shared resources, secure automatic dependency
-recovery, truthful status and bounded diagnostics. Actual supervisor retention/
-crash-loop/device evidence remains pending for stage 6. Record runtime interfaces,
+recovery, truthful status and bounded diagnostics. Stage 6 reviews simulated
+crash-loop evidence; actual host retention and device behavior are waived and
+remain unverified. Record runtime interfaces,
 commands and evidence; eligible next ID **3.1**. **Stop; do not start stage 3**.

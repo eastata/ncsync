@@ -50,6 +50,26 @@ func TestPublishFileDurablyReplacesOwnedContent(t *testing.T) {
 	}
 }
 
+func TestAuditEvidenceAllowsJournaledRepairOfDamagedOwnedFile(t *testing.T) {
+	p, storage, repo := testPublisher(t)
+	ctx := context.Background()
+	old := []byte("same-size-corruption")
+	storage.putFile("mirror/item", old, 0o644)
+	repo.entries["item"] = ownedFile("item", []byte("previous valid content"))
+	repo.auditRepairs["item"] = true
+	entry, stage := stageFile(storage, repo, "item", []byte("verified replacement"), 1_700_000_000_000_000_123)
+
+	if err := p.PublishFile(ctx, entry, stage); err != nil {
+		t.Fatalf("publish verified replacement after independent mismatch: %v", err)
+	}
+	if got := storage.fileBytes("mirror/item"); !bytes.Equal(got, []byte("verified replacement")) {
+		t.Fatalf("repaired file content=%q", got)
+	}
+	if repo.auditRepairs["item"] {
+		t.Fatal("successful journaled publication retained resolved audit evidence")
+	}
+}
+
 func TestPublisherRequiresInitialReplayBeforeMutation(t *testing.T) {
 	storage := newFakeStorage()
 	repo := newFakeRepository()
@@ -70,6 +90,100 @@ func TestPublisherRequiresInitialReplayBeforeMutation(t *testing.T) {
 	if err := p.PublishFile(context.Background(), entry, stage); err != nil {
 		t.Fatal(err)
 	}
+}
+
+func TestPublisherReplaySupportsVersionOneFileIntent(t *testing.T) {
+	p, storage, repo := testPublisher(t)
+	entry, stage := stageFile(storage, repo, "legacy", []byte("legacy staged content"), 0)
+	intent, err := p.newIntent(entry.Path, intentFile, state.Entry{}, false, stage,
+		entry.ModifiedUnixNano, entry.RemoteSize, entry.Digest)
+	if err != nil {
+		t.Fatal(err)
+	}
+	intent.Version = legacyVersion
+	intent.NewIdentity, err = encodeIdentity(newIdentity{Kind: state.EntryFile, Ref: stage,
+		ModifiedUnixNS: entry.ModifiedUnixNano, Size: entry.RemoteSize})
+	if err != nil {
+		t.Fatal(err)
+	}
+	if err := repo.CreateIntent(context.Background(), intent); err != nil {
+		t.Fatal(err)
+	}
+	if err := p.Replay(context.Background()); err != nil {
+		t.Fatalf("replay legacy v1 file intent: %v", err)
+	}
+	if !bytes.Equal(storage.fileBytes("mirror/legacy"), []byte("legacy staged content")) || len(repo.intents) != 0 || !repo.entries["legacy"].Owned {
+		t.Fatalf("legacy v1 intent did not replay: file=%q entry=%+v intents=%+v", storage.fileBytes("mirror/legacy"), repo.entries["legacy"], repo.intents)
+	}
+}
+
+func TestIndependentReclamationDeletesOnlyAgedCompletedIntentArtifacts(t *testing.T) {
+	p, storage, repo := testPublisher(t)
+	ctx := context.Background()
+	completedPath := "control/retired/aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa.old"
+	completedBytes := []byte("retired complete bytes")
+	storage.putFile(completedPath, completedBytes, 0o600)
+	completed := retiredDeletionIntent("completed-old", completedPath, completedBytes, statePublished, 10)
+	repo.intents[completed.ID] = completed
+
+	pendingPath := "control/retired/bbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbb.old"
+	pendingBytes := []byte("recovery evidence")
+	storage.putFile(pendingPath, pendingBytes, 0o600)
+	pending := retiredDeletionIntent("pending-old", pendingPath, pendingBytes, stateRetired, 10)
+	repo.intents[pending.ID] = pending
+	next, done, err := p.ReclaimPublished(ctx, state.IntentCursor{}, 20, 8, 1024, 8)
+	if err != nil || !done || !next.Valid || next.ID != completed.ID {
+		t.Fatalf("ReclaimPublished() = (%+v, %v, %v)", next, done, err)
+	}
+	if _, exists := storage.nodes[completedPath]; exists {
+		t.Fatal("completed retired object remains after reclamation")
+	}
+	if _, exists := storage.nodes[pendingPath]; !exists {
+		t.Fatal("unfinished retirement recovery evidence was reclaimed")
+	}
+	if _, exists := repo.intents[pending.ID]; !exists {
+		t.Fatal("unfinished publication intent was removed")
+	}
+}
+
+func TestIndependentReclamationReplaysAfterUnlinkBeforeIntentDelete(t *testing.T) {
+	p, storage, repo := testPublisher(t)
+	ctx := context.Background()
+	path := "control/retired/cccccccccccccccccccccccccccccccc.old"
+	data := []byte("retired complete bytes")
+	storage.putFile(path, data, 0o600)
+	intent := retiredDeletionIntent("crash-after-unlink", path, data, statePublished, 10)
+	repo.intents[intent.ID] = intent
+	repo.commitDurable()
+	repo.fail = "delete-intent"
+	if _, _, err := p.ReclaimPublished(ctx, state.IntentCursor{}, 20, 8, 1024, 8); err == nil {
+		t.Fatal("injected intent delete failure was hidden")
+	}
+	if _, exists := storage.nodes[path]; exists {
+		t.Fatal("retired object was not unlinked before the injected commit failure")
+	}
+	if _, exists := repo.intents[intent.ID]; !exists {
+		t.Fatal("replay evidence was dropped after unlink")
+	}
+	if err := p.Replay(ctx); err != nil {
+		t.Fatalf("replay after unlink-before-intent-delete crash: %v", err)
+	}
+	if _, exists := repo.intents[intent.ID]; exists {
+		t.Fatal("replay did not resolve the completed intent")
+	}
+}
+
+func retiredDeletionIntent(id, path string, data []byte, status int, created int64) state.Intent {
+	digest := sha256.Sum256(data)
+	identity, err := encodeIdentity(objectIdentity{
+		Kind: state.EntryFile, Ref: path, AbsenceScanID: 1, FirstSeenNS: 1,
+		LastSeenNS: 2, Observations: 2, PolicyGeneration: 1,
+	})
+	if err != nil {
+		panic(err)
+	}
+	return state.Intent{ID: id, Version: intentVersion, Kind: intentDelete, Path: "retired/path", State: status,
+		OldIdentity: identity, OldDigest: digest[:], CreatedUnixNS: created}
 }
 
 func TestReplayFinishesPublicationAfterBarrierAndStateFailures(t *testing.T) {
@@ -129,6 +243,9 @@ func TestPublisherTypeChangesAndOwnedDeletion(t *testing.T) {
 		old := []byte("old file")
 		storage.putFile("mirror/node", old, 0o644)
 		repo.entries["node"] = ownedFile("node", old)
+		// The remote observation already reports the new directory type while
+		// durable local ownership still proves the old object is a file.
+		repo.entries["node"] = state.Entry{Path: "node", Kind: state.EntryDirectory, Owned: true, Digest: append([]byte(nil), repo.entries["node"].Digest...)}
 		if err := p.EnsureDirectory(ctx, state.Entry{Path: "node", Kind: state.EntryDirectory, Owned: true}); err != nil {
 			t.Fatal(err)
 		}
@@ -182,6 +299,9 @@ func TestPublisherTypeChangesAndOwnedDeletion(t *testing.T) {
 		storage.putDir("mirror/empty", 0o755)
 		repo.entries["empty"] = state.Entry{Path: "empty", Kind: state.EntryDirectory, Owned: true}
 		entry, stage := stageFile(storage, repo, "empty", []byte("file replacement"), 0)
+		// As above, reconciliation may commit the new remote type before the
+		// publisher retires the locally owned old object.
+		repo.entries["empty"] = state.Entry{Path: "empty", Kind: state.EntryFile, Owned: true}
 		storage.failAt["remove-directory"] = 1
 		if err := p.PublishFile(context.Background(), entry, stage); err == nil {
 			t.Fatal("retired-directory removal failure was ignored")
@@ -211,6 +331,129 @@ func TestPublisherPreservesUnknownDestinationAndStagedBytes(t *testing.T) {
 	}
 	if len(repo.intents) != 0 {
 		t.Fatal("publisher journaled an unowned destination change")
+	}
+}
+
+func TestPublishFileRebuildRecoveryRequiresContentEquality(t *testing.T) {
+	t.Run("matching local bytes are journaled and adopted", func(t *testing.T) {
+		p, storage, repo := testPublisher(t)
+		ctx := context.Background()
+		content := []byte("same independently validated bytes")
+		storage.putFile("mirror/rebuilt", content, 0o600)
+		localIdentity := storage.nodes["mirror/rebuilt"].id
+		repo.entries["rebuilt"] = state.Entry{Path: "rebuilt", Kind: state.EntryFile, RemoteID: "rebuilt-remote",
+			Validator: "rebuilt-validator", RemoteSize: int64(len(content)), Owned: false}
+		entry, stage := stageFile(storage, repo, "rebuilt", content, 1_700_000_000_000_000_123)
+
+		if err := p.PublishFile(ctx, entry, stage); err != nil {
+			t.Fatalf("publish matching rebuilt file: %v", err)
+		}
+		if !bytes.Equal(storage.fileBytes("mirror/rebuilt"), content) || storage.nodes["mirror/rebuilt"].id != localIdentity || !repo.entries["rebuilt"].Owned || !equal(repo.entries["rebuilt"].Digest, entry.Digest) {
+			t.Fatalf("matching file was not adopted from verified publication: file=%q entry=%+v", storage.fileBytes("mirror/rebuilt"), repo.entries["rebuilt"])
+		}
+		if len(repo.intents) != 0 || repo.checkpoints["rebuilt"].ArtifactRef != "" {
+			t.Fatalf("matching publication left recovery state: intents=%v checkpoint=%+v", repo.intents, repo.checkpoints["rebuilt"])
+		}
+	})
+
+	t.Run("conflicting local bytes remain untouched", func(t *testing.T) {
+		p, storage, repo := testPublisher(t)
+		local := []byte("unknown user data")
+		storage.putFile("mirror/rebuilt", local, 0o600)
+		repo.entries["rebuilt"] = state.Entry{Path: "rebuilt", Kind: state.EntryFile, Owned: false}
+		entry, stage := stageFile(storage, repo, "rebuilt", []byte("different validated content"), 0)
+
+		if err := p.PublishFile(context.Background(), entry, stage); err == nil {
+			t.Fatal("conflicting unowned file was accepted")
+		}
+		if !bytes.Equal(storage.fileBytes("mirror/rebuilt"), local) || !bytes.Equal(storage.fileBytes(stage), []byte("different validated content")) {
+			t.Fatal("conflicting local data or its recovery artifact changed")
+		}
+		if repo.entries["rebuilt"].Owned || len(repo.intents) != 0 {
+			t.Fatal("conflict gained ownership or a publication intent")
+		}
+	})
+}
+
+func TestEnsureDirectoryTraversesUnownedRebuiltNestedDirectories(t *testing.T) {
+	p, storage, repo := testPublisher(t)
+	ctx := context.Background()
+	storage.putDir("mirror/rebuilt", 0o755)
+	storage.putDir("mirror/rebuilt/nested", 0o755)
+	storage.putFile("mirror/rebuilt/nested/user-data", []byte("preserve"), 0o600)
+	repo.entries["rebuilt"] = state.Entry{Path: "rebuilt", Kind: state.EntryDirectory, Owned: false}
+	repo.entries["rebuilt/nested"] = state.Entry{Path: "rebuilt/nested", Kind: state.EntryDirectory, Owned: false}
+
+	for _, path := range []string{"rebuilt", "rebuilt/nested"} {
+		if err := p.EnsureDirectory(ctx, repo.entries[path]); err != nil {
+			t.Fatalf("traverse existing unowned directory %q: %v", path, err)
+		}
+		if repo.entries[path].Owned {
+			t.Fatalf("existing directory %q was claimed without a publisher-created identity", path)
+		}
+	}
+	repo.entries["rebuilt/nested/created"] = state.Entry{Path: "rebuilt/nested/created", Kind: state.EntryDirectory, RemoteID: "remote-directory", Validator: "directory-version"}
+	if err := p.EnsureDirectory(ctx, repo.entries["rebuilt/nested/created"]); err != nil {
+		t.Fatalf("journal-create missing unowned nested directory: %v", err)
+	}
+	if created := repo.entries["rebuilt/nested/created"]; !created.Owned || created.RemoteID != "remote-directory" || created.Validator != "directory-version" {
+		t.Fatalf("new nested directory did not complete with observed metadata and publisher ownership: %+v", created)
+	}
+	entry, stage := stageFile(storage, repo, "rebuilt/nested/synced", []byte("new validated child"), 0)
+	if err := p.PublishFile(ctx, entry, stage); err != nil {
+		t.Fatalf("publish below rebuilt directories: %v", err)
+	}
+	if got := storage.fileBytes("mirror/rebuilt/nested/user-data"); string(got) != "preserve" {
+		t.Fatalf("unknown sibling changed: %q", got)
+	}
+	if got := storage.fileBytes("mirror/rebuilt/nested/synced"); string(got) != "new validated child" {
+		t.Fatalf("nested publication = %q", got)
+	}
+}
+
+func TestMatchingRebuiltFilePublicationReplaysAfterFailureAndRestart(t *testing.T) {
+	cases := []struct {
+		name      string
+		failAt    string
+		nth       int
+		persisted bool
+	}{
+		{name: "destination sync before stage removal", failAt: "sync:mirror", nth: 1},
+		{name: "staging sync after stage removal", failAt: "sync:control/staging", nth: 2, persisted: true},
+	}
+	for _, tc := range cases {
+		t.Run(tc.name, func(t *testing.T) {
+			p, storage, repo := testPublisher(t)
+			ctx := context.Background()
+			content := []byte("rebuilt bytes independently match source")
+			storage.putFile("mirror/rebuilt", content, 0o600)
+			localIdentity := storage.nodes["mirror/rebuilt"].id
+			storage.commitDurable()
+			repo.entries["rebuilt"] = state.Entry{Path: "rebuilt", Kind: state.EntryFile, Owned: false}
+			repo.commitDurable()
+			entry, stage := stageFile(storage, repo, "rebuilt", content, 0)
+			storage.failAt[tc.failAt] = tc.nth
+			storage.persistFailedSync = tc.persisted
+			if err := p.PublishFile(ctx, entry, stage); err == nil {
+				t.Fatal("injected adoption sync failure was ignored")
+			}
+			if len(repo.intents) != 1 {
+				t.Fatalf("failed publication did not preserve its intent: %+v", repo.intents)
+			}
+
+			storage.crash()
+			repo.crash()
+			restarted, err := newPublisher(storage, repo)
+			if err != nil {
+				t.Fatal(err)
+			}
+			if err := restarted.Replay(ctx); err != nil {
+				t.Fatalf("replay rebuilt matching file after restart: %v", err)
+			}
+			if !bytes.Equal(storage.fileBytes("mirror/rebuilt"), content) || storage.nodes["mirror/rebuilt"].id != localIdentity || !repo.entries["rebuilt"].Owned || len(repo.intents) != 0 {
+				t.Fatalf("restart did not complete matching adoption: file=%q entry=%+v intents=%+v", storage.fileBytes("mirror/rebuilt"), repo.entries["rebuilt"], repo.intents)
+			}
+		})
 	}
 }
 
@@ -876,21 +1119,23 @@ func (e fakeDirEntry) Type() os.FileMode          { return e.info.Mode().Type() 
 func (e fakeDirEntry) Info() (os.FileInfo, error) { return e.info, nil }
 
 type fakeRepository struct {
-	entries            map[string]state.Entry
-	checkpoints        map[string]state.Checkpoint
-	candidates         map[string]state.AbsenceCandidate
-	intents            map[string]state.Intent
-	work               map[string]bool
-	fail               string
-	durableEntries     map[string]state.Entry
-	durableCheckpoints map[string]state.Checkpoint
-	durableCandidates  map[string]state.AbsenceCandidate
-	durableIntents     map[string]state.Intent
-	durableWork        map[string]bool
+	entries             map[string]state.Entry
+	checkpoints         map[string]state.Checkpoint
+	candidates          map[string]state.AbsenceCandidate
+	intents             map[string]state.Intent
+	work                map[string]bool
+	auditRepairs        map[string]bool
+	fail                string
+	durableEntries      map[string]state.Entry
+	durableCheckpoints  map[string]state.Checkpoint
+	durableCandidates   map[string]state.AbsenceCandidate
+	durableIntents      map[string]state.Intent
+	durableWork         map[string]bool
+	durableAuditRepairs map[string]bool
 }
 
 func newFakeRepository() *fakeRepository {
-	return &fakeRepository{entries: make(map[string]state.Entry), checkpoints: make(map[string]state.Checkpoint), candidates: make(map[string]state.AbsenceCandidate), intents: make(map[string]state.Intent), work: make(map[string]bool)}
+	return &fakeRepository{entries: make(map[string]state.Entry), checkpoints: make(map[string]state.Checkpoint), candidates: make(map[string]state.AbsenceCandidate), intents: make(map[string]state.Intent), work: make(map[string]bool), auditRepairs: make(map[string]bool)}
 }
 
 func (r *fakeRepository) commitDurable() {
@@ -899,6 +1144,7 @@ func (r *fakeRepository) commitDurable() {
 	r.durableCandidates = cloneCandidates(r.candidates)
 	r.durableIntents = cloneIntents(r.intents)
 	r.durableWork = cloneBoolMap(r.work)
+	r.durableAuditRepairs = cloneBoolMap(r.auditRepairs)
 }
 
 func (r *fakeRepository) crash() {
@@ -907,6 +1153,7 @@ func (r *fakeRepository) crash() {
 	r.candidates = cloneCandidates(r.durableCandidates)
 	r.intents = cloneIntents(r.durableIntents)
 	r.work = cloneBoolMap(r.durableWork)
+	r.auditRepairs = cloneBoolMap(r.durableAuditRepairs)
 	r.fail = ""
 }
 
@@ -965,6 +1212,10 @@ func (r *fakeRepository) failOn(operation string) error {
 func (r *fakeRepository) GetEntry(_ context.Context, path string) (state.Entry, bool, error) {
 	entry, ok := r.entries[path]
 	return entry, ok, nil
+}
+
+func (r *fakeRepository) HasAuditRepair(_ context.Context, path string) (bool, error) {
+	return r.auditRepairs[path], nil
 }
 
 func (r *fakeRepository) GetCheckpoint(_ context.Context, path string) (state.Checkpoint, bool, error) {
@@ -1042,6 +1293,7 @@ func (r *fakeRepository) CompleteIntent(_ context.Context, intent state.Intent, 
 	}
 	delete(r.work, intent.Path)
 	delete(r.candidates, intent.Path)
+	delete(r.auditRepairs, intent.Path)
 	if checkpointRef != "" {
 		delete(r.checkpoints, intent.Path)
 	}
