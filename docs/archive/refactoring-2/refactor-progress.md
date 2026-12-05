@@ -1,9 +1,9 @@
 # Refactoring 2 progress
 
-This is the current dual storage-mode execution record, governed by
+This is the archived dual storage-mode execution record, formerly governed by
 [the one-ID-per-session protocol](refactor.md#4-independent-session-execution-protocol).
 Historical refactoring-1 progress is preserved in the
-[archive](archive/refactoring-1/refactor-progress.md).
+[archive](../refactoring-1/refactor-progress.md).
 
 ## Short summary
 

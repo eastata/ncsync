@@ -1,5 +1,9 @@
 # Refactoring 2 — Dedicated-volume and directory storage modes
 
+**Archived:** This plan is a historical snapshot, not current execution guidance.
+All steps passed; see [progress](refactor-progress.md) and the
+[archive index](README.md).
+
 Status: **steps 1.1 and 1.2 passed; requirements ratified and Linux primitives
 evidenced.** Reviewed against the working tree on 2026-12-03. See
 [progress](refactor-progress.md), the [1.1 handoff](refactor-2-step-1.1.md) and

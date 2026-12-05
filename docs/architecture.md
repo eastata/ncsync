@@ -4,14 +4,14 @@ This page maps the implementation in the working tree. The
 [requirements](requirements.md) describe desired behavior; consult source and
 tests before assuming a requirement is implemented or verified.
 
-The [dual storage-mode plan](refactor.md) and
-[STO requirements](requirements.md#sto--explicit-storage-modes-and-assurance)
-describe the implemented contracts and their limits. Both dedicated and
+The [STO requirements](requirements.md#sto--explicit-storage-modes-and-assurance)
+describe the storage contracts and their limits. Both dedicated and
 directory modes support Linux enrollment, readiness checks, synchronization,
 continuous service and status. Directory mode uses logical directory identity
 and reports `directory_identity_only`; it cannot attest physical backing or
-detect hidden host-side changes. See [progress](refactor-progress.md) for
-acceptance evidence and unverified behavior.
+detect hidden host-side changes. See the
+[historical closeout evidence](archive/refactoring-2/refactor-2-step-5.2.md)
+for acceptance evidence and unverified behavior.
 
 ## Components
 

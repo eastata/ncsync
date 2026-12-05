@@ -69,9 +69,10 @@ behavior and verification.
 
 ### STO — Explicit storage modes and assurance
 
-These are the target contracts for [refactoring 2](refactor.md#3-target-contracts).
-The recovery and deployment scope was revised after the step 4.2 review; the
-[step 1.1 handoff](refactor-2-step-1.1.md) records the earlier contracts.
+These contracts were established in the completed
+[refactoring 2](archive/refactoring-2/README.md). The recovery and deployment
+scope was revised after the step 4.2 review; the
+[step 1.1 handoff](archive/refactoring-2/refactor-2-step-1.1.md) records the earlier contracts.
 Current implementation and limitations are described in [architecture](architecture.md).
 
 - **STO1 — Selection and configuration (C1):** Require schema 2 with explicit

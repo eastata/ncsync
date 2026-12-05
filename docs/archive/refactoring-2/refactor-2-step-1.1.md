@@ -23,7 +23,7 @@ Refactoring: **2**; selected ID: **1.1**; status: **passed** (2026-12-03).
 ## Exported contracts
 
 The normative requirement IDs are
-[STO1–STO6](requirements.md#sto--explicit-storage-modes-and-assurance).
+[STO1–STO6](../../requirements.md#sto--explicit-storage-modes-and-assurance).
 The plan's [C1–C5](refactor.md#3-target-contracts) remain their detailed target
 design. This step introduces no Go types, functions or persistent formats.
 

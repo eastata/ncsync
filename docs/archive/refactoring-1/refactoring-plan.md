@@ -93,7 +93,7 @@ requires its cumulative stage gate. No later stage starts with an open gate.
 | 6. Scoped platform acceptance | **6.1** arm64 image; **6.2** Docker/systemd recipe; **6.3** bounded performance evidence; **6.4** simulated failures; **6.5** evidence/release documentation | [Stage 6](refactor-stage-6.md) |
 
 After this milestone, shared-filesystem subdirectory support is a separate
-[future refactor](../../refactor.md), not part of stage 6.
+[subsequent refactor](../refactoring-2/refactor.md), not part of stage 6.
 
 ## Implementation approach: simple, proven and readable
 

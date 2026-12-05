@@ -29,7 +29,7 @@ use only Docker, Docker build, read-only common Linux commands and test files in
 `/data/ncsync/` (Docker's normal image/container storage is allowed). Do not
 require such a test to pass this milestone. Do not change the current filesystem-
 root volume contract as a workaround: shared-filesystem subdirectory support is a
-[separate future milestone](../../refactor.md). In particular, scoped
+[separate subsequent milestone](../refactoring-2/refactor.md). In particular, scoped
 acceptance does not claim the user's `/data/ncsync/` production layout is supported.
 
 ## 6.1 — Reproducible Linux image
