@@ -26,9 +26,9 @@ func TestRepositoryUsesVerifiedVolumeAndRejectsSymlinkedDatabaseIntegration(t *t
 	mountIdentity := integrationMountIdentity(t, root)
 	configuration := filepath.Join(t.TempDir(), "ncsync.json")
 	configData, err := json.Marshal(map[string]any{
-		"schema_version": 1,
+		"schema_version": 2,
 		"source":         map[string]any{"url": "https://cloud.example.test", "account": "integration-account", "root": "Documents", "secret_file": "/run/secrets/nc"},
-		"volume":         map[string]any{"root": root, "identity": mountIdentity},
+		"storage":        map[string]any{"mode": "dedicated", "root": root, "mount_identity": mountIdentity},
 	})
 	if err != nil {
 		t.Fatal(err)

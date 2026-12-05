@@ -44,6 +44,8 @@ const (
 	indexRecoveryInodes     = int64(16)
 )
 
+var errStorageSessionRecovery = errors.New("storage session requires recovery")
+
 type commandResult struct {
 	ExitCode int
 	Message  string
@@ -76,22 +78,136 @@ func runRuntimeCommand(parent context.Context, command string, generation config
 	switch command {
 	case "status":
 		return readRuntimeStatus(ctx, generation)
-	case "sync-once", "serve":
+	case "serve":
+		return serveWithStorageRecovery(ctx, generation)
+	case "sync-once":
 		instance, err := openEngine(ctx, generation)
 		if err != nil {
 			return commandResult{}, err
 		}
 		defer func() { retErr = errors.Join(retErr, instance.close()) }()
-		if command == "sync-once" {
-			return instance.syncOnce(ctx)
-		}
-		return instance.serve(ctx)
+		return instance.syncOnce(ctx)
 	default:
 		return commandResult{}, errors.New("unsupported runtime command")
 	}
 }
 
+type continuousSession interface {
+	serve(context.Context) (commandResult, error)
+	close() error
+}
+
+func serveWithStorageRecovery(ctx context.Context, generation config.Generation) (commandResult, error) {
+	return runContinuousSessions(ctx, func(openCtx context.Context) (continuousSession, error) {
+		return openEngine(openCtx, generation)
+	}, time.Second, controller.MaximumProbeInterval)
+}
+
+// runContinuousSessions keeps serve's process lifetime independent of any one
+// guarded storage session. It never opens the replacement until serve has
+// stopped and joined its session workers and close has released repository and
+// volume handles.
+func runContinuousSessions(
+	ctx context.Context,
+	open func(context.Context) (continuousSession, error),
+	minimum, maximum time.Duration,
+) (commandResult, error) {
+	policy := controller.RetryPolicy{Min: minimum, Max: maximum}
+	recovering := false
+	for {
+		if err := ctx.Err(); err != nil {
+			return commandResult{ExitCode: 130, Message: "service stopped while waiting for storage recovery\n"}, nil
+		}
+		session, err := open(ctx)
+		if err != nil {
+			if ctx.Err() != nil {
+				return commandResult{ExitCode: 130, Message: "service stopped while opening storage\n"}, nil
+			}
+			if !isStorageSessionFailure(err) {
+				return commandResult{}, fmt.Errorf("open guarded service session: %w", err)
+			}
+			slog.Warn("storage session unavailable; bounded recovery probe scheduled", "class", runtimeErrorClass(err))
+			recovering = true
+			if err := waitForStorageRetry(ctx, policy.Next(0)); err != nil {
+				return commandResult{ExitCode: 130, Message: "service stopped while waiting for storage recovery\n"}, nil
+			}
+			continue
+		}
+		if recovering {
+			slog.Info("storage session recovered; durable publication replay completed")
+		}
+		policy.Reset()
+
+		result, serveErr := session.serve(ctx)
+		closeErr := session.close()
+		if ctx.Err() != nil {
+			return commandResult{ExitCode: 130, Message: "service stopped; durable unfinished work will resume on the next start\n"}, nil
+		}
+		if errors.Is(serveErr, errStorageSessionRecovery) || isStorageSessionFailure(serveErr) {
+			if closeErr != nil {
+				return commandResult{}, errors.Join(fmt.Errorf("close failed storage session: %w", closeErr), serveErr)
+			}
+			slog.Warn("storage session stopped; bounded recovery probe scheduled", "class", runtimeErrorClass(serveErr))
+			recovering = true
+			if err := waitForStorageRetry(ctx, policy.Next(0)); err != nil {
+				return commandResult{ExitCode: 130, Message: "service stopped while waiting for storage recovery\n"}, nil
+			}
+			continue
+		}
+		if closeErr != nil {
+			return commandResult{}, errors.Join(serveErr, fmt.Errorf("close service session: %w", closeErr))
+		}
+		return result, serveErr
+	}
+}
+
+func waitForStorageRetry(ctx context.Context, delay time.Duration) error {
+	timer := time.NewTimer(delay)
+	defer timer.Stop()
+	select {
+	case <-ctx.Done():
+		return ctx.Err()
+	case <-timer.C:
+		return nil
+	}
+}
+
+func storageRecoveryError(err error) error {
+	return fmt.Errorf("%w: %w", errStorageSessionRecovery, err)
+}
+
+func isStorageSessionFailure(err error) bool {
+	if err == nil {
+		return false
+	}
+	if errors.Is(err, volume.ErrIdentity) || errors.Is(err, volume.ErrLocked) {
+		return true
+	}
+	for _, storageErr := range []error{
+		syscall.EIO, syscall.EROFS, syscall.EACCES, syscall.EPERM,
+		syscall.ENOSPC, syscall.EDQUOT, syscall.ENODEV, syscall.ENOTCONN,
+		syscall.ESTALE, syscall.ENOENT,
+	} {
+		if errors.Is(err, storageErr) {
+			return true
+		}
+	}
+	return false
+}
+
 func openEngine(ctx context.Context, generation config.Generation) (*engine, error) {
+	return openEngineWithReplay(ctx, generation, func(ctx context.Context, instance *publisher.Publisher) error {
+		return instance.Replay(ctx)
+	})
+}
+
+// openEngineWithReplay keeps replay inside the storage-session construction and
+// close boundary while allowing lifecycle tests to control that boundary.
+func openEngineWithReplay(
+	ctx context.Context,
+	generation config.Generation,
+	replay func(context.Context, *publisher.Publisher) error,
+) (*engine, error) {
 	processStarted := time.Now()
 	plan, err := resource.Derive(generation.ResourceRequest(), resource.Detect())
 	if err != nil {
@@ -150,7 +266,12 @@ func openEngine(ctx context.Context, generation config.Generation) (*engine, err
 	if err != nil {
 		return fail(fmt.Errorf("open journaled publisher: %w", err))
 	}
-	if err := instance.publisher.Replay(ctx); err != nil {
+	if replay == nil {
+		replay = func(ctx context.Context, instance *publisher.Publisher) error {
+			return instance.Replay(ctx)
+		}
+	}
+	if err := replay(ctx, instance.publisher); err != nil {
 		return fail(fmt.Errorf("replay durable publication intents: %w", err))
 	}
 	instance.reclaimer, err = maintenance.New(guard, instance.repository, manager, instance.publisher, cutoff)
@@ -255,12 +376,24 @@ func (e *engine) serve(ctx context.Context) (commandResult, error) {
 	})
 	e.status = &runtimeStatusStore{monitor: e.monitor}
 	e.auditGate = newAuditGate()
+	sessionFailure := make(chan error, 1)
+	requestStorageRecovery := func(failure error) {
+		if !isStorageSessionFailure(failure) {
+			return
+		}
+		e.invalidateStorageReadiness()
+		select {
+		case sessionFailure <- failure:
+		default:
+		}
+		stopRuntime()
+	}
 	initialStatus, err := e.statusSnapshot(ctx, "starting", "ready", "none")
 	if err != nil {
 		return commandResult{}, fmt.Errorf("read initial durable status: %w", err)
 	}
 	e.status.Replace(initialStatus)
-	stopStatus, err := startStatusEndpoint(e.generation, e.status)
+	stopStatus, err := startStatusEndpoint(e.generation, e.guard, e.status)
 	if err != nil {
 		return commandResult{}, fmt.Errorf("start local status endpoint: %w", err)
 	}
@@ -269,13 +402,13 @@ func (e *engine) serve(ctx context.Context) (commandResult, error) {
 		auditWorkers.Add(1)
 		go func(auditKind int) {
 			defer auditWorkers.Done()
-			e.runAuditLoop(serveCtx, auditKind)
+			e.runAuditLoop(serveCtx, auditKind, requestStorageRecovery)
 		}(kind)
 	}
 	auditWorkers.Add(1)
 	go func() {
 		defer auditWorkers.Done()
-		e.runMaintenanceLoop(serveCtx)
+		e.runMaintenanceLoop(serveCtx, requestStorageRecovery)
 	}()
 	err = runScheduler(serveCtx, schedulerOptions{
 		Run: func(runCtx context.Context) error {
@@ -286,7 +419,7 @@ func (e *engine) serve(ctx context.Context) (commandResult, error) {
 		}, ScheduleFullScan: e.reconciler.ScheduleFullScan,
 		Listener: e.listener, PushMode: config.PushModeAuto,
 		Poll: defaultPollInterval, FullScanInterval: defaultFullScanInterval,
-		Logger: slog.Default(), Probe: e.probe,
+		Logger: slog.Default(), Probe: e.probe, StorageFailure: isStorageSessionFailure,
 		RefreshCredentials: e.refreshCredentials, RecreateTransports: e.client.CloseIdleConnections,
 		StateChanged: func(next controller.State, stateErr error, retry time.Duration) {
 			e.recordControllerState(next, stateErr, retry)
@@ -295,6 +428,10 @@ func (e *engine) serve(ctx context.Context) (commandResult, error) {
 			} else {
 				e.auditGate.Resume()
 			}
+			if isStorageSessionFailure(stateErr) {
+				e.invalidateStorageReadiness()
+				return
+			}
 			// The controller waits for the pass callback while scanner/transfer
 			// activities report their own progress and external waits.
 			e.monitor.Set(diagnostics.WorkerController, diagnostics.WorkerWaitingExternal)
@@ -302,12 +439,20 @@ func (e *engine) serve(ctx context.Context) (commandResult, error) {
 			e.updateRuntimeStatus(context.WithoutCancel(serveCtx), progress, readiness, reason)
 		},
 	})
+	if errors.Is(err, errStorageSessionRecovery) {
+		e.invalidateStorageReadiness()
+	}
 	stopRuntime()
 	e.monitor.Set(diagnostics.WorkerController, diagnostics.WorkerStopped)
 	auditWorkers.Wait()
 	statusErr := stopStatus()
 	if e.listener != nil {
 		<-e.listener.Done()
+	}
+	select {
+	case failure := <-sessionFailure:
+		err = storageRecoveryError(failure)
+	default:
 	}
 	if err != nil {
 		return commandResult{}, errors.Join(fmt.Errorf("run continuous synchronization controller: %w", err), statusErr)
@@ -318,7 +463,29 @@ func (e *engine) serve(ctx context.Context) (commandResult, error) {
 	return commandResult{ExitCode: 0, Message: "service stopped; durable unfinished work will resume on the next start\n"}, nil
 }
 
-func (e *engine) runAuditLoop(ctx context.Context, kind int) {
+func (e *engine) invalidateStorageReadiness() {
+	if e.status == nil {
+		return
+	}
+	markStatusUnavailable(e.status, "storage")
+}
+
+func markStatusUnavailable(status *runtimeStatusStore, reason string) {
+	if status == nil {
+		return
+	}
+	snapshot := status.Snapshot()
+	snapshot.GeneratedAt = time.Now()
+	snapshot.Readiness = "unavailable"
+	snapshot.Progress = "waiting"
+	snapshot.RetryReason = reason
+	snapshot.BlockedReason = actionableBlockedReason(reason)
+	snapshot.ReconciliationCoverage = "incomplete"
+	snapshot.ContentAuditCoverage = "incomplete"
+	status.Replace(snapshot)
+}
+
+func (e *engine) runAuditLoop(ctx context.Context, kind int, storageFailure func(error)) {
 	ticker := time.NewTicker(defaultPollInterval)
 	defer ticker.Stop()
 	for {
@@ -333,6 +500,10 @@ func (e *engine) runAuditLoop(ctx context.Context, kind int) {
 		}
 		_, err := e.auditor.RunBatch(batchCtx, kind)
 		finish()
+		if err != nil && isStorageSessionFailure(err) {
+			storageFailure(err)
+			return
+		}
 		if err != nil && ctx.Err() == nil && batchCtx.Err() == nil {
 			name := "local"
 			if kind == state.AuditRemote {
@@ -343,11 +514,15 @@ func (e *engine) runAuditLoop(ctx context.Context, kind int) {
 	}
 }
 
-func (e *engine) runMaintenanceLoop(ctx context.Context) {
+func (e *engine) runMaintenanceLoop(ctx context.Context, storageFailure func(error)) {
 	ticker := time.NewTicker(defaultReclaimInterval)
 	defer ticker.Stop()
 	for {
 		if _, err := e.runMaintenanceBatch(ctx); err != nil && ctx.Err() == nil {
+			if isStorageSessionFailure(err) {
+				storageFailure(err)
+				return
+			}
 			slog.Warn("bounded maintenance batch failed", "class", runtimeErrorClass(err))
 		}
 		select {
@@ -400,7 +575,47 @@ func controllerStatus(next controller.State, err error) (progress, readiness, re
 	}
 }
 
+func storageAssurance(mode config.StorageMode) string {
+	switch mode {
+	case config.StorageModeDedicated:
+		return "dedicated_mount_verified"
+	case config.StorageModeDirectory:
+		return "directory_identity_only"
+	default:
+		return "unavailable"
+	}
+}
+
+// actionableBlockedReason maps internal failure classes to bounded, finite
+// diagnostics. Never include paths or arbitrary external error text in status.
+func actionableBlockedReason(reason string) string {
+	switch reason {
+	case "", "none":
+		return "none"
+	case "storage", "storage_identity":
+		return "verify_storage_root_enrollment_and_writer_exclusion"
+	case "storage_io":
+		return "verify_storage_access_capacity_and_mount_state"
+	case "authentication":
+		return "verify_secret_file_and_server_account_permissions"
+	case "canceled":
+		return "service_is_stopping"
+	default:
+		return "verify_server_reachability_storage_capacity_and_service_logs"
+	}
+}
+
+func reconciliationCoverage(hasWork bool, confirmations, excluded int64, readiness string) string {
+	if readiness != "ready" || hasWork || confirmations > 0 || excluded > 0 {
+		return "incomplete"
+	}
+	return "current"
+}
+
 func (e *engine) statusSnapshot(ctx context.Context, progress, readiness, reason string) (statusSnapshot, error) {
+	if readiness != "ready" && (reason == "" || reason == "none") {
+		reason = "dependency_or_internal"
+	}
 	hasWork, err := e.repository.HasWork(ctx)
 	if err != nil {
 		return statusSnapshot{}, err
@@ -413,19 +628,22 @@ func (e *engine) statusSnapshot(ctx context.Context, progress, readiness, reason
 	if err != nil {
 		return statusSnapshot{}, err
 	}
-	coverage := "current"
-	if hasWork || confirmations > 0 || excluded > 0 {
-		coverage = "incomplete"
-	}
+	coverage := reconciliationCoverage(hasWork, confirmations, excluded, readiness)
 	localAudit, remoteAudit, err := e.auditProgress(ctx)
 	if err != nil {
 		return statusSnapshot{}, err
 	}
 	localCoverage := auditCoverage(localAudit, time.Now())
 	remoteCoverage := auditCoverage(remoteAudit, time.Now())
-	return statusSnapshot{GeneratedAt: time.Now(), Readiness: readiness, Progress: progress,
-		Workers:     e.monitor.Snapshot(time.Now()).Workers,
-		RetryReason: reason, ReconciliationCoverage: coverage, ContentAuditCoverage: combinedAuditCoverage(localCoverage, remoteCoverage),
+	contentCoverage := combinedAuditCoverage(localCoverage, remoteCoverage)
+	if readiness != "ready" {
+		contentCoverage = "incomplete"
+	}
+	return statusSnapshot{GeneratedAt: time.Now(), StorageMode: string(e.generation.Storage().Mode),
+		StorageAssurance: storageAssurance(e.generation.Storage().Mode), Readiness: readiness, Progress: progress,
+		BlockedReason: actionableBlockedReason(reason),
+		Workers:       e.monitor.Snapshot(time.Now()).Workers,
+		RetryReason:   reason, ReconciliationCoverage: coverage, ContentAuditCoverage: contentCoverage,
 		LocalScrubCoverage: localCoverage, LocalScrubLastCompleteNS: localAudit.LastComplete, LocalScrubCycleEntries: localAudit.CycleSeen,
 		LocalScrubCycleMissed: localAudit.CycleMissed, LocalScrubLastMissed: localAudit.LastMissed,
 		RemoteByteAuditCoverage: remoteCoverage, RemoteByteAuditLastCompleteNS: remoteAudit.LastComplete,
@@ -482,6 +700,7 @@ func (e *engine) updateRuntimeStatus(ctx context.Context, progress, readiness, r
 	snapshot, err := e.statusSnapshot(ctx, progress, readiness, reason)
 	if err != nil {
 		slog.Warn("could not refresh durable status snapshot", "class", runtimeErrorClass(err))
+		markStatusUnavailable(e.status, runtimeErrorClass(err))
 		return
 	}
 	e.status.Replace(snapshot)
@@ -503,6 +722,9 @@ func (e *engine) refreshCredentials(context.Context) (bool, error) {
 func (e *engine) probe(ctx context.Context) error {
 	probeCtx, finish := e.monitor.Begin(ctx, diagnostics.WorkerController)
 	defer finish()
+	if _, err := e.guard.Capacity(); err != nil {
+		return err
+	}
 	return e.client.ListTo(probeCtx, "", 0, func(dav.Entry) error {
 		diagnostics.MarkProgress(probeCtx)
 		return nil
@@ -536,9 +758,12 @@ func (e *engine) recordControllerState(state controller.State, err error, retry 
 
 type statusSnapshot struct {
 	GeneratedAt                   time.Time                  `json:"generated_at"`
+	StorageMode                   string                     `json:"storage_mode"`
+	StorageAssurance              string                     `json:"storage_assurance"`
 	Readiness                     string                     `json:"readiness"`
 	Progress                      string                     `json:"progress"`
 	RetryReason                   string                     `json:"retry_reason"`
+	BlockedReason                 string                     `json:"blocked_reason"`
 	ReconciliationCoverage        string                     `json:"reconciliation_coverage"`
 	ContentAuditCoverage          string                     `json:"content_audit_coverage"`
 	LocalScrubCoverage            string                     `json:"local_scrub_coverage"`
@@ -579,7 +804,14 @@ func (s *runtimeStatusStore) Snapshot() statusSnapshot {
 	return snapshot
 }
 
-func startStatusEndpoint(generation config.Generation, status *runtimeStatusStore) (func() error, error) {
+func startStatusEndpoint(generation config.Generation, guard *volume.Guard, status *runtimeStatusStore) (func() error, error) {
+	if generation.Storage().Mode == config.StorageModeDirectory {
+		listener, cleanup, err := volume.ListenDirectoryStatusEndpoint(guard)
+		if err != nil {
+			return nil, err
+		}
+		return serveStatusEndpoint(listener, cleanup, status)
+	}
 	path, err := volume.StatusSocketPath(generation)
 	if err != nil {
 		return nil, err
@@ -589,27 +821,69 @@ func startStatusEndpoint(generation config.Generation, status *runtimeStatusStor
 
 func startStatusEndpointAt(path string, status *runtimeStatusStore) (func() error, error) {
 	if info, err := os.Lstat(path); err == nil {
-		if info.Mode()&os.ModeSocket == 0 {
-			return nil, errors.New("status endpoint path is occupied by a non-socket object")
+		stat, ok := info.Sys().(*syscall.Stat_t)
+		if !ok || info.Mode()&os.ModeSocket == 0 || stat.Uid != uint32(os.Geteuid()) || stat.Nlink != 1 || info.Mode().Perm()&0o077 != 0 {
+			return nil, errors.New("status endpoint path is occupied by a non-private service-owned socket")
 		}
 		connection, dialErr := net.DialTimeout("unix", path, 200*time.Millisecond)
 		if dialErr == nil {
 			_ = connection.Close()
 			return nil, errors.New("status endpoint is already active")
 		}
-		if err := os.Remove(path); err != nil {
+		if err := removeStatusSocketPath(path, stat); err != nil {
 			return nil, fmt.Errorf("remove stale local status socket: %w", err)
 		}
 	} else if !errors.Is(err, os.ErrNotExist) {
 		return nil, fmt.Errorf("inspect local status socket: %w", err)
 	}
-	listener, err := net.Listen("unix", path)
+	listener, err := volume.ListenStatusSocket(path)
 	if err != nil {
 		return nil, fmt.Errorf("bind local status socket: %w", err)
 	}
 	if err := os.Chmod(path, 0o600); err != nil {
-		return nil, errors.Join(fmt.Errorf("protect local status socket: %w", err), listener.Close(), os.Remove(path))
+		return nil, errors.Join(fmt.Errorf("protect local status socket: %w", err), listener.Close())
 	}
+	info, err := os.Lstat(path)
+	if err != nil {
+		return nil, errors.Join(fmt.Errorf("inspect local status socket: %w", err), listener.Close())
+	} else if stat, ok := info.Sys().(*syscall.Stat_t); !ok || info.Mode()&os.ModeSocket == 0 ||
+		stat.Uid != uint32(os.Geteuid()) || stat.Nlink != 1 || info.Mode().Perm()&0o077 != 0 {
+		return nil, errors.Join(fmt.Errorf("local status socket is not private and service-owned: mode=%v uid/link=%v", info.Mode(), info.Sys()), listener.Close())
+	}
+	boundStat, ok := info.Sys().(*syscall.Stat_t)
+	if !ok {
+		return nil, errors.Join(errors.New("cannot record local status socket identity"), listener.Close())
+	}
+	if unixListener, ok := listener.(*net.UnixListener); ok {
+		unixListener.SetUnlinkOnClose(false)
+	}
+	cleanup := func() error {
+		return removeStatusSocketPath(path, boundStat)
+	}
+	return serveStatusEndpoint(listener, cleanup, status)
+}
+
+func removeStatusSocketPath(path string, expected *syscall.Stat_t) error {
+	info, err := os.Lstat(path)
+	if errors.Is(err, os.ErrNotExist) {
+		return nil
+	}
+	if err != nil {
+		return err
+	}
+	current, ok := info.Sys().(*syscall.Stat_t)
+	if !ok || expected == nil || info.Mode()&os.ModeSocket == 0 ||
+		current.Uid != uint32(os.Geteuid()) || current.Nlink != 1 ||
+		current.Dev != expected.Dev || current.Ino != expected.Ino {
+		return errors.New("local status socket changed before cleanup")
+	}
+	if err := os.Remove(path); err != nil && !errors.Is(err, os.ErrNotExist) {
+		return err
+	}
+	return nil
+}
+
+func serveStatusEndpoint(listener net.Listener, cleanup func() error, status *runtimeStatusStore) (func() error, error) {
 	mux := http.NewServeMux()
 	mux.HandleFunc("/status", func(writer http.ResponseWriter, request *http.Request) {
 		if request.Method != http.MethodGet {
@@ -636,10 +910,7 @@ func startStatusEndpointAt(path string, status *runtimeStatusStore) (func() erro
 		if errors.Is(serveErr, http.ErrServerClosed) {
 			serveErr = nil
 		}
-		removeErr := os.Remove(path)
-		if errors.Is(removeErr, os.ErrNotExist) {
-			removeErr = nil
-		}
+		removeErr := cleanup()
 		return errors.Join(shutdownErr, serveErr, removeErr)
 	}
 	return stop, nil
@@ -654,9 +925,9 @@ func readRuntimeStatus(ctx context.Context, generation config.Generation) (resul
 		return commandResult{}, fmt.Errorf("open guarded service volume for status: %w", err)
 	}
 	defer func() { retErr = errors.Join(retErr, guard.Close()) }()
-	repository, err := state.OpenRepository(guard, 0, state.Options{})
+	repository, err := state.OpenInspectionRepository(guard, 0, state.Options{})
 	if err != nil {
-		return commandResult{}, fmt.Errorf("open existing state repository for status: %w", err)
+		return commandResult{}, fmt.Errorf("inspect existing state repository for status: %w", err)
 	}
 	defer func() { retErr = errors.Join(retErr, repository.Close()) }()
 	hasWork, err := repository.HasWork(ctx)
@@ -671,10 +942,7 @@ func readRuntimeStatus(ctx context.Context, generation config.Generation) (resul
 	if err != nil {
 		return commandResult{}, err
 	}
-	coverage := "current"
-	if hasWork || confirmations > 0 || excluded > 0 {
-		coverage = "incomplete"
-	}
+	coverage := reconciliationCoverage(hasWork, confirmations, excluded, "ready")
 	var localAudit, remoteAudit state.AuditProgress
 	schema, err := repository.SchemaVersion(ctx)
 	if err != nil {
@@ -692,7 +960,9 @@ func readRuntimeStatus(ctx context.Context, generation config.Generation) (resul
 	}
 	localCoverage := auditCoverage(localAudit, time.Now())
 	remoteCoverage := auditCoverage(remoteAudit, time.Now())
-	snapshot := statusSnapshot{GeneratedAt: time.Now(), Readiness: "ready", Progress: "not_running", RetryReason: "none",
+	snapshot := statusSnapshot{GeneratedAt: time.Now(), StorageMode: string(generation.Storage().Mode),
+		StorageAssurance: storageAssurance(generation.Storage().Mode), Readiness: "ready", Progress: "not_running",
+		RetryReason: "none", BlockedReason: "none",
 		ReconciliationCoverage: coverage, ContentAuditCoverage: combinedAuditCoverage(localCoverage, remoteCoverage),
 		LocalScrubCoverage: localCoverage, LocalScrubLastCompleteNS: localAudit.LastComplete,
 		LocalScrubCycleEntries: localAudit.CycleSeen, LocalScrubCycleMissed: localAudit.CycleMissed, LocalScrubLastMissed: localAudit.LastMissed,
@@ -704,6 +974,11 @@ func readRuntimeStatus(ctx context.Context, generation config.Generation) (resul
 }
 
 func queryStatusEndpoint(parent context.Context, generation config.Generation) (snapshot statusSnapshot, retErr error) {
+	if generation.Storage().Mode == config.StorageModeDirectory {
+		return queryStatusWithDial(parent, func(ctx context.Context) (net.Conn, error) {
+			return volume.DialDirectoryStatusEndpoint(ctx, generation)
+		})
+	}
 	path, err := volume.StatusSocketPath(generation)
 	if err != nil {
 		return statusSnapshot{}, err
@@ -712,11 +987,15 @@ func queryStatusEndpoint(parent context.Context, generation config.Generation) (
 }
 
 func queryStatusPath(parent context.Context, path string) (snapshot statusSnapshot, retErr error) {
+	return queryStatusWithDial(parent, func(ctx context.Context) (net.Conn, error) {
+		return (&net.Dialer{Timeout: 500 * time.Millisecond}).DialContext(ctx, "unix", path)
+	})
+}
+
+func queryStatusWithDial(parent context.Context, dial func(context.Context) (net.Conn, error)) (snapshot statusSnapshot, retErr error) {
 	ctx, cancel := context.WithTimeout(parent, 750*time.Millisecond)
 	defer cancel()
-	transport := &http.Transport{DialContext: func(ctx context.Context, _, _ string) (net.Conn, error) {
-		return (&net.Dialer{Timeout: 500 * time.Millisecond}).DialContext(ctx, "unix", path)
-	}}
+	transport := &http.Transport{DialContext: func(ctx context.Context, _, _ string) (net.Conn, error) { return dial(ctx) }}
 	client := &http.Client{Transport: transport, Timeout: 750 * time.Millisecond}
 	defer transport.CloseIdleConnections()
 	request, err := http.NewRequestWithContext(ctx, http.MethodGet, "http://ncsync/status", nil)
@@ -756,8 +1035,11 @@ func runtimeErrorClass(err error) string {
 		return "none"
 	}
 	switch {
-	case errors.Is(err, volume.ErrIdentity), errors.Is(err, volume.ErrNotEnrolled), errors.Is(err, volume.ErrUnsupported), errors.Is(err, volume.ErrLocked):
+	case errors.Is(err, volume.ErrIdentity), errors.Is(err, volume.ErrNotEnrolled), errors.Is(err, volume.ErrUnsupported),
+		errors.Is(err, volume.ErrUnsupportedMode), errors.Is(err, volume.ErrLocked):
 		return "storage_identity"
+	case isStorageSessionFailure(err):
+		return "storage_io"
 	case errors.Is(err, dav.ErrAuth), errors.Is(err, push.ErrAuthentication):
 		return "authentication"
 	case errors.Is(err, context.Canceled), errors.Is(err, context.DeadlineExceeded):
@@ -771,7 +1053,9 @@ func renderRuntimeFailure(err error) string {
 	message := "runtime unavailable: " + runtimeErrorClass(err)
 	switch runtimeErrorClass(err) {
 	case "storage_identity":
-		message += "; verify the configured mount, enrollment descriptor, and exclusive writer lock"
+		message += "; verify the configured storage root, enrollment descriptor, and exclusive writer lock"
+	case "storage_io":
+		message += "; verify storage access, free capacity, and mount availability"
 	case "authentication":
 		message += "; verify the protected app-password file and server account permissions"
 	default:

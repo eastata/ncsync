@@ -1,12 +1,12 @@
 # Production architecture proposal
 
 Status: proposal for remaining target behavior. Stages 1–4 components are
-implemented locally as recorded in the [current architecture](architecture.md)
+implemented locally as recorded in the [current architecture](../../architecture.md)
 and step handoffs; implementation and disposable integration evidence are not
 production/device acceptance. The
-[requirements](requirements.md) define acceptance, the
+[requirements](../../requirements.md) define acceptance, the
 [operational review](operational-review.md) supplies case-by-case evidence and
-checks, and [current architecture](architecture.md) describes the PoC.
+checks, and [current architecture](../../architecture.md) describes the PoC.
 
 Step 1.2's [decisions and experiments](refactor-step-1.2.md) refine the proposed
 interfaces and barriers. It selected pure-Go SQLite for implementation after
@@ -266,7 +266,7 @@ implementation contracts, not measured production resource or outage results.
 
 ## Minimum-resource profile and performance evaluation
 
-The [CAP requirements](requirements.md#cap--supported-workload-and-minimum-allocation)
+The [CAP requirements](../../requirements.md#cap--supported-workload-and-minimum-allocation)
 are design inputs: a mixed 4 TiB live mirror, including 200,000 small files across
 folders and large files up to 4 GiB, is targeted at 256 MiB and one logical CPU
 core. Extra memory, swap or other physical cores are not implicit capacity

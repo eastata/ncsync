@@ -38,9 +38,9 @@ func TestStage46PrimaryCutoverAgainstNextcloud(t *testing.T) {
 	}
 	configPath := filepath.Join(t.TempDir(), "ncsync.json")
 	data, err := json.Marshal(map[string]any{
-		"schema_version": 1,
+		"schema_version": 2,
 		"source":         map[string]any{"url": baseURL, "account": account, "root": "fixtures", "secret_file": secretPath},
-		"volume":         map[string]any{"root": volumeRoot, "identity": identity},
+		"storage":        map[string]any{"mode": "dedicated", "root": volumeRoot, "mount_identity": identity},
 		"policy":         map[string]any{"delete_remote": true},
 		"resources":      map[string]any{"memory_budget": "256MiB", "worker_limit": 2, "http_request_limit": 4, "tcp_connection_limit": 4},
 	})

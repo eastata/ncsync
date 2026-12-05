@@ -2,7 +2,7 @@
 
 Created by [step 1.1](refactor-step-1.1.md); current status in
 [progress](refactor-progress.md). Authoritative acceptance text:
-[35 requirements](requirements.md#production-acceptance-requirements) and
+[35 requirements](../../requirements.md#production-acceptance-requirements) and
 [64 operational-review cases](operational-review.md). Every listed result is
 **pending** scoped production acceptance;
 passing existing PoC regressions does not pass any row.

@@ -25,7 +25,7 @@ Stage 2's cumulative gate and all production acceptance evidence remain open.
   reservations, dial cancellation/failure/release, concurrent dial candidates,
   HTTP/2 stream counting, aggregate/audit rate limits, and throttling outside
   peer-idle timeouts.
-- Updated the as-is [architecture](architecture.md), [production resource
+- Updated the as-is [architecture](../../architecture.md), [production resource
   contract](production-architecture.md), root README and `.env.example`.
 
 ## Contracts and decisions

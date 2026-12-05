@@ -28,9 +28,9 @@ func TestPublisherReplayAtFullIntentPopulationIntegration(t *testing.T) {
 	identity := publisherIntegrationMountIdentity(t, root)
 	configuration := filepath.Join(t.TempDir(), "ncsync.json")
 	data, err := json.Marshal(map[string]any{
-		"schema_version": 1,
+		"schema_version": 2,
 		"source":         map[string]any{"url": "https://cloud.example.test", "account": "integration-account", "root": "Documents", "secret_file": "/run/secrets/nc"},
-		"volume":         map[string]any{"root": root, "identity": identity},
+		"storage":        map[string]any{"mode": "dedicated", "root": root, "mount_identity": identity},
 	})
 	if err != nil {
 		t.Fatal(err)

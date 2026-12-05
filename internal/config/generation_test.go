@@ -8,20 +8,22 @@ import (
 )
 
 const validConfig = `{
-  "schema_version": 1,
+  "schema_version": 2,
   "source": {
     "url": "https://cloud.example.test/nextcloud",
     "account": "alice",
     "root": "Documents",
     "secret_file": "/run/secrets/nextcloud"
   },
-  "volume": {"root": "/srv/ncsync", "identity": "uuid:expected-volume"},
+  "storage": {"mode": "dedicated", "root": "/srv/ncsync", "mount_identity": "uuid:expected-volume"},
   "policy": {"delete_remote": true},
   "resources": {"memory_budget": "256MiB"}
 }`
 
 func writeGenerationConfig(t *testing.T, contents string) string {
 	t.Helper()
+	root := t.TempDir()
+	contents = strings.ReplaceAll(contents, "/srv/ncsync", root)
 	name := filepath.Join(t.TempDir(), "ncsync.json")
 	if err := os.WriteFile(name, []byte(contents), 0o600); err != nil {
 		t.Fatal(err)
@@ -33,6 +35,7 @@ func TestLoadGenerationPrecedenceAndImmutableSnapshot(t *testing.T) {
 	configPath := writeGenerationConfig(t, validConfig)
 	generation, err := loadGeneration(configPath, []string{
 		"NC_URL=https://override.example.test",
+		"NC_STORAGE_ROOT=" + t.TempDir(),
 		"NC_DELETE_REMOTE=false",
 		"NC_MEMORY_BUDGET=2GiB",
 		"NC_GO_MEMORY_LIMIT=1GiB",
@@ -43,6 +46,10 @@ func TestLoadGenerationPrecedenceAndImmutableSnapshot(t *testing.T) {
 	source := generation.Source()
 	if source.URL != "https://override.example.test" || source.Account != "alice" || source.Root != "Documents" {
 		t.Fatalf("source = %#v", source)
+	}
+	storage := generation.Storage()
+	if storage.Mode != StorageModeDedicated || storage.Root == "/srv/ncsync" || storage.MountIdentity != "uuid:expected-volume" {
+		t.Fatalf("storage settings = %#v", storage)
 	}
 	if generation.Policy().DeleteRemote {
 		t.Fatal("explicit environment override did not replace file policy")
@@ -151,7 +158,15 @@ func TestLoadGenerationRejectsInvalidConfigurations(t *testing.T) {
 		{name: "case variant field", contents: strings.Replace(validConfig, `"url"`, `"URL"`, 1), wantError: "unknown field"},
 		{name: "duplicate key", contents: strings.Replace(validConfig, `"account": "alice",`, `"account": "alice", "account": "mallory",`, 1), wantError: "duplicate key"},
 		{name: "nested duplicate key", contents: strings.Replace(validConfig, `"root": "Documents",`, `"root": "Documents", "root": "Other",`, 1), wantError: "duplicate key"},
-		{name: "unsupported schema", contents: strings.Replace(validConfig, `"schema_version": 1`, `"schema_version": 2`, 1), wantError: "unsupported configuration schema_version"},
+		{name: "unsupported legacy schema", contents: strings.Replace(validConfig, `"schema_version": 2`, `"schema_version": 1`, 1), wantError: "unsupported configuration schema_version"},
+		{name: "legacy volume key", contents: strings.Replace(validConfig, `"storage"`, `"volume"`, 1), wantError: "legacy volume field is unsupported"},
+		{name: "missing storage mode", contents: strings.Replace(validConfig, `"mode": "dedicated", `, "", 1), wantError: "storage.mode is required"},
+		{name: "unsupported storage mode", contents: strings.Replace(validConfig, `"mode": "dedicated"`, `"mode": "automatic"`, 1), wantError: "storage.mode is required"},
+		{name: "directory rejects mount identity", contents: strings.Replace(validConfig, `"mode": "dedicated"`, `"mode": "directory"`, 1), wantError: "mount_identity is not valid"},
+		{name: "dedicated requires mount identity", contents: strings.Replace(validConfig, `, "mount_identity": "uuid:expected-volume"`, "", 1), wantError: "mount_identity is required"},
+		{name: "relative storage root", contents: strings.Replace(validConfig, `"root": "/srv/ncsync"`, `"root": "relative"`, 1), wantError: "storage.root must"},
+		{name: "filesystem root rejected", contents: strings.Replace(validConfig, `"root": "/srv/ncsync"`, `"root": "/"`, 1), wantError: "storage.root must"},
+		{name: "missing storage root", contents: strings.Replace(validConfig, `"root": "/srv/ncsync"`, `"root": "/path/that/does/not/exist"`, 1), wantError: "storage.root must"},
 		{name: "null field", contents: strings.Replace(validConfig, `"delete_remote": true`, `"delete_remote": null`, 1), wantError: "cannot be null"},
 		{name: "http source", contents: strings.Replace(validConfig, "https://", "http://", 1), wantError: "must be an https URL"},
 		{name: "userinfo source", contents: strings.Replace(validConfig, "https://cloud.example.test", "https://alice:secret@cloud.example.test", 1), wantError: "userinfo"},
@@ -161,6 +176,8 @@ func TestLoadGenerationRejectsInvalidConfigurations(t *testing.T) {
 		{name: "below minimum", contents: strings.Replace(validConfig, "256MiB", "255MiB", 1), wantError: "at least"},
 		{name: "go limit above derived budget", contents: validConfig, environ: []string{"NC_GO_MEMORY_LIMIT=96MiB"}, wantError: "exceeds the derived limit"},
 		{name: "unknown override", contents: validConfig, environ: []string{"NC_FUTURE_OPTION=true"}, wantError: "unknown environment override NC_FUTURE_OPTION"},
+		{name: "legacy volume environment", contents: validConfig, environ: []string{"NC_VOLUME_ROOT=/srv/ncsync"}, wantError: "unknown environment override NC_VOLUME_ROOT"},
+		{name: "invalid storage mode environment", contents: validConfig, environ: []string{"NC_STORAGE_MODE=automatic"}, wantError: "NC_STORAGE_MODE must be dedicated or directory"},
 		{name: "empty override", contents: validConfig, environ: []string{"NC_ACCOUNT="}, wantError: "NC_ACCOUNT cannot be empty"},
 		{name: "duplicate override", contents: validConfig, environ: []string{"NC_ACCOUNT=alice", "NC_ACCOUNT=bob"}, wantError: "NC_ACCOUNT is specified more than once"},
 		{name: "legacy password", contents: validConfig, environ: []string{"NC_APP_PASSWORD=never-print-this"}, wantError: "NC_APP_PASSWORD is unsupported"},
@@ -184,6 +201,57 @@ func TestLoadGenerationRejectsInvalidConfigurations(t *testing.T) {
 				t.Fatalf("error disclosed secret or URL userinfo: %v", err)
 			}
 		})
+	}
+}
+
+func TestLoadGenerationSupportsEnvironmentOnlyStorageConfiguration(t *testing.T) {
+	root := t.TempDir()
+	generation, err := loadGeneration("", []string{
+		"NC_URL=https://cloud.example.test",
+		"NC_ACCOUNT=alice",
+		"NC_SECRET_FILE=/run/secrets/nextcloud",
+		"NC_STORAGE_MODE=directory",
+		"NC_STORAGE_ROOT=" + root,
+	})
+	if err != nil {
+		t.Fatal(err)
+	}
+	storage := generation.Storage()
+	if storage.Mode != StorageModeDirectory || storage.Root != root || storage.MountIdentity != "" {
+		t.Fatalf("environment-only storage = %#v", storage)
+	}
+}
+
+func TestLoadGenerationEnvironmentCanCompleteAndOverrideStorageSettings(t *testing.T) {
+	root := t.TempDir()
+	contents := strings.Replace(validConfig,
+		`"storage": {"mode": "dedicated", "root": "/srv/ncsync", "mount_identity": "uuid:expected-volume"}`,
+		`"storage": {"mode": "directory", "root": "/srv/ncsync"}`,
+		1,
+	)
+	generation, err := loadGeneration(writeGenerationConfig(t, contents), []string{
+		"NC_STORAGE_MODE=dedicated",
+		"NC_STORAGE_ROOT=" + root,
+		"NC_STORAGE_MOUNT_IDENTITY=uuid:environment-volume",
+	})
+	if err != nil {
+		t.Fatal(err)
+	}
+	want := StorageSettings{Mode: StorageModeDedicated, Root: root, MountIdentity: "uuid:environment-volume"}
+	if got := generation.Storage(); got != want {
+		t.Fatalf("environment storage = %#v, want %#v", got, want)
+	}
+}
+
+func TestLoadGenerationRejectsNonDirectoryStorageRoot(t *testing.T) {
+	rootFile := filepath.Join(t.TempDir(), "not-a-directory")
+	if err := os.WriteFile(rootFile, []byte("fixture"), 0o600); err != nil {
+		t.Fatal(err)
+	}
+	contents := strings.Replace(validConfig, `"root": "/srv/ncsync"`, `"root": "`+rootFile+`"`, 1)
+	_, err := loadGeneration(writeGenerationConfig(t, contents), nil)
+	if err == nil || !strings.Contains(err.Error(), "storage.root must be an existing absolute directory") {
+		t.Fatalf("non-directory storage root error = %v", err)
 	}
 }
 

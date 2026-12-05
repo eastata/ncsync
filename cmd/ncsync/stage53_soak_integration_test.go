@@ -48,8 +48,15 @@ func TestStage53MixedWorkOutageRecoveryAgainstNextcloud(t *testing.T) {
 	account := os.Getenv("NCSYNC_STAGE53_USER")
 	password := os.Getenv("NCSYNC_STAGE53_PASSWORD")
 	budget := os.Getenv("NCSYNC_STAGE53_BUDGET")
+	storageMode := os.Getenv("NCSYNC_STAGE53_MODE")
+	if storageMode == "" {
+		storageMode = "dedicated"
+	}
 	if proxyURL == "" || directURL == "" || proxyAPI == "" || account == "" || password == "" || budget == "" {
 		t.Skip("set the disposable stage-5.3 integration environment")
+	}
+	if storageMode != "dedicated" && storageMode != "directory" {
+		t.Fatalf("unsupported stage-5.3 storage mode %q", storageMode)
 	}
 	budgetBytes, err := stage53BudgetBytes(budget)
 	if err != nil {
@@ -62,8 +69,11 @@ func TestStage53MixedWorkOutageRecoveryAgainstNextcloud(t *testing.T) {
 	baselineGoroutines := runtime.NumGoroutine()
 
 	const volumeRoot = "/service-volume"
-	identity := mountedVolumeIdentity(t, volumeRoot)
-	profile := strings.NewReplacer("/", "-", ":", "-").Replace(budget)
+	storage := map[string]any{"mode": storageMode, "root": volumeRoot}
+	if storageMode == "dedicated" {
+		storage["mount_identity"] = mountedVolumeIdentity(t, volumeRoot)
+	}
+	profile := strings.NewReplacer("/", "-", ":", "-").Replace(storageMode + "-" + budget)
 	remoteRoot := "fixtures/soak-" + profile
 	secretPath := filepath.Join(t.TempDir(), "app-password")
 	if err := os.WriteFile(secretPath, []byte(password), 0o600); err != nil {
@@ -77,9 +87,9 @@ func TestStage53MixedWorkOutageRecoveryAgainstNextcloud(t *testing.T) {
 		resources["audit_bandwidth"] = "512KiB/s"
 	}
 	data, err := json.Marshal(map[string]any{
-		"schema_version": 1,
+		"schema_version": 2,
 		"source":         map[string]any{"url": proxyURL, "account": account, "root": remoteRoot, "secret_file": secretPath},
-		"volume":         map[string]any{"root": volumeRoot, "identity": identity},
+		"storage":        storage,
 		"policy":         map[string]any{"delete_remote": false},
 		"resources":      resources,
 	})
@@ -208,6 +218,7 @@ func TestStage53MixedWorkOutageRecoveryAgainstNextcloud(t *testing.T) {
 
 	// Reopen from the source-rebuilt index and recover unowned rows through normal
 	// reconciliation. Audit cycles span 72 simulated hours, not wall-clock days.
+	recoveryStarted := time.Now()
 	engine, err = openEngine(context.Background(), generation)
 	if err != nil {
 		t.Fatalf("reopen engine with outage backlog: %v", err)
@@ -307,6 +318,7 @@ func TestStage53MixedWorkOutageRecoveryAgainstNextcloud(t *testing.T) {
 	}
 	recoveryMetrics.Stop()
 	recoveryMetrics.Log("complete", engine)
+	t.Logf("stage53 recovery_duration=%s storage_mode=%s", time.Since(recoveryStarted), storageMode)
 	if maxRSS := max(metrics.MaxRSSBytes(), recoveryMetrics.MaxRSSBytes()); maxRSS > budgetBytes {
 		t.Fatalf("cgroup memory peak exceeded selected profile: peak=%d budget=%d", maxRSS, budgetBytes)
 	}
@@ -319,7 +331,9 @@ func TestStage53MixedWorkOutageRecoveryAgainstNextcloud(t *testing.T) {
 		t.Fatalf("soak runtime logs exceed bound: total=%d retained=%d", logs.TotalBytes(), logs.RetainedBytes())
 	}
 	for _, sample := range append(append([]stage53Sample(nil), metrics.Samples()...), recoveryMetrics.Samples()...) {
-		if sample.Queue > 512 || sample.Goroutines > 64 || sample.Threads > 32 || sample.Descriptors > 64 || sample.Sockets > 12 || sample.Artifacts > 1<<30 || sample.ArtifactN > 100_000 {
+		if sample.Queue > 512 || sample.Goroutines > 64 || sample.Threads > 32 || sample.Descriptors > 64 ||
+			sample.Sockets > 12 || sample.Artifacts > 1<<30 || sample.ArtifactN > 100_000 ||
+			sample.TreeBytes > 1<<30 || sample.TreeInodes > 100_000 {
 			t.Fatalf("sample exceeded bounded runtime envelope: %+v", sample)
 		}
 	}
@@ -599,7 +613,9 @@ func stage53QueueCount(ctx context.Context, repository *state.Repository) (int, 
 
 type stage53Sample struct {
 	Queue, Goroutines, Threads, Descriptors, Sockets, ArtifactN int
+	TreeInodes                                                  int
 	RSSBytes, CgroupBytes, Artifacts, IndexBytes                int64
+	TreeBytes, CapacityBytes, CapacityInodes                    int64
 	HeapBytes                                                   uint64
 	CPUUserNS, CPUSystemNS, ReadBytes, WriteBytes               int64
 }
@@ -694,13 +710,23 @@ func (s *stage53Sampler) sample() (stage53Sample, error) {
 	if info, statErr := os.Stat(filepath.Join(root, "control", "index.sqlite")); statErr == nil {
 		indexBytes = info.Size()
 	}
+	treeBytes, treeInodes, err := stage53TreeUsage(root)
+	if err != nil {
+		return stage53Sample{}, err
+	}
+	capacity, err := s.engine.guard.Capacity()
+	if err != nil {
+		return stage53Sample{}, err
+	}
 	var usage syscall.Rusage
 	_ = syscall.Getrusage(syscall.RUSAGE_SELF, &usage)
 	readBytes, writeBytes := stage53IOBytes()
 	return stage53Sample{
 		Queue: queue, Goroutines: runtime.NumGoroutine(), Threads: metricFromStatus(string(status), "Threads"),
 		Descriptors: descriptors, Sockets: sockets, RSSBytes: int64(metricFromStatus(string(status), "VmRSS")) * 1024,
-		CgroupBytes: cgroupBytes, Artifacts: artifacts, ArtifactN: artifactCount, IndexBytes: indexBytes, HeapBytes: memory.HeapAlloc,
+		CgroupBytes: cgroupBytes, Artifacts: artifacts, ArtifactN: artifactCount, IndexBytes: indexBytes,
+		TreeBytes: treeBytes, TreeInodes: treeInodes, CapacityBytes: capacity.AvailableBytes,
+		CapacityInodes: capacity.AvailableInodes, HeapBytes: memory.HeapAlloc,
 		CPUUserNS: usage.Utime.Sec*1e9 + usage.Utime.Usec*1e3, CPUSystemNS: usage.Stime.Sec*1e9 + usage.Stime.Usec*1e3,
 		ReadBytes: readBytes, WriteBytes: writeBytes,
 	}, nil
@@ -712,11 +738,32 @@ func (s *stage53Sampler) Log(phase string, instance *engine) {
 		s.t.Logf("stage53 phase=%s metrics unavailable: %v", phase, err)
 		return
 	}
-	s.t.Logf("stage53 phase=%s budget=%d plan=%+v queue=%d goroutines=%d threads=%d fds=%d sockets=%d rss=%d cgroup=%d cgroup_peak=%d heap=%d index=%d artifacts=%d artifact_files=%d cpu_user_ns=%d cpu_system_ns=%d read_bytes=%d write_bytes=%d logs_total=%d logs_retained=%d samples=%d",
+	s.t.Logf("stage53 phase=%s budget=%d plan=%+v queue=%d goroutines=%d threads=%d fds=%d sockets=%d rss=%d cgroup=%d cgroup_peak=%d heap=%d index=%d artifacts=%d artifact_files=%d tree_bytes=%d tree_inodes=%d available_bytes=%d available_inodes=%d cpu_user_ns=%d cpu_system_ns=%d read_bytes=%d write_bytes=%d logs_total=%d logs_retained=%d samples=%d",
 		phase, s.budget, instance.admission.Plan(), sample.Queue, sample.Goroutines, sample.Threads, sample.Descriptors, sample.Sockets,
 		sample.RSSBytes, sample.CgroupBytes, s.MaxRSSBytes(), sample.HeapBytes, sample.IndexBytes, sample.Artifacts,
-		sample.ArtifactN, sample.CPUUserNS, sample.CPUSystemNS, sample.ReadBytes, sample.WriteBytes, s.logs.TotalBytes(),
+		sample.ArtifactN, sample.TreeBytes, sample.TreeInodes, sample.CapacityBytes, sample.CapacityInodes,
+		sample.CPUUserNS, sample.CPUSystemNS, sample.ReadBytes, sample.WriteBytes, s.logs.TotalBytes(),
 		s.logs.RetainedBytes(), len(s.Samples()))
+}
+
+func stage53TreeUsage(root string) (int64, int, error) {
+	var bytes int64
+	inodes := 0
+	err := filepath.WalkDir(root, func(_ string, entry os.DirEntry, walkErr error) error {
+		if walkErr != nil {
+			return walkErr
+		}
+		info, err := entry.Info()
+		if err != nil {
+			return err
+		}
+		inodes++
+		if info.Mode().IsRegular() {
+			bytes += info.Size()
+		}
+		return nil
+	})
+	return bytes, inodes, err
 }
 
 type stage53LogBuffer struct {

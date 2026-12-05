@@ -116,6 +116,84 @@ func TestCanceledAggregatePermitCanBeRetried(t *testing.T) {
 	}
 }
 
+func TestSharedCapacityConsumedAfterAdmissionPreservesCheckpointAndRetries(t *testing.T) {
+	ctx := context.Background()
+	store := newFakeStorage(t, 100, 10)
+	repository := newFakeCheckpoints()
+	manager := testManager(t, store, repository, Policy{RecoveryBytes: 1, RecoveryInodes: 1})
+	artifact, err := manager.Create(ctx, Owner{Path: "remote/shared-capacity", SourceIdentity: "source"}, 4)
+	if err != nil {
+		t.Fatalf("admit staging before shared capacity use: %v", err)
+	}
+
+	// Model another filesystem user consuming shared free space after the
+	// advisory admission snapshot but before the staged write reaches storage.
+	store.mu.Lock()
+	store.consumeBeforeWrite = 99
+	store.mu.Unlock()
+	if n, err := artifact.Write(ctx, []byte("data")); n != 0 || !errors.Is(err, unix.ENOSPC) {
+		t.Fatalf("write after shared capacity consumption = (%d, %v), want ENOSPC", n, err)
+	}
+	checkpoint, found, err := repository.GetCheckpoint(ctx, "remote/shared-capacity")
+	if err != nil || !found || checkpoint.Offset != 0 {
+		t.Fatalf("failed shared-capacity write advanced checkpoint: (%+v, %t, %v)", checkpoint, found, err)
+	}
+	if manager.reservedBytes != 4 {
+		t.Fatalf("failed write released its retry reservation: %d", manager.reservedBytes)
+	}
+
+	// Simulate the other user releasing the space. The same artifact and
+	// checkpoint can then complete without discarding the last ownership record.
+	store.mu.Lock()
+	store.capacity.AvailableBytes += 99
+	store.mu.Unlock()
+	if n, err := artifact.Write(ctx, []byte("data")); n != 4 || err != nil {
+		t.Fatalf("write after shared capacity restoration = (%d, %v)", n, err)
+	}
+	if err := artifact.SyncCheckpoint(ctx, nil); err != nil {
+		t.Fatalf("checkpoint after restored capacity: %v", err)
+	}
+	checkpoint, found, err = repository.GetCheckpoint(ctx, "remote/shared-capacity")
+	if err != nil || !found || checkpoint.Offset != 4 {
+		t.Fatalf("restored write checkpoint = (%+v, %t, %v)", checkpoint, found, err)
+	}
+	if err := artifact.Discard(ctx); err != nil {
+		t.Fatal(err)
+	}
+}
+
+func TestStagingInodeExhaustionAfterAdmissionRollsBackOwnershipAndRetries(t *testing.T) {
+	ctx := context.Background()
+	store := newFakeStorage(t, 100, 2)
+	repository := newFakeCheckpoints()
+	manager := testManager(t, store, repository, Policy{RecoveryBytes: 1, RecoveryInodes: 1})
+	store.mu.Lock()
+	store.openErr = unix.ENOSPC
+	store.mu.Unlock()
+
+	owner := Owner{Path: "remote/shared-inodes", SourceIdentity: "source"}
+	if _, err := manager.Create(ctx, owner, 4); !errors.Is(err, unix.ENOSPC) {
+		t.Fatalf("staging create after shared inode exhaustion = %v, want ENOSPC", err)
+	}
+	if _, found, err := repository.GetCheckpoint(ctx, owner.Path); err != nil || found {
+		t.Fatalf("failed inode allocation left a checkpoint: found=%t err=%v", found, err)
+	}
+	if manager.reservedBytes != 0 || manager.reservedInodes != 0 {
+		t.Fatalf("failed inode allocation retained reservations: bytes=%d inodes=%d", manager.reservedBytes, manager.reservedInodes)
+	}
+
+	store.mu.Lock()
+	store.openErr = nil
+	store.mu.Unlock()
+	artifact, err := manager.Create(ctx, owner, 4)
+	if err != nil {
+		t.Fatalf("retry staging after inode availability restored: %v", err)
+	}
+	if err := artifact.Discard(ctx); err != nil {
+		t.Fatal(err)
+	}
+}
+
 func TestStagingCheckpointSurvivesRestartAndUnknownLookalikesArePreserved(t *testing.T) {
 	ctx := context.Background()
 	store := newFakeStorage(t, 100, 10)
@@ -544,37 +622,41 @@ func TestResumeOwnedRejectsCorruptPrefixAndDiscardsOnlyOwnedArtifact(t *testing.
 }
 
 func TestQuotaWriteFailurePreservesMirrorAndOwnedEvidence(t *testing.T) {
-	ctx := context.Background()
-	store := newFakeStorage(t, 100, 10)
-	repository := newFakeCheckpoints()
-	manager := testManager(t, store, repository, Policy{RecoveryBytes: 1, RecoveryInodes: 1})
-	if err := os.MkdirAll(filepath.Join(store.root, "mirror"), 0o755); err != nil {
-		t.Fatal(err)
-	}
-	complete := filepath.Join(store.root, "mirror", "current")
-	if err := os.WriteFile(complete, []byte("complete old bytes"), 0o644); err != nil {
-		t.Fatal(err)
-	}
-	store.mu.Lock()
-	store.writeErr = unix.ENOSPC
-	store.mu.Unlock()
-	artifact, err := manager.Create(ctx, Owner{Path: "remote/current", SourceIdentity: "source"}, 32)
-	if err != nil {
-		t.Fatal(err)
-	}
-	if _, err := artifact.Write(ctx, []byte("replacement")); !errors.Is(err, unix.ENOSPC) {
-		t.Fatalf("quota-like write failure = %v", err)
-	}
-	if err := artifact.Close(); err != nil {
-		t.Fatal(err)
-	}
-	got, err := os.ReadFile(complete)
-	if err != nil || string(got) != "complete old bytes" {
-		t.Fatalf("complete mirror content changed after staging failure: %q err=%v", got, err)
-	}
-	checkpoint, ok, err := repository.GetCheckpoint(ctx, "remote/current")
-	if err != nil || !ok || checkpoint.Offset != 0 {
-		t.Fatalf("failed staged artifact evidence = (%+v, %v, %v)", checkpoint, ok, err)
+	for _, failure := range []error{unix.ENOSPC, unix.EDQUOT, unix.EROFS} {
+		t.Run(failure.Error(), func(t *testing.T) {
+			ctx := context.Background()
+			store := newFakeStorage(t, 100, 10)
+			repository := newFakeCheckpoints()
+			manager := testManager(t, store, repository, Policy{RecoveryBytes: 1, RecoveryInodes: 1})
+			if err := os.MkdirAll(filepath.Join(store.root, "mirror"), 0o755); err != nil {
+				t.Fatal(err)
+			}
+			complete := filepath.Join(store.root, "mirror", "current")
+			if err := os.WriteFile(complete, []byte("complete old bytes"), 0o644); err != nil {
+				t.Fatal(err)
+			}
+			artifact, err := manager.Create(ctx, Owner{Path: "remote/current", SourceIdentity: "source"}, 32)
+			if err != nil {
+				t.Fatal(err)
+			}
+			store.mu.Lock()
+			store.writeErr = failure
+			store.mu.Unlock()
+			if _, err := artifact.Write(ctx, []byte("replacement")); !errors.Is(err, failure) {
+				t.Fatalf("write error %v does not preserve %v identity", err, failure)
+			}
+			if err := artifact.Close(); err != nil {
+				t.Fatal(err)
+			}
+			got, err := os.ReadFile(complete)
+			if err != nil || string(got) != "complete old bytes" {
+				t.Fatalf("complete mirror content changed after staging failure: %q err=%v", got, err)
+			}
+			checkpoint, ok, err := repository.GetCheckpoint(ctx, "remote/current")
+			if err != nil || !ok || checkpoint.Offset != 0 {
+				t.Fatalf("failed staged artifact evidence = (%+v, %v, %v)", checkpoint, ok, err)
+			}
+		})
 	}
 }
 
@@ -683,12 +765,14 @@ func testManager(t *testing.T, store storage, checkpoints checkpointStore, polic
 }
 
 type fakeStorage struct {
-	root       string
-	mu         sync.Mutex
-	capacity   volume.Capacity
-	writeErr   error
-	removeErr  error
-	shortWrite bool
+	root               string
+	mu                 sync.Mutex
+	capacity           volume.Capacity
+	writeErr           error
+	openErr            error
+	removeErr          error
+	shortWrite         bool
+	consumeBeforeWrite int64
 }
 
 func newFakeStorage(t *testing.T, bytes, inodes int64) *fakeStorage {
@@ -725,6 +809,12 @@ func (s *fakeStorage) Capacity() (volume.Capacity, error) {
 func (s *fakeStorage) OpenFile(name string, flags int, mode os.FileMode) (file, error) {
 	if !validArtifactName(name) {
 		return nil, errors.New("fake storage rejected non-opaque name")
+	}
+	s.mu.Lock()
+	openErr := s.openErr
+	s.mu.Unlock()
+	if flags&os.O_CREATE != 0 && openErr != nil {
+		return nil, openErr
 	}
 	path := filepath.Join(s.root, filepath.FromSlash(name))
 	if info, err := os.Lstat(path); err == nil && info.Mode()&os.ModeSymlink != 0 {
@@ -800,6 +890,14 @@ func (f *fakeFile) Write(payload []byte) (int, error) {
 	f.owner.mu.Lock()
 	err := f.owner.writeErr
 	shortWrite := f.owner.shortWrite
+	f.owner.capacity.AvailableBytes -= f.owner.consumeBeforeWrite
+	f.owner.consumeBeforeWrite = 0
+	if f.owner.capacity.AvailableBytes < 0 {
+		f.owner.capacity.AvailableBytes = 0
+	}
+	if err == nil && int64(len(payload)) > f.owner.capacity.AvailableBytes {
+		err = unix.ENOSPC
+	}
 	f.owner.mu.Unlock()
 	if err != nil {
 		return 0, err

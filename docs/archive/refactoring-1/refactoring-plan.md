@@ -1,5 +1,8 @@
 # Production refactoring plan
 
+**Archived:** This refactoring is closed. The instructions and status below are
+historical; see the [archive index](README.md) and current documentation.
+
 Status: **Stages 1–5 cumulative local gates passed. Steps 2.1–2.5, 3.1–3.4,
 4.1–4.6 and 5.1–5.3 passed their local gates. Step 4.2's reopened
 queue/recovery follow-up and Step 3.3's reopened publisher ownership prerequisite
@@ -10,9 +13,9 @@ Steps 4.4, 4.6, 5.1, 5.2 and 5.3 have disposable real-Nextcloud evidence. Step
 Stage 6 and production acceptance remain pending.**
 See
 [progress and handoffs](refactor-progress.md). Architecture/code review:
-2026-12-02. [Requirements](requirements.md) define acceptance;
+2026-12-02. [Requirements](../../requirements.md) define acceptance;
 [production architecture](production-architecture.md) defines the target;
-[current architecture](architecture.md) describes the guarded replacement engine.
+[current architecture](../../architecture.md) describes the guarded replacement engine.
 
 ## Session scope — mandatory
 
@@ -90,7 +93,7 @@ requires its cumulative stage gate. No later stage starts with an open gate.
 | 6. Scoped platform acceptance | **6.1** arm64 image; **6.2** Docker/systemd recipe; **6.3** bounded performance evidence; **6.4** simulated failures; **6.5** evidence/release documentation | [Stage 6](refactor-stage-6.md) |
 
 After this milestone, shared-filesystem subdirectory support is a separate
-[future refactor](refactor-shared-storage.md), not part of stage 6.
+[future refactor](../../refactor.md), not part of stage 6.
 
 ## Implementation approach: simple, proven and readable
 

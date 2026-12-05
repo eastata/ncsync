@@ -26,6 +26,15 @@ Configuration precedence: built-in defaults, JSON file, then explicit NC_* overr
 `
 
 func runCLI(args []string, stdout, stderr io.Writer) int {
+	if len(args) > 0 && args[0] == "__ncsync-lock-probe" {
+		if len(args) != 2 {
+			return 2
+		}
+		if err := volume.RunDirectoryLockProbeHelper(args[1]); err != nil {
+			return 1
+		}
+		return 0
+	}
 	return runCLIWithDependencies(args, stdout, stderr, config.LoadGeneration, volume.Check, volume.Enroll)
 }
 
@@ -93,7 +102,8 @@ func runCLIWithRuntime(
 			if err := checkVolume(generation); err != nil {
 				return reportVolumeError(stderr, "readiness check", err)
 			}
-			return report(stderr, 3, "volume identity and enrollment verified; remaining runtime readiness checks are unavailable\n")
+			return report(stderr, 3, "volume identity and enrollment verified; storage_assurance=%s; remaining runtime readiness checks are unavailable (remote credentials and repository recovery are not checked by this read-only command)\n",
+				storageAssurance(generation.Storage().Mode))
 		}
 		return report(stdout, 0, "configuration valid; no enrollment or readiness mutation performed\n")
 	}
@@ -101,7 +111,8 @@ func runCLIWithRuntime(
 		if err := enrollVolume(generation); err != nil {
 			return reportVolumeError(stderr, "enroll", err)
 		}
-		return report(stdout, 0, "volume enrolled; mirror and private control directories are bound to this source and volume\n")
+		return report(stdout, 0, "volume enrolled; storage_assurance=%s; mirror and private control directories are bound to this source and configured root\n",
+			storageAssurance(generation.Storage().Mode))
 	}
 	result, err := runtime(context.Background(), command, generation)
 	if err != nil {
@@ -122,7 +133,7 @@ func reportVolumeError(w io.Writer, operation string, err error) int {
 	switch {
 	case errors.Is(err, volume.ErrIdentity):
 		code = 2
-	case errors.Is(err, volume.ErrNotEnrolled), errors.Is(err, volume.ErrUnsupported), errors.Is(err, volume.ErrLocked):
+	case errors.Is(err, volume.ErrNotEnrolled), errors.Is(err, volume.ErrUnsupported), errors.Is(err, volume.ErrUnsupportedMode), errors.Is(err, volume.ErrLocked):
 		code = 3
 	}
 	return report(w, code, "%s unavailable: %s\n", operation, safeConfigError(err))

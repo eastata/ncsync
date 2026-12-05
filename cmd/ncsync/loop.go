@@ -31,6 +31,7 @@ type schedulerOptions struct {
 	Logger             *slog.Logger
 	RefreshCredentials func(context.Context) (changed bool, err error)
 	Probe              func(context.Context) error
+	StorageFailure     func(error) bool
 	RecreateTransports func()
 	StateChanged       func(controller.State, error, time.Duration)
 	RetryMin           time.Duration
@@ -293,6 +294,9 @@ func runScheduler(ctx context.Context, opts schedulerOptions) error {
 			stopAdmission()
 			return true, nil
 		}
+		if err != nil && opts.StorageFailure != nil && opts.StorageFailure(err) {
+			return true, storageRecoveryError(err)
+		}
 		if opts.Once {
 			return true, err
 		}
@@ -381,6 +385,9 @@ func runScheduler(ctx context.Context, opts schedulerOptions) error {
 				return nil
 			}
 			if probeErr != nil {
+				if opts.StorageFailure != nil && opts.StorageFailure(probeErr) {
+					return storageRecoveryError(probeErr)
+				}
 				recordFailure(probeErr)
 			} else {
 				armProbeTimer()

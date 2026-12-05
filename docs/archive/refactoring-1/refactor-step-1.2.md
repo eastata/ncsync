@@ -2,7 +2,7 @@
 
 Selected step: **1.2**; status: **passed**. Date: 2026-12-02. These are design
 contracts and experiments, not implemented behavior. The [stage card](refactor-stage-1.md#12--decisions-and-representative-contract-experiments)
-and [requirements](requirements.md) remain authoritative. The 1.1 predecessor
+and [requirements](../../requirements.md) remain authoritative. The 1.1 predecessor
 handoff was reviewed; direct lint, vet and race commands passed again before
 this work on Go 1.27.4 / golangci-lint 2.15.0, darwin/arm64 (race cached).
 

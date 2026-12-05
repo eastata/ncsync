@@ -8,10 +8,9 @@ documents needed for the task:
 | --- | --- |
 | Any change | [Agent rules](agent-rules.md), [coding standards](coding-standards.md) |
 | Product behavior, resilience, resources | [Goal and requirements](requirements.md) |
-| Execute a production refactor step | [Plan/session rules](refactoring-plan.md), [progress/handoffs](refactor-progress.md), then only the selected stage card and its scoped inputs |
-| Future shared-filesystem storage refactor | [Brief recap](refactor-shared-storage.md) |
+| Plan/execute the dual storage-mode refactor | [Plan and independent-session steps](refactor.md), [progress and selected-step handoffs](refactor-progress.md) |
 | Run the isolated real-Nextcloud stack | [Integration testing](integration.md) |
-| Investigate a production failure/design | Relevant sections of [operational cases](operational-issues.md), [case-by-case review](operational-review.md) and [proposed architecture](production-architecture.md) |
+| Investigate behavior or a failure | [Current architecture](architecture.md), relevant code and tests |
 | Containers, builds, storage or performance | [Target hardware](hardware.md), [requirements](requirements.md) |
 | Navigating or changing existing behavior | [Current architecture](architecture.md) and the linked code |
 | Unfamiliar project terminology | [Vocabulary](vocabulary.md) |
@@ -19,3 +18,7 @@ documents needed for the task:
 Requirements and standards are the desired direction; the architecture describes
 the implementation currently in this working tree, including known limitations.
 Read the source and tests for details before modifying a subsystem.
+
+The completed refactoring's historical plans, reviews, experiments and evidence
+are in [archive/refactoring-1](archive/refactoring-1/README.md). They are not
+current instructions or a substitute for the current documentation and source.

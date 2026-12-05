@@ -18,6 +18,7 @@ outbound access for the pinned container images and notify_push archive.
 ./scripts/integration.sh stage-5.1
 ./scripts/integration.sh stage-5.2
 ./scripts/integration.sh stage-5.3
+./scripts/integration.sh storage-modes
 # Equivalent primary cutover smoke:
 make integration-smoke
 ```
@@ -57,26 +58,44 @@ the mounted-volume recovery reserve, and that the complete deletion-disabled
 mirror file remains intact. Cursor/replay failures, quota-like ENOSPC injection,
 byte/inode budgets and reserve boundaries are covered by focused Go tests.
 
-`stage-5.3` runs a rebuild-inclusive mixed-work outage/recovery soak in three isolated Linux
-cgroups: 256 MiB, 1 GiB and 2 GiB, each with one CPU. It produces new files
+`stage-5.3` runs a mixed-work outage/recovery soak in three isolated Linux
+cgroups for dedicated mode: 256 MiB, 1 GiB and 2 GiB, each with one CPU. It
+also runs the 256-MiB/one-CPU workload against a disposable named allocation in
+directory mode as UID/GID `1000:1000`, without a dedicated-mode lock mount. It produces new files
 directly on Nextcloud while the client-facing DAV proxy is disabled, maintains
 discovery/retries alongside local and remote audits, reclamation and compaction,
 and injects a durable local publication conflict while checking preservation of
 unowned child data; the test clears the disposable conflict during
-recovery. Each run closes and quiesces the engine with queued work, rebuilds the
-state index from recursively enumerated Nextcloud observations, and verifies
-rebuilt arrivals remain unowned until normal reconciliation and verified
-publication. It then checks that all arrivals publish, queued work drains, audit
+recovery. Each run closes and quiesces the engine with queued work; the test
+harness explicitly rebuilds the state index from recursively enumerated Nextcloud
+observations and verifies rebuilt arrivals remain unowned until normal
+reconciliation and verified publication. This test-helper rebuild does not imply
+an automatic runtime rebuild or supported repair command (DATA6). It then
+checks that all arrivals publish, queued work drains, audit
 cursors complete across four cycles spanning 72 simulated hours, and the previously
 conflicting item publishes.
 The 256-MiB and 2-GiB runs use aggregate/audit bandwidth caps; the 1-GiB run is
-unlimited. Bounded samples report queues, goroutines, threads, descriptors,
-sockets, RSS/cgroup memory, index/artifact size and worker phases. This is a
-bounded mixed-work soak, not multi-day wall-clock or actual-device evidence. The
-earlier quiesced-rebuild probe exposed missing content work for unchanged rebuilt
-rows; Step 4.2 now durably requeues those files and directories, and Step 3.3
-permits safe nested traversal and same-digest local-file ownership adoption while
-preserving conflicts. The rebuild-inclusive soak passed; see the [Step 5.3 handoff](refactor-step-5.3.md).
+unlimited. The directory profile uses the capped workload and runs local/remote
+audits and bounded maintenance after closing and reopening the engine. Bounded
+samples report queues, goroutines, threads, descriptors,
+sockets, RSS/cgroup memory, index/artifact size, tree bytes/inodes, advisory
+available capacity and worker phases; recovery duration is logged from restored
+proxy through queue drain and post-restart audit/maintenance. Directory-mode
+capacity remains a shared-filesystem observation, not a reservation. This is a
+bounded mixed-work soak, not multi-day wall-clock or actual-device evidence.
+
+`storage-modes` is the dual-mode acceptance gate. It builds the actual Linux/arm64
+production image and runs its directory-mode CLI as UID/GID `1000:1000`, with a
+read-only root filesystem, all capabilities dropped, no-new-privileges, default
+seccomp, a writable project-owned persistent allocation, and read-only config,
+secret and test CA mounts. The service has no mount-identity setting or
+`/run/lock/ncsync` mount. It checks enrollment, initial Nextcloud sync, update,
+status, a durable partial-download interruption, removal/recreation of the
+service container on the same storage, and recovery of the interrupted object.
+It then reuses the established stage-4.6 dedicated tmpfs/lock fixture for a
+dedicated-mode primary-CLI smoke. Storage ownership is provisioned externally
+once by the disposable fixture; the production runtime does not chown or require
+root. The gate removes only its generated project resources and image tag.
 
 These checks use disposable Docker Desktop storage and a local service; they are
 not target-filesystem, power-loss, device, or production acceptance evidence.

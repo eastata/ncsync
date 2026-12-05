@@ -14,7 +14,8 @@ recovery requires an independent backup mechanism.
 - The ultimate goal is maintenance-free operation: in normal production nobody
   should need to inspect logs or manually restart the service. Recover
   automatically after service, device, container, power, disk, network, DNS and
-  server interruptions whenever the underlying condition clears.
+  server interruptions whenever the underlying condition clears. Unrecoverable
+  state corruption or identity ambiguity may require operator intervention (DATA6).
 - Treat transient DNS failures, connection loss, stalls, server overload and
   rate limiting as recoverable. Use bounded, cancellable retries with backoff and
   jitter; respect server retry guidance where practical. Avoid hot loops and
@@ -31,9 +32,10 @@ recovery requires an independent backup mechanism.
   filesystem errors, power loss, restart and replay. Verify identity, length and
   available checksums; preserve the last complete file until a valid replacement
   is safely published. Confine paths and deletion to the intended mirror and
-  ownership scope. Do not write into an unintended underlying directory when an
-  external disk is absent.
-- Make disk-full, inode exhaustion, read-only or disconnected volumes, partial
+  ownership scope. Dedicated mode must prevent writes into an underlying path
+  when the expected mount is absent. Directory mode must block observable root or
+  enrollment mismatches; it cannot attest to hidden host backing changes (STO2).
+- Make disk-full, inode exhaustion, read-only or disconnected storage, partial
   downloads, filesystem limitations and conflicting processes explicit failure
   cases. Recovery must avoid corruption and unnecessary loss of progress. Account
   for replacement files, checkpoints, state, compaction and image extraction in
@@ -60,21 +62,154 @@ For the actual behavior and its limitations, see [architecture](architecture.md)
 
 ## Production acceptance requirements
 
-The following requirements extend the goal above. They are normative for the
-production refactor, not descriptions of the PoC. The
-[operational review](operational-review.md) traces every issue to an outcome and
-failure-injection check; [production architecture](production-architecture.md)
-describes the proposed design. Internal PoC interfaces, state formats and
-configuration names need not survive the refactor.
+The following requirements extend the goal above. They describe desired product
+behavior, not proof of implementation or acceptance. Consult the
+[current architecture](architecture.md) and relevant source and tests for actual
+behavior and verification.
+
+### STO — Explicit storage modes and assurance
+
+These are the target contracts for [refactoring 2](refactor.md#3-target-contracts).
+The recovery and deployment scope was revised after the step 4.2 review; the
+[step 1.1 handoff](refactor-2-step-1.1.md) records the earlier contracts.
+Current implementation and limitations are described in [architecture](architecture.md).
+
+- **STO1 — Selection and configuration (C1):** Require schema 2 with explicit
+  `storage.mode`, exactly `dedicated` or `directory`, and `storage.root`, an
+  existing absolute directory other than `/`. Never create missing outer roots.
+  Dedicated additionally requires `storage.mount_identity`, the independently
+  provisioned mount token; directory rejects that field. Do not autodetect, default
+  or downgrade the mode when proof is missing. Keep defaults → strict JSON →
+  explicit environment precedence and environment-only use, with
+  `NC_STORAGE_MODE`, `NC_STORAGE_ROOT`, `NC_STORAGE_MOUNT_IDENTITY`. Reject old
+  `volume` keys, `NC_VOLUME_*` variables and unsupported schemas with field-oriented,
+  secret-free errors. Source, policy and resource settings retain their meaning;
+  offer no separate state/staging location or relaxed durability switches. The
+  public directory CLI reports the distinct assurance and partial-readiness
+  contract described in step 4.3.
+- **STO2 — Identity and enrollment (C2–C3):** Bind descriptor and repository by an
+  exact mode-tagged identity: random mirror ID, source server/account/root and
+  mode, plus dedicated-only mount binding. Never fabricate directory mount fields
+  or treat credentials as identity. Dedicated retains independent token checking,
+  an exact filesystem-root mount and live mount verification. Directory opens the
+  supplied root without symlink traversal, pins its open handle and live object
+  identity per session, and compares fresh root resolution during use. Across
+  restart, directory validates descriptor/source/mode without treating device or
+  container mount IDs as permanent physical identity. Missing root/descriptor or
+  observed replacement blocks writes. A cloned tree/descriptor or hidden backing
+  change can be indistinguishable; directory identity is logical, not physical
+  attestation. Enrollment is explicit and lock-first; matching completed enrollment
+  is idempotent. Preserve unrelated siblings. Reserved `mirror/` and `control/`
+  must be absent or valid empty service namespaces on first enrollment; foreign,
+  incompatible, contradictory or unexplained nonempty content blocks it. Sync
+  directory creation and canonical descriptor publication; permit interrupted
+  enrollment retry only for recognizable empty artifacts. Preserve unexplained
+  artifacts with a blocked diagnosis, without recursive cleanup or silent rebinding.
+- **STO3 — Confinement and exclusion (C2–C3):** Use one validated storage session
+  for state, staging, publication, audits and maintenance. Preserve descriptor-
+  relative no-follow, beneath-root and no-mount-crossing access inside service
+  namespaces; no unchecked host-path I/O, `openat2` fallback or cross-filesystem
+  copy/unlink publication. Dedicated retains filesystem-wide cooperative writer
+  exclusion and its host-shared lock directory. Directory uses a permanent private
+  regular `.ncsync.lock` in the allocated root, opened no-follow with nonblocking
+  advisory exclusion. Validate owner, single link, private permissions and root/
+  lock path-to-handle relationships before granting writes. Only explicit
+  enrollment may create the lock; runtime and offline access open it existing-only.
+  Never unlink/replace it on release or cleanup. Aliases of the same root must
+  contend across processes/containers; distinct non-overlapping roots on one
+  filesystem must coexist. Reject overlaps observable from enrolled namespaces
+  where practical. Production Docker directory mode uses one service container
+  with the allocated directory mounted and no other writer to that allocation.
+  Single writer and non-overlapping allocations are deployment preconditions:
+  there is no host-global ancestor registry or guarantee of detecting hidden
+  overlaps. “No monopoly lock” means no filesystem-wide lock or host lock
+  mount in directory mode, not lock-free concurrent service writers; the outer lock
+  remains essential to the current SQLite VFS.
+- **STO4 — Permissions and readers (C3):** Support ordinary non-root directory
+  access, including group/ACL-granted access without owning the supplied root or
+  ancestors. Do not chown/chmod them or unrelated siblings. New private objects
+  must be service-owned: `control/` mode `0700`, ordinary private files regular,
+  singly linked and mode `0600`. Check published directory/file permissions with
+  `0755`/`0644` intent. With host-provisioned traversable parents, readers may access
+  published content, preferably through a read-only mapping of `mirror/` only;
+  they must not gain secrets, state, partials or retired objects. Only the service
+  writes its allocated subtree. External rewrites, root replacement, ACL changes
+  or nested mounts violate that premise; detect observable conflicts and preserve
+  data without claiming resistance to a hostile host administrator.
+- **STO5 — Filesystem semantics and shared capacity (C4):** Initially support
+  local POSIX Linux-backed storage, including ordinary directories, volume
+  subdirectories and bind-mounted subdirectories with the required semantics.
+  NFS/SMB, FUSE, arbitrary filesystems and macOS-native runtime are outside scope.
+  Both modes require regular streaming/random I/O, same-filesystem atomic rename,
+  checked file/directory sync, usable replay object identities, private permissions
+  and functional advisory exclusion. A bounded private enrollment probe must verify
+  required API behavior, including inter-process lock contention through root-lock
+  aliases and private status-endpoint permissions; it cleans only proven
+  owned scratch artifacts. Checks and readiness must not probe by writing or repair
+  permissions. Unsupported semantics block readiness, with no unsafe fallback.
+  Probe success does not prove power-loss flush honesty. Docker Desktop host-share
+  behavior is not assumed POSIX: the tested macOS bind contended between separate
+  processes although independent opens in one process both acquired `flock`;
+  socket `chmod(0600)` returned `EINVAL`, but creation under umask `0077` produced
+  owner-only mode `0700`. Require the cross-process exclusion and owner-only socket
+  properties; retain existing cross-process lock evidence without requiring a
+  duplicate production-container test for the single-container deployment. Linux-
+  backed Docker volumes contended in both same- and cross-process lock tests;
+  Linux-host binds remain conditional on their own probe. Record Docker Desktop
+  host-share behavior separately.
+  Keep mirror, staging, index and retirement on one filesystem. Read capacity via
+  `fstatfs` on the opened root; aggregate byte/inode accounting and recovery floors
+  are service admission headroom, not exclusive physical reservation or quota
+  guarantees. Handle ENOSPC, EDQUOT, inode exhaustion, EROFS and I/O failure in
+  every phase, including index maintenance/deletion bookkeeping. Preserve the
+  last complete object and unknown data. Do not repair/remount storage, administer
+  quotas, scan/clean the entire filesystem or preallocate it. Establish the stable
+  object-identity boundary across container recreation in step 1.2 and enforce it
+  in 3.3: do not rewrite pending evidence, substitute names for proof or assume
+  hashes establish directory identity. Ambiguous replay preserves copies and blocks.
+- **STO6 — Status, assurance and session recovery (C5):** Expose `storage_mode`
+  and bounded storage assurance separately from liveness, readiness and freshness/
+  audit coverage: `dedicated_mount_verified` or `directory_identity_only`.
+  Directory may be ready/current under its contract; lower assurance is not an
+  error or restart reason. Dedicated may retain its protected host status socket;
+  directory needs a private narrowly handled endpoint in `control/`, without a
+  host lock mount. Use `unix.Bind`/`unix.Connect` with
+  `/proc/self/fd/<controlFD>/<basename>`, verify stale sockets with no-follow
+  metadata and remove only the verified owned socket with `unlinkat` through the
+  control FD. Create under umask `0077` and verify owner-only socket permissions;
+  do not rely on socket `chmod(0600)`, which returned `EINVAL` on the tested Docker
+  Desktop host bind although mode `0700` was created successfully. The tested
+  Linux-backed volume supports this with long roots. Live status takes no writer
+  lock and opens no SQLite repository. Offline inspection acquires exclusion and
+  opens existing state
+  without enrollment, index creation/rebuild, migration or publisher replay; report
+  unavailable if SQLite recovery would require prohibited mutation. Lost/changed
+  session identity revokes all mutation capability: stop admission, cancel/join
+  workers and release state and handles before opening a fresh validated session
+  and replaying. Never un-revoke old handles or auto-enroll. If safe in-process
+  release cannot be established, report the error and exit nonzero for delayed
+  supervised restart; never reopen concurrently with uncertain old ownership.
+  Probe storage as well as DAV at bounded intervals no greater than five minutes
+  for recoverable outages, including startup, excluding time spent in an individual
+  probe, blocked kernel I/O or supervised restart. Unsafe mismatches remain blocked
+  until the expected tree is restored. Invalidate stale readiness after a failed
+  refresh. If the storage-hosted status endpoint is unreachable, status must report
+  unavailable rather than stale health; process/supervisor diagnostics remain
+  available outside that endpoint. Release endpoint/session resources in order.
+
+Directory mode reduces environmental assurance, not content verification,
+ordered durability, ownership, independent audits or error checking. DATA3–6 and
+DEL1–4 apply equally in both modes, including the revised DATA6 operator-intervention
+contract. Step 1.2 may refine the uncertain primitive
+contracts only with recorded evidence and corresponding requirements/plan updates.
 
 ### CAP — Supported workload and minimum allocation
 
 For acceptance, interpret the requested 4 TB, 4 GB and 256 MB conservatively as
 **4 TiB, 4 GiB and 256 MiB** respectively (binary units, bytes rather than bits).
 These are design targets, not measured limits or a full-scale release-test
-requirement. Scoped acceptance uses the bounded evidence in
-[stage 6](refactor-stage-6.md); full-envelope operation remains unverified until
-actually measured. Do not present a design target as demonstrated support.
+requirement. Full-envelope operation remains unverified until actually measured.
+Do not present a design target as demonstrated support.
 
 | Dimension | Design envelope |
 | --- | --- |
@@ -100,8 +235,8 @@ actually measured. Do not present a design target as demonstrated support.
   filesystem overhead and recovery reserve. A nominal 4 TB disk cannot contain a
   4 TiB live mirror, and even a disk exactly matching live bytes has no working
   headroom. Use 64-bit file sizes, offsets, byte counters and reservations on all
-  architectures. Use existing 2 GiB/4 GiB boundary evidence where available;
-  no new long-running or full-volume test is required.
+  architectures. Shared capacity is advisory admission headroom under STO5, not
+  reserved physical space. Use existing 2 GiB/4 GiB boundary evidence where applicable.
 - **CAP4:** Performance reports must state hardware, filesystem, allocated CPU,
   hard memory limit, effective application budgets, link latency/rate, dataset
   distribution and concurrency. Record peak RSS and container-charged memory,
@@ -112,8 +247,10 @@ actually measured. Do not present a design target as demonstrated support.
 
 ### REC — Unattended recovery and progress
 
-- **REC1:** Continuous service must keep probing recoverable dependencies without
-  requiring a log reader, acknowledgement or restart. Distinguish waiting for a
+- **REC1:** Continuous service must recover from dependencies without requiring a
+  log reader, acknowledgement or manual restart. Normally keep probing in process;
+  if session teardown cannot safely be established, exit nonzero and rely on a
+  configured supervisor with delayed restart. Distinguish waiting for a
   dependency, per-item failure, unsafe identity/configuration and internal failure.
   Invalid credentials or permissions must not cause fast restart loops. Corrected
   credentials supplied through the supported secret-file mechanism must be picked
@@ -122,8 +259,10 @@ actually measured. Do not present a design target as demonstrated support.
   not multiplicative worker × request × pass retries. Honor both HTTP forms of
   `Retry-After`, including a delay longer than the normal backoff cap. Recheck
   network/DNS/TLS and storage at finite intervals; document the maximum probe
-  interval. Recovery must resume work within that interval plus scheduling delay
-  after the dependency clears, excluding a server-directed delay.
+  interval, no greater than five minutes between completed probes and the next
+  attempt (STO6), excluding server-directed delay. Once dependencies clear, begin
+  the next attempt within that interval plus scheduling delay; validated open,
+  SQLite recovery and publication replay can take additional time.
 - **REC3:** Bound connection, TLS, headers, listing duration/size, body idle time,
   cancellation and shutdown. A healthy hours-long transfer must not expire merely
   because of its total duration. Use monotonic elapsed time in-process; after
@@ -143,14 +282,17 @@ actually measured. Do not present a design target as demonstrated support.
 ### DATA — Integrity, ownership and durable transitions
 
 - **DATA1:** Bind the mirror, persistent state and partials to a durable mirror ID,
-  selected server/account/root identity and destination volume identity. A matching
-  path or etag alone is insufficient. Missing mounts and unexpected volumes must
-  cause no writes below the mount point and no automatic adoption of unrelated
-  files. Reappearance of the expected volume must resume safely.
-- **DATA2:** Hold an exclusive destination-level lock even when state paths differ;
-  reject overlapping writable mirrors. Keep private state/staging outside the
-  remote namespace. Access filesystem objects through a confinement boundary that
-  does not follow symlinks out of the owned tree. Do not delete unowned data.
+  selected server/account/root and mode-specific storage identity (STO2). A matching
+  path or etag alone is insufficient. Dedicated must prevent underlying-path writes
+  on missing/unexpected mounts; directory must block observable root/descriptor
+  mismatches, within its stated missing-mount detection limit. Never automatically
+  adopt unrelated files. Restoration of expected storage must resume safely (STO6).
+- **DATA2:** Hold mode-appropriate cooperative exclusion (STO3), even when state
+  paths differ: dedicated filesystem-wide, directory same-root. Reject observable
+  overlaps; directory allocations must be non-overlapping, without promising
+  hidden ancestor/descendant or alias detection. Keep private state/staging outside
+  the remote namespace. Access filesystem objects through a confinement boundary
+  that does not follow symlinks out of the owned tree. Do not delete unowned data.
 - **DATA3:** Never durably mark an operation complete before its content and
   namespace changes are durable. Check write, flush, sync, rename, unlink and
   close results affecting correctness. All publication, type-change, deletion and
@@ -170,12 +312,17 @@ actually measured. Do not present a design target as demonstrated support.
   checksum metadata alone cannot prove those bytes unchanged. Track incomplete
   audit coverage when the budget cannot keep up.
 - **DATA6:** Treat corrupt, missing, incompatible or time-mismatched state as
-  untrusted. Recover valid transactions or rebuild a fresh index automatically
-  under the independently validated mirror identity. Revalidate local files;
-  disable deletion of unproven ownership. If ownership/identity evidence itself
-  is lost or contradictory, preserve files and expose a blocked reason until
-  corrected or explicitly re-enrolled. Never silently discard corrupt middle
-  records and trust later directory-complete markers.
+  untrusted. Recover valid transactions when safely possible under the validated
+  mirror identity. If detected state corruption or loss cannot be safely recovered,
+  preserve existing state and mirror files, block synchronization and report
+  unavailable for operator intervention; automatic index rebuild is not required.
+  No supported production repair command is implied. If state artifacts disappear
+  completely, the current first-index check cannot necessarily distinguish that
+  loss from first use; previously existing files remain unproven and must not be
+  deleted or claimed without verification. If a rebuild is performed through a
+  separately supported path, revalidate local files and disable deletion of
+  unproven ownership. Preserve contradictory identity evidence. Never silently
+  discard corrupt middle records and trust later directory-complete markers.
 
 ### DEL — Absence, exclusions and destructive changes
 
@@ -207,13 +354,17 @@ actually measured. Do not present a design target as demonstrated support.
 ### RES — Storage and resource budgets
 
 - **RES1:** Evaluate the destination filesystem's name/size/case/Unicode,
-  atomic rename, locking, durability and permission semantics. Isolate unsupported
-  items and name collisions without lossy name rewriting or overwrite. Preserve
-  empty directories and zero-byte files. Bound path/depth inputs explicitly.
-- **RES2:** Reserve bytes and inodes for state/recovery, and admit replacement work
-  using aggregate in-flight reservations, not one free-space check per worker.
-  Handle quota failures even when free-space reports look sufficient. On capacity,
-  read-only or I/O failure, stop unsafe mutations and retry probes; never remove
+  atomic rename, locking, durability and permission semantics in both modes under
+  STO5. Unsupported required semantics block readiness; checks remain read-only.
+  Isolate unsupported items and name collisions without lossy name rewriting or
+  overwrite. Preserve empty directories and zero-byte files. Bound path/depth
+  inputs explicitly.
+- **RES2:** Maintain byte/inode admission headroom for state/recovery, and admit
+  replacement work using aggregate in-flight reservations, not one free-space
+  check per worker. These are service accounting, not exclusive physical space
+  or quota guarantees on shared storage (STO5). Handle quota and inode failures
+  even when free-space reports look sufficient. On capacity, read-only or I/O
+  failure, stop unsafe mutations and retry probes; never remove
   the last complete file merely to make room for its replacement. Do not remount,
   repair a filesystem or delete unrelated host data automatically.
 - **RES3:** Bound active workers, queues, descriptors, connections, buffers, parser
@@ -270,8 +421,9 @@ actually measured. Do not present a design target as demonstrated support.
 ### CFG — Configuration and deployment contract
 
 - **CFG1:** Provide a small documented primary configuration for source, secret
-  file, persistent volume, selected folder and deletion policy. Separate advanced
-  resource tuning. Define precedence, units, ranges, defaults, unknown-key errors
+  file, explicit storage mode/root and mode-specific mount identity (STO1),
+  selected folder and deletion policy. Separate advanced resource tuning.
+  Define precedence, units, ranges, defaults, unknown-key errors
   and schema version. Validate cross-field and memory/space relationships before
   mutations; provide a secret-free configuration/deployment check command.
 - **CFG2:** Default to continuous service, verified HTTPS, checksum verification,
@@ -280,24 +432,37 @@ actually measured. Do not present a design target as demonstrated support.
   No production deployment may depend on disabling certificate verification.
   Support private trust roots explicitly where needed.
 - **CFG3:** Credential rotation must preserve mirror identity. Server/account/root
-  or destination-volume changes must not silently reuse ownership or completion
-  records. Require explicit new enrollment/rebinding for intentional identity
-  changes, with an explained data-preservation policy. A source root is path-bound
-  with pinned identity when available; do not silently follow a moved folder or
-  treat its old path as empty.
+  or storage-mode/binding changes must not silently reuse ownership or completion
+  records (STO2). Require explicit fresh enrollment for intentional identity changes,
+  preserving the original allocation and state; no automatic rebinding or mode
+  conversion. A source root is path-bound with pinned identity when available;
+  do not silently follow a moved folder or treat its old path as empty.
 - **CFG4:** Version state and configuration. Migrations must be restartable and
   preserve a usable old generation until the new one is durable. Reject unsupported
   downgrades without rewriting state. Document rollback or safe index-rebuild
-  behavior; a PoC import may reuse verified bytes but never trust old completion
-  markers as production ownership or durability proof.
+  behavior; reuse of existing bytes requires verification, and old completion
+  markers are not ownership or durability proof.
+  For refactoring 2, no production deployment exists: old-to-new configuration or
+  enrollment migration, aliases, dual-format writers and mode conversion are not
+  required. Preserve existing developer data and validate with fresh disposable
+  enrollments. Reject incompatible enrollments before rewriting them. Useful
+  internal index migration/rebuild machinery may remain.
 - **CFG5:** Provide a Docker deployment and systemd unit recipe for Raspberry Pi
-  OS covering persistent storage/mount identity, non-root permissions, boot
+  OS covering both storage contracts, non-root permissions, boot
   ordering, delayed restart, bounded logs, graceful stop and health. Review the
   unit statically and exercise Docker in isolated Linux; actual systemd installation,
   boot/restart and host log retention are not required evidence. Other supervisors
   are out of scope. Health must not cause restarts solely for an external outage.
   Uninterruptible kernel I/O or a stopped host requires host recovery; a stopped
   application cannot correct wrong images or disabled startup.
+  Dedicated provisioning retains independent mount verification and a shared
+  protected filesystem lock directory. Directory runtime needs only its persistent
+  writable allocation and read-only configuration/secrets, without device control,
+  privileged mount operations or `/run/lock/ncsync`; the host is responsible for
+  storage/mount availability, persistent non-overlapping roots and reader access.
+  Directory-mode Docker production uses one container mounting the allocated
+  directory and no other writer to it; container recreation uses the same
+  persistent allocation. Configure automatic delayed restart for process failures.
 
 ### OBS — Status and flash-conscious diagnostics
 
@@ -307,6 +472,12 @@ actually measured. Do not present a design target as demonstrated support.
   enumeration and content audit, oldest pending work, durable progress age, retry
   deadline, blocked reason, deletion holds and verification exclusions. A current
   mirror means all due required work succeeded, not just that a socket is open.
+  Include mode and storage assurance separately (STO6), without implying dedicated
+  environmental proof from directory readiness or conflating it with source
+  checksum/version assurance. A failed disk refresh must invalidate stale readiness;
+  status access must obey live/offline exclusion and inspection rules. When a
+  storage-hosted endpoint is inaccessible, report unavailable rather than stale
+  readiness; external supervisor status/logs can distinguish a process outage.
 - **OBS2:** Log state transitions, one bounded initial diagnosis and recovery with
   elapsed time/suppressed counts. Aggregate repeated failures across workers and
   subsystems. Per-file success/deletion and every retry belong in opt-in diagnostics,
@@ -328,12 +499,9 @@ actually measured. Do not present a design target as demonstrated support.
 
 ## Release evidence
 
-Review every operational case and link relevant earlier and stage 6 evidence;
-classify outcomes and limitations as described in the
-[evidence map](refactor-evidence.md). Deterministic injected tests cover relevant
-commit boundaries and filesystem failures; existing isolated real Nextcloud and
-Linux tests provide integration evidence. No production Nextcloud, 4 TiB I/O,
-long-run, physical-device or actual systemd/boot test is required. Record these
-as unverified, not passed. Scoped production acceptance is distinct from a
-measured full-envelope or physically proven resilience claim; genuine failures
-in the supported tested scope block it.
+For a release, record the tested requirements, commands, environments and results,
+along with any unverified behavior. Distinguish deterministic fault injection,
+isolated real-Nextcloud integration and Linux tests from physical-device evidence.
+Do not infer full-envelope, long-run, physical power-loss or actual systemd/boot
+behavior from bounded fixtures. The completed refactor's historical evidence is
+in the [archive](archive/refactoring-1/README.md).

@@ -3,7 +3,7 @@
 Review date: 2026-12-01. Scope: every case in
 [operational issues](operational-issues.md), against inspected PoC source and
 tests. This is a design review, not a claim that the proposed remedies exist.
-Requirement IDs refer to [requirements](requirements.md); implementation direction
+Requirement IDs refer to [requirements](../../requirements.md); implementation direction
 is in [production architecture](production-architecture.md).
 
 ## Assessment
@@ -38,7 +38,7 @@ Evidence references used below:
   retained-log limits; no mount identity, status probe or platform packages.
 
 These are historical review scenarios, not claims of existing tests. For the
-current milestone the [requirements](requirements.md#release-evidence),
+current milestone the [requirements](../../requirements.md#release-evidence),
 [stage 6](refactor-stage-6.md) and [evidence map](refactor-evidence.md) define
 the revised scoped checks and waived physical, full-volume and long-run evidence.
 Run applicable injections with isolated owned fixtures. For recoverable conditions,
@@ -162,7 +162,7 @@ real Nextcloud Compose test stack.
 
 ### Historical scale and resource target
 
-The [CAP envelope](requirements.md#cap--supported-workload-and-minimum-allocation)
+The [CAP envelope](../../requirements.md#cap--supported-workload-and-minimum-allocation)
 is a design target: up to 4 TiB live data, 200,000 small files plus large files up
 to 4 GiB, with 256 MiB and one logical CPU core. Scoped acceptance reviews bounded
 workloads and does not establish the combined full envelope.

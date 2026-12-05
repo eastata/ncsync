@@ -3,6 +3,8 @@
 package volume
 
 import (
+	"context"
+	"net"
 	"os"
 	"time"
 
@@ -18,6 +20,18 @@ func Open(config.Generation) (*Guard, error) {
 }
 
 func (*Guard) Close() error { return ErrUnsupported }
+
+func listenDirectoryStatusEndpoint(*Guard) (net.Listener, func() error, error) {
+	return nil, nil, ErrUnsupported
+}
+
+func dialDirectoryStatusEndpoint(context.Context, config.Generation) (net.Conn, error) {
+	return nil, ErrUnsupported
+}
+
+func listenStatusSocket(path string) (net.Listener, error) {
+	return net.Listen("unix", path)
+}
 
 func (*Guard) Revalidate() error { return ErrUnsupported }
 
@@ -81,6 +95,18 @@ func checkVolume(config.Generation) error {
 	return ErrUnsupported
 }
 
+func checkDirectoryVolume(config.Generation) error {
+	return ErrUnsupported
+}
+
+func RunDirectoryLockProbeHelper(string) error {
+	return ErrUnsupported
+}
+
 func enrollVolume(config.Generation) error {
+	return ErrUnsupported
+}
+
+func enrollDirectoryStorage(config.Generation) error {
 	return ErrUnsupported
 }

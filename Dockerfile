@@ -1,6 +1,6 @@
 # syntax=docker/dockerfile:1
 # Build natively on the build host and cross-compile for the target (fast, no QEMU):
-#   docker buildx build --platform linux/arm64,linux/arm/v7 -t ncsync .
+#   docker buildx build --platform linux/arm64 -t ncsync .
 FROM --platform=$BUILDPLATFORM golang:1.27 AS build
 ARG TARGETOS TARGETARCH TARGETVARIANT
 WORKDIR /src

@@ -20,7 +20,7 @@ all production acceptance and actual-device evidence remains pending.
   Queue loss, suppression, encoded bytes and sink errors are available through
   status. Optional debug capture expires within 15 minutes and is capped at 4 MiB.
 - Installed the bounded logger as the command's default `slog` sink and updated
-  the as-is [architecture](architecture.md). The `status` command remains
+  the as-is [architecture](../../architecture.md). The `status` command remains
   explicitly unavailable while no runtime supplies work state.
 - Reviewed the root README and examples; user-facing command behavior did not
   change.

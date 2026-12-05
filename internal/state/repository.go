@@ -7,19 +7,22 @@ import (
 	"errors"
 	"fmt"
 	"io/fs"
+	"os"
 	"strings"
 	"sync"
 	"time"
 
+	"ncsync/internal/config"
 	"ncsync/internal/volume"
 )
 
 const (
-	repositorySchemaVersion = 7
-	minimumSchemaVersion    = 1
-	repositoryApplicationID = 0x4e435359 // "NCSY"
-	defaultCacheKiB         = 4096
-	maxPageSize             = 256
+	modeTaggedIdentitySchemaVersion = 8
+	repositorySchemaVersion         = modeTaggedIdentitySchemaVersion
+	minimumSchemaVersion            = 1
+	repositoryApplicationID         = 0x4e435359 // "NCSY"
+	defaultCacheKiB                 = 4096
+	maxPageSize                     = 256
 )
 
 // Reconciliation work states are indexed independently so a caller can rotate
@@ -36,6 +39,7 @@ const (
 // Identity is copied from the independently validated enrollment descriptor.
 // It deliberately contains no credential or DAV-client state.
 type Identity struct {
+	Mode             config.StorageMode
 	MirrorID         string
 	SourceURL        string
 	Account          string
@@ -232,6 +236,81 @@ func OpenRepository(guard *volume.Guard, policyGeneration int64, options Options
 	return openExistingRepository(guardedStorage{guard: guard}, identity, options)
 }
 
+// OpenInspectionRepository opens an existing index without migration,
+// maintenance recovery, initialization, or writable SQLite handles. The caller
+// must hold the storage guard for the complete inspection lifetime.
+func OpenInspectionRepository(guard *volume.Guard, policyGeneration int64, options Options) (*Repository, error) {
+	if guard == nil {
+		return nil, errors.New("state inspection requires a verified volume guard")
+	}
+	if err := guard.Revalidate(); err != nil {
+		return nil, fmt.Errorf("revalidate volume before state inspection: %w", err)
+	}
+	descriptor, err := guard.EnrolledMirror()
+	if err != nil {
+		return nil, fmt.Errorf("read verified mirror identity before state inspection: %w", err)
+	}
+	storage := guardedStorage{guard: guard}
+	_, maintenanceExists, err := readMaintenance(storage)
+	if err != nil {
+		return nil, fmt.Errorf("inspect pending state maintenance: %w", err)
+	}
+	if maintenanceExists {
+		return nil, errors.New("offline status unavailable while state recovery is pending")
+	}
+	for _, name := range []string{activeTempFile, maintenanceTemp} {
+		_, exists, err := readControlFile(storage, name, 1024)
+		if err != nil {
+			return nil, fmt.Errorf("inspect pending state control publication: %w", err)
+		}
+		if exists {
+			return nil, errors.New("offline status unavailable while a state control publication is pending")
+		}
+	}
+	name, err := activeGeneration(storage)
+	if err != nil {
+		return nil, err
+	}
+	if err := rejectInspectionRecoveryArtifacts(storage, name); err != nil {
+		return nil, err
+	}
+	exists, err := generationExists(storage, name)
+	if err != nil {
+		return nil, err
+	}
+	if !exists {
+		return nil, errors.New("state index is missing; offline status will not initialize or rebuild it")
+	}
+	info, err := generationInfo(storage, name)
+	if err != nil {
+		return nil, err
+	}
+	if info.Size() == 0 {
+		return nil, errors.New("state index is empty or truncated; offline status will not rebuild it")
+	}
+	identity := identityFromEnrolledMirror(descriptor, policyGeneration)
+	return openInspectionRepositoryAt(storage, identity, options, name)
+}
+
+func rejectInspectionRecoveryArtifacts(storage storageAccess, name string) error {
+	for _, suffix := range []string{"-journal", "-wal", "-shm"} {
+		path := "control/" + name + suffix
+		file, err := storage.openFile(path, os.O_RDONLY, 0)
+		if errors.Is(err, fs.ErrNotExist) {
+			continue
+		}
+		if err != nil {
+			return fmt.Errorf("inspect SQLite recovery artifact %q: %w", path, err)
+		}
+		closeErr := file.Close()
+		if closeErr != nil {
+			return fmt.Errorf("close SQLite recovery artifact %q: %w", path, closeErr)
+		}
+		return fmt.Errorf("offline status unavailable while SQLite recovery artifact %q is present", path)
+	}
+	return nil
+}
+
 // CreateRepository initializes a first empty index after explicit volume
 // enrollment. It refuses any pre-existing generation or maintenance artifact;
 // later missing/corrupt indexes require RebuildRepository instead.
@@ -258,7 +337,7 @@ func CreateRepository(guard *volume.Guard, policyGeneration int64, options Optio
 // descriptor. Policy generation is supplied by the policy owner.
 func identityFromEnrolledMirror(descriptor volume.MirrorDescriptor, policyGeneration int64) Identity {
 	return Identity{
-		MirrorID: descriptor.MirrorID, SourceURL: descriptor.SourceURL, Account: descriptor.Account,
+		Mode: descriptor.Mode, MirrorID: descriptor.MirrorID, SourceURL: descriptor.SourceURL, Account: descriptor.Account,
 		RemoteRoot: descriptor.RemoteRoot, MountRoot: descriptor.MountRoot, Filesystem: descriptor.Filesystem,
 		MountSource: descriptor.MountSource, PolicyVersion: int64(descriptor.PolicyVersion),
 		PolicyGeneration: policyGeneration,
@@ -351,7 +430,7 @@ func openRepositoryAt(storage storageAccess, identity Identity, options Options,
 	if err != nil {
 		return nil, fmt.Errorf("register confined SQLite VFS: %w", err)
 	}
-	db, err := openSQLite(registered.name, "ncsync-"+name, options.CacheKiB, indexVFS)
+	db, err := openSQLite(registered.name, "ncsync-"+name, options.CacheKiB, indexVFS, false)
 	if err != nil {
 		return nil, errors.Join(fmt.Errorf("open SQLite state repository: %w", err), registered.Close(), indexVFS.drainErrors())
 	}
@@ -367,16 +446,91 @@ func openRepositoryAt(storage storageAccess, identity Identity, options Options,
 	return repository, nil
 }
 
+func openInspectionRepositoryAt(storage storageAccess, identity Identity, options Options, name string) (_ *Repository, retErr error) {
+	if err := validateIdentity(identity); err != nil {
+		return nil, err
+	}
+	if !validGenerationName(name) {
+		return nil, errors.New("state repository generation name is invalid")
+	}
+	if options.CacheKiB == 0 {
+		options.CacheKiB = defaultCacheKiB
+	}
+	if options.CacheKiB < 1 || int64(options.CacheKiB) > maxCacheKiB {
+		return nil, errors.New("SQLite cache target must be between 1 KiB and the supported integer limit")
+	}
+	if err := storage.revalidate(); err != nil {
+		return nil, fmt.Errorf("revalidate volume before state inspection: %w", err)
+	}
+	indexVFS := newIndexVFS(storage)
+	indexVFS.readOnly = true
+	registered, err := registerIndexVFS(indexVFS)
+	if err != nil {
+		return nil, fmt.Errorf("register read-only confined SQLite VFS: %w", err)
+	}
+	db, err := openSQLite(registered.name, "ncsync-"+name, options.CacheKiB, indexVFS, true)
+	if err != nil {
+		return nil, errors.Join(fmt.Errorf("open read-only SQLite state repository: %w", err), registered.Close(), indexVFS.drainErrors())
+	}
+	repository := &Repository{db: db, fs: registered, storage: indexVFS, access: storage, identity: identity, options: options, name: name}
+	if err := validateInspectionRepository(context.Background(), repository, identity); err != nil {
+		return nil, errors.Join(err, repository.Close())
+	}
+	return repository, nil
+}
+
+func validateInspectionRepository(ctx context.Context, repository *Repository, identity Identity) (retErr error) {
+	connection, err := repository.db.Conn(ctx)
+	if err != nil {
+		return fmt.Errorf("acquire read-only SQLite inspection connection: %w", err)
+	}
+	defer func() { retErr = errors.Join(retErr, connection.Close(), repository.storage.drainErrors()) }()
+	var applicationID, schemaVersion int
+	if err := connection.QueryRowContext(ctx, "PRAGMA application_id").Scan(&applicationID); err != nil {
+		return fmt.Errorf("read inspected SQLite application ID: %w", err)
+	}
+	if err := connection.QueryRowContext(ctx, "PRAGMA user_version").Scan(&schemaVersion); err != nil {
+		return fmt.Errorf("read inspected SQLite schema version: %w", err)
+	}
+	if schemaVersion < minimumSchemaVersion || schemaVersion > repositorySchemaVersion {
+		return fmt.Errorf("inspected state repository schema %d is unsupported", schemaVersion)
+	}
+	if applicationID != repositoryApplicationID {
+		return fmt.Errorf("inspected SQLite application ID %#x does not identify an ncsync repository", applicationID)
+	}
+	if err := checkIdentity(ctx, connection, identity, schemaVersion); err != nil {
+		return err
+	}
+	if err := checkSchema(ctx, connection, schemaVersion); err != nil {
+		return err
+	}
+	return nil
+}
+
 func validateIdentity(identity Identity) error {
 	for label, value := range map[string]string{
 		"mirror ID": identity.MirrorID, "source URL": identity.SourceURL,
 		"account": identity.Account, "remote root": identity.RemoteRoot,
-		"mount root": identity.MountRoot, "filesystem": identity.Filesystem,
-		"mount source": identity.MountSource,
 	} {
 		if value == "" || len(value) > 16*1024 || strings.IndexByte(value, 0) >= 0 {
 			return fmt.Errorf("state repository %s is empty or exceeds its supported size", label)
 		}
+	}
+	switch identity.Mode {
+	case config.StorageModeDedicated:
+		for label, value := range map[string]string{
+			"mount root": identity.MountRoot, "filesystem": identity.Filesystem, "mount source": identity.MountSource,
+		} {
+			if value == "" || len(value) > 16*1024 || strings.IndexByte(value, 0) >= 0 {
+				return fmt.Errorf("state repository %s is empty or exceeds its supported size", label)
+			}
+		}
+	case config.StorageModeDirectory:
+		if identity.MountRoot != "" || identity.Filesystem != "" || identity.MountSource != "" {
+			return errors.New("directory state identity must not contain dedicated mount binding")
+		}
+	default:
+		return errors.New("state repository storage mode is invalid")
 	}
 	mirrorID, err := base64.RawURLEncoding.DecodeString(identity.MirrorID)
 	if err != nil || len(mirrorID) != 16 || base64.RawURLEncoding.EncodeToString(mirrorID) != identity.MirrorID {
@@ -429,7 +583,7 @@ func (r *Repository) initialize(ctx context.Context, identity Identity, cacheKiB
 		if applicationID != repositoryApplicationID {
 			return errors.New("state repository application ID is missing or invalid")
 		}
-		if err := checkIdentity(ctx, connection, identity); err != nil {
+		if err := checkIdentity(ctx, connection, identity, schemaVersion); err != nil {
 			return err
 		}
 		if err := checkSchema(ctx, connection, schemaVersion); err != nil {
@@ -466,7 +620,7 @@ func createSchema(ctx context.Context, connection *sql.Conn, identity Identity) 
 		return fmt.Errorf("begin state schema transaction: %w", err)
 	}
 	statements := []string{
-		`CREATE TABLE repository_identity (singleton INTEGER PRIMARY KEY CHECK(singleton=1), mirror_id TEXT NOT NULL, source_url TEXT NOT NULL, account TEXT NOT NULL, remote_root TEXT NOT NULL, mount_root TEXT NOT NULL, filesystem TEXT NOT NULL, mount_source TEXT NOT NULL, policy_version INTEGER NOT NULL, policy_generation INTEGER NOT NULL)`,
+		`CREATE TABLE repository_identity (singleton INTEGER PRIMARY KEY CHECK(singleton=1), storage_mode TEXT NOT NULL CHECK(storage_mode IN ('dedicated','directory')), mirror_id TEXT NOT NULL, source_url TEXT NOT NULL, account TEXT NOT NULL, remote_root TEXT NOT NULL, mount_root TEXT NOT NULL, filesystem TEXT NOT NULL, mount_source TEXT NOT NULL, policy_version INTEGER NOT NULL, policy_generation INTEGER NOT NULL)`,
 		`CREATE TABLE entries (path TEXT PRIMARY KEY, kind INTEGER NOT NULL CHECK(kind IN (1,2)), remote_id TEXT NOT NULL, validator TEXT NOT NULL, remote_size INTEGER NOT NULL CHECK(remote_size>=0), remote_size_known INTEGER NOT NULL CHECK(remote_size_known IN (0,1)), remote_checksum TEXT NOT NULL, encrypted INTEGER NOT NULL CHECK(encrypted IN (0,1)), modified_ns INTEGER NOT NULL, observed_ns INTEGER NOT NULL, owned INTEGER NOT NULL CHECK(owned IN (0,1)), digest BLOB NOT NULL CHECK(length(digest) IN (0,32))) WITHOUT ROWID`,
 		`CREATE TABLE scans (id INTEGER PRIMARY KEY, prefix TEXT NOT NULL, generation INTEGER NOT NULL, state INTEGER NOT NULL CHECK(state IN (0,1)), cursor TEXT NOT NULL, started_ns INTEGER NOT NULL, completed_ns INTEGER NOT NULL)`,
 		`CREATE INDEX scans_prefix_generation ON scans(prefix,generation,id)`,
@@ -489,8 +643,8 @@ func createSchema(ctx context.Context, connection *sql.Conn, identity Identity) 
 			return errors.Join(fmt.Errorf("create state schema: %w", err), tx.Rollback())
 		}
 	}
-	if _, err := tx.ExecContext(ctx, `INSERT INTO repository_identity(singleton,mirror_id,source_url,account,remote_root,mount_root,filesystem,mount_source,policy_version,policy_generation) VALUES(1,?,?,?,?,?,?,?,?,?)`,
-		identity.MirrorID, identity.SourceURL, identity.Account, identity.RemoteRoot, identity.MountRoot, identity.Filesystem, identity.MountSource, identity.PolicyVersion, identity.PolicyGeneration); err != nil {
+	if _, err := tx.ExecContext(ctx, `INSERT INTO repository_identity(singleton,storage_mode,mirror_id,source_url,account,remote_root,mount_root,filesystem,mount_source,policy_version,policy_generation) VALUES(1,?,?,?,?,?,?,?,?,?,?)`,
+		identity.Mode, identity.MirrorID, identity.SourceURL, identity.Account, identity.RemoteRoot, identity.MountRoot, identity.Filesystem, identity.MountSource, identity.PolicyVersion, identity.PolicyGeneration); err != nil {
 		return errors.Join(fmt.Errorf("store repository identity: %w", err), tx.Rollback())
 	}
 	if _, err := tx.ExecContext(ctx, `INSERT INTO absence_policy(singleton,enabled,generation) VALUES(1,0,?)`, identity.PolicyGeneration); err != nil {
@@ -508,15 +662,27 @@ func createSchema(ctx context.Context, connection *sql.Conn, identity Identity) 
 	return nil
 }
 
-func checkIdentity(ctx context.Context, connection *sql.Conn, expected Identity) error {
+func checkIdentity(ctx context.Context, connection *sql.Conn, expected Identity, schema int) error {
 	var actual Identity
-	err := connection.QueryRowContext(ctx, `SELECT mirror_id,source_url,account,remote_root,mount_root,filesystem,mount_source,policy_version,policy_generation FROM repository_identity WHERE singleton=1`).Scan(
-		&actual.MirrorID, &actual.SourceURL, &actual.Account, &actual.RemoteRoot, &actual.MountRoot, &actual.Filesystem, &actual.MountSource, &actual.PolicyVersion, &actual.PolicyGeneration)
+	query := `SELECT mirror_id,source_url,account,remote_root,mount_root,filesystem,mount_source,policy_version,policy_generation FROM repository_identity WHERE singleton=1`
+	var err error
+	if schema >= modeTaggedIdentitySchemaVersion {
+		query = `SELECT storage_mode,mirror_id,source_url,account,remote_root,mount_root,filesystem,mount_source,policy_version,policy_generation FROM repository_identity WHERE singleton=1`
+		err = connection.QueryRowContext(ctx, query).Scan(
+			&actual.Mode, &actual.MirrorID, &actual.SourceURL, &actual.Account, &actual.RemoteRoot, &actual.MountRoot, &actual.Filesystem, &actual.MountSource, &actual.PolicyVersion, &actual.PolicyGeneration)
+	} else {
+		err = connection.QueryRowContext(ctx, query).Scan(
+			&actual.MirrorID, &actual.SourceURL, &actual.Account, &actual.RemoteRoot, &actual.MountRoot, &actual.Filesystem, &actual.MountSource, &actual.PolicyVersion, &actual.PolicyGeneration)
+		actual.Mode = config.StorageModeDedicated
+	}
 	if err != nil {
 		return fmt.Errorf("read persisted state identity: %w", err)
 	}
-	if actual.MirrorID != expected.MirrorID || actual.SourceURL != expected.SourceURL || actual.Account != expected.Account || actual.RemoteRoot != expected.RemoteRoot || actual.MountRoot != expected.MountRoot || actual.Filesystem != expected.Filesystem || actual.MountSource != expected.MountSource || actual.PolicyVersion != expected.PolicyVersion {
-		return errors.New("state repository mirror, source, account, root, volume, or policy identity differs")
+	if schema < modeTaggedIdentitySchemaVersion && expected.Mode != config.StorageModeDedicated {
+		return errors.New("state repository predates mode-tagged identity; directory mode cannot use a legacy index")
+	}
+	if actual.Mode != expected.Mode || actual.MirrorID != expected.MirrorID || actual.SourceURL != expected.SourceURL || actual.Account != expected.Account || actual.RemoteRoot != expected.RemoteRoot || actual.MountRoot != expected.MountRoot || actual.Filesystem != expected.Filesystem || actual.MountSource != expected.MountSource || actual.PolicyVersion != expected.PolicyVersion {
+		return errors.New("state repository mode, mirror, source, account, root, volume, or policy identity differs")
 	}
 	return nil
 }
@@ -536,6 +702,11 @@ func checkSchema(ctx context.Context, connection *sql.Conn, version int) error {
 	if version >= 7 {
 		if _, err := connection.ExecContext(ctx, `SELECT last_progress_ns FROM checkpoints LIMIT 0`); err != nil {
 			return fmt.Errorf("verify durable checkpoint progress timestamp: %w", err)
+		}
+	}
+	if version >= modeTaggedIdentitySchemaVersion {
+		if _, err := connection.ExecContext(ctx, `SELECT storage_mode FROM repository_identity LIMIT 0`); err != nil {
+			return fmt.Errorf("verify mode-tagged repository identity: %w", err)
 		}
 	}
 	if err := connection.QueryRowContext(ctx, tableQuery).Scan(&tableCount); err != nil {

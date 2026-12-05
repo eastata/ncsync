@@ -25,7 +25,7 @@ production requirement/operational-case evidence remain open.
   owned discovery transports, and continue waiting on authentication failures.
 - Added `config.ReadSecretFile`: each read is bounded to 64 KiB and requires a
   private regular file. Secret values are not included in its errors.
-- Updated the as-is [architecture](architecture.md). The controller remains
+- Updated the as-is [architecture](../../architecture.md). The controller remains
   disconnected from the CLI; `serve`, `sync-once` and `status` remain unavailable.
 
 ## Contracts and recovery behavior

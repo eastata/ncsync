@@ -4,20 +4,23 @@
 package volume
 
 import (
+	"context"
 	"crypto/sha256"
 	"encoding/hex"
 	"errors"
 	"fmt"
+	"net"
 	"path/filepath"
 
 	"ncsync/internal/config"
 )
 
 var (
-	ErrIdentity    = errors.New("volume identity could not be verified")
-	ErrNotEnrolled = errors.New("volume is not enrolled")
-	ErrUnsupported = errors.New("volume guard is unsupported on this platform")
-	ErrLocked      = errors.New("volume is already held by another writer")
+	ErrIdentity        = errors.New("volume identity could not be verified")
+	ErrNotEnrolled     = errors.New("volume is not enrolled")
+	ErrUnsupported     = errors.New("volume guard is unsupported on this platform")
+	ErrUnsupportedMode = errors.New("storage mode is not supported by runtime operations")
+	ErrLocked          = errors.New("volume is already held by another writer")
 )
 
 // MirrorDescriptor is the already-enrolled, independently validated source and
@@ -26,6 +29,7 @@ type MirrorDescriptor struct {
 	Version       int
 	SchemaVersion int
 	PolicyVersion int
+	Mode          config.StorageMode
 	MirrorID      string
 	SourceURL     string
 	Account       string
@@ -57,25 +61,67 @@ type DirectoryEntry struct {
 	Cookie int64
 }
 
-// Check verifies the mounted volume and its durable enrollment descriptor. It
-// does not create directories, acquire a writer lock, or modify the volume.
+// Check verifies the configured storage and durable enrollment descriptor
+// without creating artifacts or modifying persistent data. Directory mode
+// opens the existing permanent lock and never creates it.
 func Check(generation config.Generation) error {
+	if generation.Storage().Mode == config.StorageModeDirectory {
+		return checkDirectoryVolume(generation)
+	}
+	if err := requireDedicatedMode(generation); err != nil {
+		return err
+	}
 	return checkVolume(generation)
 }
 
 // Enroll explicitly binds an empty mirror/control namespace to the configured
-// remote source and independently provisioned expected volume identity.
+// remote source and selected storage identity.
 func Enroll(generation config.Generation) error {
+	if generation.Storage().Mode == config.StorageModeDirectory {
+		return enrollDirectoryStorage(generation)
+	}
+	if err := requireDedicatedMode(generation); err != nil {
+		return err
+	}
 	return enrollVolume(generation)
+}
+
+func requireDedicatedMode(generation config.Generation) error {
+	if generation.Storage().Mode != config.StorageModeDedicated {
+		return fmt.Errorf("%w: operation requires dedicated storage mode", ErrUnsupportedMode)
+	}
+	return nil
 }
 
 // StatusSocketPath returns the bounded local status endpoint associated with
 // this configured service volume. It contains no source URL, account or secret.
 func StatusSocketPath(generation config.Generation) (string, error) {
+	if err := requireDedicatedMode(generation); err != nil {
+		return "", err
+	}
 	volume := generation.Volume()
 	if volume.Root == "" || volume.Identity == "" {
 		return "", fmt.Errorf("status endpoint requires a configured volume identity")
 	}
 	key := sha256.Sum256([]byte(filepath.Clean(volume.Root) + "\x00" + volume.Identity))
 	return filepath.Join("/run/lock/ncsync", "status-"+hex.EncodeToString(key[:16])+".sock"), nil
+}
+
+// ListenDirectoryStatusEndpoint binds a private status socket beneath the
+// already-validated control directory. The returned cleanup closes the listener
+// and removes only the socket created by this call.
+func ListenDirectoryStatusEndpoint(guard *Guard) (net.Listener, func() error, error) {
+	return listenDirectoryStatusEndpoint(guard)
+}
+
+// DialDirectoryStatusEndpoint connects to the configured directory's private
+// status socket without acquiring its writer lock or creating persistent state.
+func DialDirectoryStatusEndpoint(ctx context.Context, generation config.Generation) (net.Conn, error) {
+	return dialDirectoryStatusEndpoint(ctx, generation)
+}
+
+// ListenStatusSocket creates a protected filesystem-path endpoint under a
+// process-serialized owner-only umask.
+func ListenStatusSocket(path string) (net.Listener, error) {
+	return listenStatusSocket(path)
 }

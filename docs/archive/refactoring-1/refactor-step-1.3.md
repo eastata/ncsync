@@ -19,7 +19,7 @@ acceptance requirements or device-specific evidence.
   readiness checks, fixture upload/verification, restart catch-up and scoped
   teardown in `scripts/integration.sh`.
 - Added `make integration-smoke`, user instructions in
-  [`docs/integration.md`](integration.md), and updated the root Docker run
+  [`docs/integration.md`](../../integration.md), and updated the root Docker run
   example to no longer use the integration-only Compose file.
 
 ## Contracts and decisions

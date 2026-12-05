@@ -14,6 +14,7 @@ import (
 	"ncsync/internal/controller"
 	"ncsync/internal/dav"
 	"ncsync/internal/push"
+	"ncsync/internal/volume"
 )
 
 type fakeHintSource struct {
@@ -21,6 +22,19 @@ type fakeHintSource struct {
 	status  chan bool
 	initial chan error
 	ready   atomic.Bool
+}
+
+func TestSchedulerYieldsStorageSessionFailureToSupervisor(t *testing.T) {
+	err := runScheduler(context.Background(), schedulerOptions{
+		Run: func(context.Context) error {
+			return volume.ErrIdentity
+		},
+		StorageFailure: isStorageSessionFailure,
+		Logger:         slog.New(slog.NewTextHandler(io.Discard, nil)),
+	})
+	if !errors.Is(err, errStorageSessionRecovery) || !errors.Is(err, volume.ErrIdentity) {
+		t.Fatalf("scheduler error = %v, want storage recovery marker and identity cause", err)
+	}
 }
 
 func newFakeHintSource(ready bool, initial error) *fakeHintSource {

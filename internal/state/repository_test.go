@@ -16,6 +16,7 @@ import (
 	"time"
 
 	"modernc.org/sqlite"
+	"ncsync/internal/config"
 	"ncsync/internal/volume"
 )
 
@@ -28,7 +29,11 @@ func TestRepositoryRecordsIdentityAndWideIntegers(t *testing.T) {
 		t.Fatal(err)
 	}
 	var journalMode string
+	var storageMode string
 	var synchronous, cacheSize, schemaVersion, applicationID int
+	if err := repository.db.QueryRowContext(ctx, `SELECT storage_mode FROM repository_identity WHERE singleton=1`).Scan(&storageMode); err != nil {
+		t.Fatal(err)
+	}
 	if err := repository.db.QueryRowContext(ctx, "PRAGMA journal_mode").Scan(&journalMode); err != nil {
 		t.Fatal(err)
 	}
@@ -44,8 +49,8 @@ func TestRepositoryRecordsIdentityAndWideIntegers(t *testing.T) {
 	if err := repository.db.QueryRowContext(ctx, "PRAGMA application_id").Scan(&applicationID); err != nil {
 		t.Fatal(err)
 	}
-	if journalMode != "delete" || synchronous != 2 || cacheSize != -4096 || schemaVersion != repositorySchemaVersion || applicationID != repositoryApplicationID || repository.db.Stats().MaxOpenConnections != 1 {
-		t.Fatalf("SQLite settings: journal=%q synchronous=%d cache=%d schema=%d app=%#x max-conns=%d", journalMode, synchronous, cacheSize, schemaVersion, applicationID, repository.db.Stats().MaxOpenConnections)
+	if journalMode != "delete" || storageMode != string(config.StorageModeDedicated) || synchronous != 2 || cacheSize != -4096 || schemaVersion != repositorySchemaVersion || applicationID != repositoryApplicationID || repository.db.Stats().MaxOpenConnections != 1 {
+		t.Fatalf("SQLite settings: journal=%q mode=%q synchronous=%d cache=%d schema=%d app=%#x max-conns=%d", journalMode, storageMode, synchronous, cacheSize, schemaVersion, applicationID, repository.db.Stats().MaxOpenConnections)
 	}
 	entry := Entry{Path: "large/file", Kind: EntryFile, RemoteID: "remote-1", Validator: "etag-1", RemoteSize: 1<<50 + 17, ModifiedUnixNano: 1<<60 + 3, ObservedUnixNano: 1<<60 + 4, Owned: true, Digest: make([]byte, 32)}
 	if err := repository.PutEntry(ctx, entry); err != nil {
@@ -146,6 +151,167 @@ func TestRepositoryRecordsIdentityAndWideIntegers(t *testing.T) {
 	}
 }
 
+func TestInspectionRepositoryIsExistingOnlyAndReadOnly(t *testing.T) {
+	ctx := context.Background()
+	storage := newTestStorage(t)
+	identity := testIdentity()
+	writer, err := openRepository(storage, identity, Options{})
+	if err != nil {
+		t.Fatal(err)
+	}
+	if err := writer.PutWork(ctx, Work{Path: "inspection/file", Kind: int(EntryFile), State: WorkContent, DueNS: 1}); err != nil {
+		t.Fatal(err)
+	}
+	if err := writer.Close(); err != nil {
+		t.Fatal(err)
+	}
+
+	indexPath := filepath.Join(storage.root, "control", "index.sqlite")
+	before, err := os.ReadFile(indexPath)
+	if err != nil {
+		t.Fatal(err)
+	}
+	inspection, err := openInspectionRepositoryAt(storage, identity, Options{}, legacyGeneration)
+	if err != nil {
+		t.Fatalf("open existing repository for inspection: %v", err)
+	}
+	hasWork, err := inspection.HasWork(ctx)
+	if err != nil || !hasWork {
+		t.Fatalf("inspect durable work = %v, err=%v", hasWork, err)
+	}
+	if _, err := inspection.db.ExecContext(ctx, `DELETE FROM work`); err == nil {
+		t.Fatal("inspection SQLite connection accepted a write")
+	}
+	if err := inspection.Close(); err != nil {
+		t.Fatal(err)
+	}
+	after, err := os.ReadFile(indexPath)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if !bytes.Equal(before, after) {
+		t.Fatal("inspection changed the state index")
+	}
+	entries, err := os.ReadDir(filepath.Join(storage.root, "control"))
+	if err != nil {
+		t.Fatal(err)
+	}
+	if len(entries) != 1 || entries[0].Name() != "index.sqlite" {
+		t.Fatalf("inspection created or left state artifacts: %v", entries)
+	}
+}
+
+func TestInspectionRejectsSQLiteRecoveryArtifactsWithoutChanges(t *testing.T) {
+	storage := newTestStorage(t)
+	path := filepath.Join(storage.root, "control", "index.sqlite-journal")
+	want := []byte("pending-recovery")
+	if err := os.WriteFile(path, want, 0o600); err != nil {
+		t.Fatal(err)
+	}
+	if err := rejectInspectionRecoveryArtifacts(storage, legacyGeneration); err == nil {
+		t.Fatal("inspection accepted a pending SQLite journal")
+	}
+	got, err := os.ReadFile(path)
+	if err != nil || !bytes.Equal(got, want) {
+		t.Fatalf("inspection altered pending SQLite journal: data=%q err=%v", got, err)
+	}
+}
+
+func TestDirectoryRepositoryIdentityRoundTripsWithoutMountBinding(t *testing.T) {
+	ctx := context.Background()
+	identity := testIdentity()
+	identity.Mode = config.StorageModeDirectory
+	identity.MountRoot, identity.Filesystem, identity.MountSource = "", "", ""
+	descriptor := volume.MirrorDescriptor{
+		Mode: identity.Mode, MirrorID: identity.MirrorID, SourceURL: identity.SourceURL,
+		Account: identity.Account, RemoteRoot: identity.RemoteRoot, PolicyVersion: int(identity.PolicyVersion),
+	}
+	if got := identityFromEnrolledMirror(descriptor, identity.PolicyGeneration); got != identity {
+		t.Fatalf("directory descriptor identity = %+v, want %+v", got, identity)
+	}
+	storage := newTestStorage(t)
+	repository, err := openRepository(storage, identity, Options{})
+	if err != nil {
+		t.Fatal(err)
+	}
+	var mode, mountRoot, filesystem, mountSource string
+	if err := repository.db.QueryRowContext(ctx, `SELECT storage_mode,mount_root,filesystem,mount_source FROM repository_identity WHERE singleton=1`).
+		Scan(&mode, &mountRoot, &filesystem, &mountSource); err != nil {
+		t.Fatal(err)
+	}
+	if mode != string(config.StorageModeDirectory) || mountRoot != "" || filesystem != "" || mountSource != "" {
+		t.Fatalf("persisted directory identity fabricated mount binding: mode=%q mount=%q filesystem=%q source=%q", mode, mountRoot, filesystem, mountSource)
+	}
+	if err := repository.Close(); err != nil {
+		t.Fatal(err)
+	}
+	reopened, err := openRepository(storage, identity, Options{})
+	if err != nil {
+		t.Fatalf("reopen directory identity: %v", err)
+	}
+	if got := reopened.Identity(); got != identity {
+		t.Fatalf("reopened identity = %+v, want %+v", got, identity)
+	}
+	if err := reopened.Close(); err != nil {
+		t.Fatal(err)
+	}
+	if err := rebuildRepository(ctx, storage, identity, func(context.Context, *string, int) ([]Entry, bool, error) {
+		return []Entry{{Path: "rebuilt", Kind: EntryFile, RemoteID: "source-object"}}, true, nil
+	}, Options{}); err != nil {
+		t.Fatalf("rebuild directory identity repository: %v", err)
+	}
+	rebuilt, err := openRepository(storage, identity, Options{})
+	if err != nil {
+		t.Fatalf("reopen rebuilt directory identity: %v", err)
+	}
+	if entry, found, err := rebuilt.GetEntry(ctx, "rebuilt"); err != nil || !found || entry.RemoteID != "source-object" {
+		t.Fatalf("rebuilt directory repository entry = %+v found=%t err=%v", entry, found, err)
+	}
+	if err := rebuilt.Close(); err != nil {
+		t.Fatal(err)
+	}
+
+	dedicated := identity
+	dedicated.Mode = config.StorageModeDedicated
+	dedicated.MountRoot, dedicated.Filesystem, dedicated.MountSource = "/", "ext4", "/dev/example"
+	if _, err := openRepository(storage, dedicated, Options{}); err == nil {
+		t.Fatal("directory repository accepted a dedicated-mode identity")
+	}
+	invalidDirectory := identity
+	invalidDirectory.MountRoot = "/"
+	if err := validateIdentity(invalidDirectory); err == nil {
+		t.Fatal("directory identity accepted fabricated mount binding")
+	}
+}
+
+func TestFirstIndexPreflightPreservesEnrollmentArtifactsAndRejectsPartialIndex(t *testing.T) {
+	storage := newTestStorage(t)
+	for path, data := range map[string]string{
+		filepath.Join(storage.root, ".ncsync.lock"):            "permanent lock",
+		filepath.Join(storage.root, "control", "volume.json"):  `{"mode":"directory","mirror_id":"AAAAAAAAAAAAAAAAAAAAAA"}`,
+		filepath.Join(storage.root, "control", "probe-record"): "completed enrollment probe",
+	} {
+		if err := os.WriteFile(path, []byte(data), 0o600); err != nil {
+			t.Fatal(err)
+		}
+	}
+	if err := ensureNoStateArtifacts(storage); err != nil {
+		t.Fatalf("valid enrollment artifacts blocked first-index preflight: %v", err)
+	}
+
+	partial := []byte("preserve partial repository evidence")
+	partialPath := filepath.Join(storage.root, "control", v8Generation)
+	if err := os.WriteFile(partialPath, partial, 0o600); err != nil {
+		t.Fatal(err)
+	}
+	if err := ensureNoStateArtifacts(storage); err == nil {
+		t.Fatal("partial state generation did not block first-index initialization")
+	}
+	if got, err := os.ReadFile(partialPath); err != nil || !bytes.Equal(got, partial) {
+		t.Fatalf("partial state evidence changed: %q err=%v", got, err)
+	}
+}
+
 func TestRepositoryAcceptsDemandScaledSQLiteCacheTarget(t *testing.T) {
 	storage := newTestStorage(t)
 	repository, err := openRepository(storage, testIdentity(), Options{CacheKiB: 32 * 1024})
@@ -237,14 +403,57 @@ func TestMigrateV5AddsIndependentAuditProgressGeneration(t *testing.T) {
 	if err := repository.Migrate(ctx); err != nil {
 		t.Fatal(err)
 	}
-	if repository.name != v7Generation {
-		t.Fatalf("migrated generation = %q, want %q", repository.name, v7Generation)
+	if repository.name != v8Generation {
+		t.Fatalf("migrated generation = %q, want %q", repository.name, v8Generation)
 	}
 	for _, kind := range []int{AuditLocal, AuditRemote} {
 		progress, err := repository.GetAuditProgress(ctx, kind)
 		if err != nil || progress.Kind != kind || progress.CursorValid || progress.LastComplete != 0 {
 			t.Fatalf("new audit progress kind %d = %+v, %v", kind, progress, err)
 		}
+	}
+	if err := repository.Close(); err != nil {
+		t.Fatal(err)
+	}
+}
+
+func TestMigrateV7PublishesModeTaggedIdentityGeneration(t *testing.T) {
+	ctx := context.Background()
+	storage := newTestStorage(t)
+	repository, err := openRepository(storage, testIdentity(), Options{})
+	if err != nil {
+		t.Fatal(err)
+	}
+	for _, statement := range []string{
+		`CREATE TABLE repository_identity_v7 (singleton INTEGER PRIMARY KEY CHECK(singleton=1), mirror_id TEXT NOT NULL, source_url TEXT NOT NULL, account TEXT NOT NULL, remote_root TEXT NOT NULL, mount_root TEXT NOT NULL, filesystem TEXT NOT NULL, mount_source TEXT NOT NULL, policy_version INTEGER NOT NULL, policy_generation INTEGER NOT NULL)`,
+		`INSERT INTO repository_identity_v7(singleton,mirror_id,source_url,account,remote_root,mount_root,filesystem,mount_source,policy_version,policy_generation) SELECT singleton,mirror_id,source_url,account,remote_root,mount_root,filesystem,mount_source,policy_version,policy_generation FROM repository_identity`,
+		`DROP TABLE repository_identity`,
+		`ALTER TABLE repository_identity_v7 RENAME TO repository_identity`,
+		`PRAGMA user_version=7`,
+	} {
+		if _, err := repository.db.ExecContext(ctx, statement); err != nil {
+			t.Fatal(err)
+		}
+	}
+	if err := repository.Close(); err != nil {
+		t.Fatal(err)
+	}
+	repository, err = openRepository(storage, testIdentity(), Options{})
+	if err != nil {
+		t.Fatal(err)
+	}
+	if err := repository.Migrate(ctx); err != nil {
+		t.Fatal(err)
+	}
+	if repository.name != v8Generation {
+		t.Fatalf("migrated generation = %q, want %q", repository.name, v8Generation)
+	}
+	var mode string
+	if err := repository.db.QueryRowContext(ctx, `SELECT storage_mode FROM repository_identity WHERE singleton=1`).Scan(&mode); err != nil {
+		t.Fatal(err)
+	}
+	if mode != string(config.StorageModeDedicated) {
+		t.Fatalf("migrated repository mode = %q, want dedicated", mode)
 	}
 	if err := repository.Close(); err != nil {
 		t.Fatal(err)
@@ -411,7 +620,7 @@ func TestMigrateV2AddsTransferMetadataAndTreatsOldZeroSizesAsUnknown(t *testing.
 	if err := repository.Migrate(ctx); err != nil {
 		t.Fatal(err)
 	}
-	if repository.name != v7Generation {
+	if repository.name != v8Generation {
 		t.Fatalf("migrated generation = %q", repository.name)
 	}
 	for path, wantKnown := range map[string]bool{"old-empty": false, "old-sized": true} {
@@ -552,8 +761,8 @@ func TestSchemaV6MigrationGivesExistingCheckpointsGracePeriod(t *testing.T) {
 	if err != nil || !found || got.ProgressUnixNS < time.Now().Add(-time.Minute).UnixNano() || got.ProgressUnixNS > time.Now().Add(time.Minute).UnixNano() {
 		t.Fatalf("migrated checkpoint grace timestamp = %+v found=%t err=%v", got, found, err)
 	}
-	if repository.name != v7Generation {
-		t.Fatalf("migrated generation = %q, want %q", repository.name, v7Generation)
+	if repository.name != v8Generation {
+		t.Fatalf("migrated generation = %q, want %q", repository.name, v8Generation)
 	}
 }
 
@@ -951,7 +1160,7 @@ func TestV3MigrationAddsPersistedAbsenceHoldPolicy(t *testing.T) {
 	if err := repository.db.QueryRowContext(ctx, `SELECT enabled,generation FROM absence_policy WHERE singleton=1`).Scan(&enabled, &generation); err != nil {
 		t.Fatal(err)
 	}
-	if version != repositorySchemaVersion || repository.name != v7Generation || enabled != 0 || generation != testIdentity().PolicyGeneration {
+	if version != repositorySchemaVersion || repository.name != v8Generation || enabled != 0 || generation != testIdentity().PolicyGeneration {
 		t.Fatalf("migrated deletion policy: schema=%d generation=%q enabled=%d policy-generation=%d", version, repository.name, enabled, generation)
 	}
 	if _, err := repository.db.ExecContext(ctx, `SELECT bulk_hold,delete_after_ns FROM absence_candidates LIMIT 0`); err != nil {
@@ -1484,7 +1693,7 @@ func TestRepositoryMigrationPublishesValidatedGenerationAndCompacts(t *testing.T
 	if err := repository.Migrate(ctx); err != nil {
 		t.Fatal(err)
 	}
-	if repository.name != v7Generation {
+	if repository.name != v8Generation {
 		t.Fatalf("active migrated generation = %q", repository.name)
 	}
 	var version, vacuumMode int
@@ -2380,6 +2589,7 @@ func (f *testStorageFile) Close() error {
 
 func testIdentity() Identity {
 	return Identity{
+		Mode:             config.StorageModeDedicated,
 		MirrorID:         "AAAAAAAAAAAAAAAAAAAAAA",
 		SourceURL:        "https://cloud.example/remote.php/dav",
 		Account:          "account",

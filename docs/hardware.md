@@ -19,7 +19,7 @@ or cores belong to ncsync. See [Pi specifications](https://www.raspberrypi.com/n
 The [CAP requirements](requirements.md#cap--supported-workload-and-minimum-allocation)
 describe a 4 TiB mixed mirror, 200,000 small files and files up to 4 GiB at
 256 MiB/one logical CPU without swap as design targets, not measured full-scale
-support. Stage 6 reviews short, bounded representative workloads. The default
+support. Bounded workloads provide only limited evidence. The default
 memory budget is 1 GiB and network bandwidth is unlimited; optional settings
 restrict resource use. A Go soft memory limit is not a container hard limit;
 include charged file cache and runtime overhead in measurements.
@@ -33,13 +33,31 @@ without claiming untested filesystems or full-scale performance.
 ## Deployment and testing
 
 The container must not depend on a shell, root, a writable container root or a
-Docker CLI at runtime. Mount identity, filesystem locking, same-filesystem rename,
-durability, permissions, non-root access and boot ordering matter. The current
-runtime requires a filesystem-root mount rather than a bind-mounted subdirectory;
-see [current architecture](architecture.md). Shared-filesystem subdirectories are
-the subject of a [future refactor](refactor-shared-storage.md).
+Docker CLI at runtime. Same-filesystem rename, checked file/directory sync,
+advisory exclusion, private permissions, non-root access and usable replay object
+identities are required in both target [storage modes](requirements.md#sto--explicit-storage-modes-and-assurance):
 
-Physical-device tests are waived for the current milestone because no dedicated
-Pi test disk is available. The systemd recipe is reviewed but not installed or
-exercised on the Pi. Stage 6 records untested Pi filesystem, physical-failure,
-boot and long-run behavior rather than extrapolating from Mac/Linux fixtures.
+- **Dedicated:** an independently verified filesystem-root mount, dedicated
+  allocation and filesystem-wide cooperative exclusion through a host-shared
+  protected lock directory. The supervisor owns mount provisioning/availability.
+- **Directory:** an existing persistent writable allocated tree, including a
+  subdirectory inside a volume or bind mount. Runtime requires no device control,
+  privileged operations, mount token or host lock mount; a private same-root
+  advisory lock still excludes duplicate service writers. Host provisioning may
+  grant access without service ownership of the root/parents. The host owns
+  persistence, mount availability, non-overlap and reader traversal permissions.
+  Shared byte/inode headroom is advisory; unrelated users or quotas can consume it.
+
+The initial directory target is local POSIX Linux-backed storage, not NFS/SMB,
+FUSE, arbitrary filesystems or native macOS execution. Docker Desktop host shares
+need separate observed evidence; API probe success is not physical flush proof.
+Readers should receive only a read-only mapping of published `mirror/`, without
+private `control/`. Only ncsync writes its allocated tree.
+
+These storage modes are implemented for Linux runtime use. The
+[current architecture](architecture.md) and [requirements](requirements.md)
+describe their distinct assurance contracts. Directory mode does not establish
+physical backing identity, exclusive free capacity or hidden-overlap detection.
+
+Pi filesystem, physical-failure, boot, systemd and long-run behavior are
+unverified; Mac/Linux fixtures do not establish device behavior.

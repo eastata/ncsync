@@ -15,6 +15,43 @@ import (
 	"ncsync/internal/config"
 )
 
+type staticRootPolicy struct{ err error }
+
+func (p staticRootPolicy) revalidateRoot(*Guard) error { return p.err }
+
+func TestGuardValiditySeparatesValidatedSessionFromWriterExclusion(t *testing.T) {
+	root, err := os.Open(t.TempDir())
+	if err != nil {
+		t.Fatal(err)
+	}
+	t.Cleanup(func() { _ = root.Close() })
+
+	guard := &Guard{rootFD: root, policy: staticRootPolicy{}, writerExclusionHeld: true}
+	if err := guard.validateSessionLocked(false); !errors.Is(err, ErrIdentity) {
+		t.Fatalf("unvalidated session error = %v, want ErrIdentity", err)
+	}
+
+	guard = &Guard{rootFD: root, policy: staticRootPolicy{}, sessionValidated: true}
+	if err := guard.validateSessionLocked(true); !errors.Is(err, ErrLocked) {
+		t.Fatalf("missing writer exclusion error = %v, want ErrLocked", err)
+	}
+
+	guard.writerExclusionHeld = true
+	if err := guard.validateSessionLocked(true); !errors.Is(err, ErrLocked) {
+		t.Fatalf("writer flag without lock handle error = %v, want ErrLocked", err)
+	}
+
+	lock, err := os.CreateTemp(t.TempDir(), "writer-lock")
+	if err != nil {
+		t.Fatal(err)
+	}
+	t.Cleanup(func() { _ = lock.Close() })
+	guard.lockFD = lock
+	if err := guard.validateSessionLocked(true); err != nil {
+		t.Fatalf("validated session with held writer exclusion: %v", err)
+	}
+}
+
 func TestParseMountInfoEscapedFields(t *testing.T) {
 	line := `41 24 8:17 /sub\040tree /srv/nc\040volume rw,nosuid shared:3 - ext4 /dev/disk/by-id/test\040disk rw`
 	mounted, err := parseMountInfoLine(line)
@@ -190,6 +227,7 @@ func TestDescriptorWriteIsDurableAndCanonical(t *testing.T) {
 		Version:       descriptorVersion,
 		SchemaVersion: descriptorSchema,
 		PolicyVersion: descriptorPolicy,
+		Mode:          string(config.StorageModeDedicated),
 		MirrorID:      "random-mirror-id",
 		SourceURL:     "https://cloud.example.test",
 		Account:       "alice",
@@ -263,9 +301,9 @@ func TestCheckOnOrdinaryDirectoryRejectsBeforeCreatingAnything(t *testing.T) {
 	root := t.TempDir()
 	configPath := filepath.Join(t.TempDir(), "ncsync.json")
 	contents := strings.ReplaceAll(`{
-  "schema_version": 1,
+  "schema_version": 2,
   "source": {"url":"https://cloud.example.test", "account":"alice", "root":"Documents", "secret_file":"/run/secrets/nc"},
-  "volume": {"root":"/srv/ncsync", "identity":"/dev/disk/by-uuid/expected"}
+  "storage": {"mode":"dedicated", "root":"/srv/ncsync", "mount_identity":"/dev/disk/by-uuid/expected"}
 }`, "/srv/ncsync", root)
 	if err := os.WriteFile(configPath, []byte(contents), 0o600); err != nil {
 		t.Fatal(err)
@@ -727,9 +765,9 @@ func loadVolumeTestGeneration(t *testing.T, root, identity, account string) conf
 	t.Helper()
 	configPath := filepath.Join(t.TempDir(), "ncsync.json")
 	contents := strings.ReplaceAll(`{
-  "schema_version": 1,
+  "schema_version": 2,
   "source": {"url":"https://cloud.example.test", "account":"alice", "root":"Documents", "secret_file":"/run/secrets/nc"},
-  "volume": {"root":"/srv/ncsync", "identity":"/dev/disk/by-uuid/example"}
+  "storage": {"mode":"dedicated", "root":"/srv/ncsync", "mount_identity":"/dev/disk/by-uuid/example"}
 }`, "/srv/ncsync", root)
 	contents = strings.ReplaceAll(contents, "/dev/disk/by-uuid/example", identity)
 	contents = strings.ReplaceAll(contents, `"account":"alice"`, `"account":"`+account+`"`)

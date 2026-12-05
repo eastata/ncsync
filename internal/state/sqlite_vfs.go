@@ -38,9 +38,12 @@ func (r *registeredVFS) Close() error {
 	return r.fs.Close()
 }
 
-func openSQLite(vfsName, databaseName string, cacheKiB int, confined *indexVFS) (*sql.DB, error) {
+func openSQLite(vfsName, databaseName string, cacheKiB int, confined *indexVFS, readOnly bool) (*sql.DB, error) {
 	query := url.Values{}
 	query.Set("vfs", vfsName)
+	if readOnly {
+		query.Set("mode", "ro")
+	}
 	query.Set("_defensive", "1")
 	query.Set("_pragma", fmt.Sprintf("cache_size=-%d", cacheKiB))
 	query.Add("_pragma", "mmap_size=0")
@@ -59,6 +62,7 @@ func openSQLite(vfsName, databaseName string, cacheKiB int, confined *indexVFS) 
 
 type indexVFS struct {
 	storage  storageAccess
+	readOnly bool
 	mu       sync.Mutex
 	closeErr error
 }
@@ -99,6 +103,9 @@ func (v *indexVFS) Open(name string, flags sqlitevfs.OpenFlag) (sqlitevfs.File, 
 		return nil, 0, err
 	}
 	openFlags := 0
+	if v.readOnly && (flags&sqlitevfs.OpenReadOnly == 0 || flags&sqlitevfs.OpenCreate != 0 || flags&sqlitevfs.OpenExclusive != 0) {
+		return nil, 0, errors.New("inspection SQLite VFS refuses writable or creating opens")
+	}
 	if flags&sqlitevfs.OpenReadOnly != 0 {
 		openFlags |= os.O_RDONLY
 	} else if flags&sqlitevfs.OpenReadWrite != 0 {
@@ -127,7 +134,7 @@ func (v *indexVFS) Open(name string, flags sqlitevfs.OpenFlag) (sqlitevfs.File, 
 	if flags&sqlitevfs.OpenReadOnly != 0 {
 		actual = sqlitevfs.OpenReadOnly
 	}
-	return &indexFile{file: file, owner: v}, actual, nil
+	return &indexFile{file: file, owner: v, readOnly: v.readOnly}, actual, nil
 }
 
 func sqliteRelativeName(name string) (string, error) {
@@ -148,6 +155,9 @@ func sqliteRelativeName(name string) (string, error) {
 }
 
 func (v *indexVFS) Delete(name string, syncDir bool) error {
+	if v.readOnly {
+		return errors.New("inspection SQLite VFS refuses deletion")
+	}
 	relative, err := sqliteRelativeName(name)
 	if err != nil {
 		v.recordCloseError(fmt.Errorf("confine SQLite delete name: %w", err))
@@ -166,6 +176,9 @@ func (v *indexVFS) Delete(name string, syncDir bool) error {
 }
 
 func (v *indexVFS) Access(name string, flags sqlitevfs.AccessFlag) (bool, error) {
+	if v.readOnly && flags == sqlitevfs.AccessReadWrite {
+		return false, nil
+	}
 	relative, err := sqliteRelativeName(name)
 	if err != nil {
 		v.recordCloseError(fmt.Errorf("confine SQLite access name: %w", err))
@@ -189,8 +202,9 @@ func (v *indexVFS) Access(name string, flags sqlitevfs.AccessFlag) (bool, error)
 }
 
 type indexFile struct {
-	file  storageFile
-	owner *indexVFS
+	file     storageFile
+	owner    *indexVFS
+	readOnly bool
 }
 
 func (f *indexFile) ReadAt(p []byte, off int64) (int, error) {
@@ -202,18 +216,27 @@ func (f *indexFile) ReadAt(p []byte, off int64) (int, error) {
 }
 
 func (f *indexFile) WriteAt(p []byte, off int64) (int, error) {
+	if f.readOnly {
+		return 0, errors.New("inspection SQLite file is read-only")
+	}
 	n, err := f.file.WriteAt(p, off)
 	f.owner.recordCloseError(err)
 	return n, err
 }
 
 func (f *indexFile) Truncate(size int64) error {
+	if f.readOnly {
+		return errors.New("inspection SQLite file is read-only")
+	}
 	err := f.file.Truncate(size)
 	f.owner.recordCloseError(err)
 	return err
 }
 
 func (f *indexFile) Sync(sqlitevfs.SyncFlag) error {
+	if f.readOnly {
+		return errors.New("inspection SQLite file is read-only")
+	}
 	if err := f.file.Sync(); err != nil {
 		f.owner.recordCloseError(err)
 		return err

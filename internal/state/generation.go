@@ -13,6 +13,7 @@ import (
 	"strings"
 	"time"
 
+	"ncsync/internal/config"
 	"ncsync/internal/volume"
 )
 
@@ -24,6 +25,7 @@ const (
 	v5Generation         = "index-v5.sqlite"
 	v6Generation         = "index-v6.sqlite"
 	v7Generation         = "index-v7.sqlite"
+	v8Generation         = "index-v8.sqlite"
 	rebuildGeneration    = "index-rebuild.sqlite"
 	rebuildAlternate     = "index-rebuild-next.sqlite"
 	activeFile           = "control/index.active"
@@ -61,7 +63,7 @@ type CompactionResult struct {
 }
 
 func sqliteDatabaseNames() []string {
-	return []string{sqliteDatabaseName, "ncsync-index-v2.sqlite", "ncsync-index-v3.sqlite", "ncsync-index-v4.sqlite", "ncsync-index-v5.sqlite", "ncsync-index-v6.sqlite", "ncsync-index-v7.sqlite", "ncsync-index-rebuild.sqlite", "ncsync-index-rebuild-next.sqlite"}
+	return []string{sqliteDatabaseName, "ncsync-index-v2.sqlite", "ncsync-index-v3.sqlite", "ncsync-index-v4.sqlite", "ncsync-index-v5.sqlite", "ncsync-index-v6.sqlite", "ncsync-index-v7.sqlite", "ncsync-index-v8.sqlite", "ncsync-index-rebuild.sqlite", "ncsync-index-rebuild-next.sqlite"}
 }
 
 func validSQLiteName(name string) bool {
@@ -74,7 +76,7 @@ func validSQLiteName(name string) bool {
 }
 
 func validGenerationName(name string) bool {
-	return name == legacyGeneration || name == v2Generation || name == v3Generation || name == v4Generation || name == v5Generation || name == v6Generation || name == v7Generation || name == rebuildGeneration || name == rebuildAlternate
+	return name == legacyGeneration || name == v2Generation || name == v3Generation || name == v4Generation || name == v5Generation || name == v6Generation || name == v7Generation || name == v8Generation || name == rebuildGeneration || name == rebuildAlternate
 }
 
 func activeGeneration(storage storageAccess) (string, error) {
@@ -278,7 +280,7 @@ func ensureNoStateArtifacts(storage storageAccess) error {
 			return fmt.Errorf("state artifact %q already exists; refusing first-index initialization", name)
 		}
 	}
-	for _, name := range []string{legacyGeneration, v2Generation, v3Generation, v4Generation, v5Generation, v6Generation, v7Generation, rebuildGeneration, rebuildAlternate} {
+	for _, name := range []string{legacyGeneration, v2Generation, v3Generation, v4Generation, v5Generation, v6Generation, v7Generation, v8Generation, rebuildGeneration, rebuildAlternate} {
 		base := "control/" + name
 		for _, artifact := range []string{base, base + "-journal", base + "-wal", base + "-shm"} {
 			file, err := storage.openFile(artifact, os.O_RDONLY, 0)
@@ -421,6 +423,12 @@ func (r *Repository) Migrate(ctx context.Context) error {
 	}
 	if version == 6 {
 		if err := r.migrateV6ToV7(ctx); err != nil {
+			return err
+		}
+		return r.Migrate(ctx)
+	}
+	if version == 7 {
+		if err := r.migrateV7ToV8(ctx); err != nil {
 			return err
 		}
 		return r.Migrate(ctx)
@@ -983,8 +991,98 @@ func (r *Repository) migrateV6ToV7(ctx context.Context) error {
 	return r.reopenActive(v7Generation)
 }
 
+// migrateV7ToV8 binds the previously dedicated-only repository identity to an
+// explicit storage mode. Existing schema-7 indexes predate directory mode, so
+// only a validated dedicated identity may inherit the mode during this upgrade.
+func (r *Repository) migrateV7ToV8(ctx context.Context) error {
+	if r.identity.Mode != config.StorageModeDedicated {
+		return errors.New("schema-7 repository cannot be migrated as directory mode")
+	}
+	if err := checkGenerationReserve(r.access); err != nil {
+		return err
+	}
+	exists, err := generationExists(r.access, v8Generation)
+	if err != nil {
+		return err
+	}
+	if exists {
+		return errors.New("unowned v8 generation artifact exists; preserving it and blocking migration")
+	}
+	record := maintenanceRecord{Version: 1, Operation: "migration", From: r.name, To: v8Generation, MirrorID: r.identity.MirrorID}
+	if err := writeMaintenance(r.access, record); err != nil {
+		return err
+	}
+	if err := r.access.revalidate(); err != nil {
+		return err
+	}
+	if _, err := r.db.ExecContext(ctx, "VACUUM INTO 'ncsync-index-v8.sqlite'"); err != nil {
+		return fmt.Errorf("copy schema v7 into a mode-tagged identity generation: %w", errors.Join(err, r.storage.drainErrors()))
+	}
+	candidate, err := openRepositoryAt(r.access, r.identity, r.options, v8Generation)
+	if err != nil {
+		return fmt.Errorf("open mode-tagged identity migration candidate: %w", err)
+	}
+	var migrationErr error
+	hasMode, err := hasColumn(ctx, candidate.db, "repository_identity", "storage_mode")
+	if err != nil {
+		migrationErr = err
+	} else if !hasMode {
+		if _, err := candidate.db.ExecContext(ctx, `ALTER TABLE repository_identity ADD COLUMN storage_mode TEXT NOT NULL DEFAULT 'dedicated' CHECK(storage_mode IN ('dedicated','directory'))`); err != nil {
+			migrationErr = fmt.Errorf("add mode-tagged repository identity: %w", errors.Join(err, candidate.storage.drainErrors()))
+		}
+	}
+	if migrationErr == nil {
+		var mode config.StorageMode
+		if err := candidate.db.QueryRowContext(ctx, `SELECT storage_mode FROM repository_identity WHERE singleton=1`).Scan(&mode); err != nil {
+			migrationErr = fmt.Errorf("read migrated repository storage mode: %w", err)
+		} else if mode != config.StorageModeDedicated {
+			migrationErr = errors.New("schema-7 repository identity is not dedicated; preserving the migration source")
+		}
+	}
+	if migrationErr == nil {
+		if _, err := candidate.db.ExecContext(ctx, fmt.Sprintf("PRAGMA user_version=%d", modeTaggedIdentitySchemaVersion)); err != nil {
+			migrationErr = fmt.Errorf("mark mode-tagged identity schema version: %w", err)
+		}
+	}
+	if migrationErr == nil {
+		connection, err := candidate.db.Conn(ctx)
+		if err != nil {
+			migrationErr = err
+		} else {
+			migrationErr = checkSchema(ctx, connection, repositorySchemaVersion)
+			migrationErr = errors.Join(migrationErr, connection.Close())
+		}
+	}
+	if migrationErr == nil {
+		migrationErr = checkGenerationSize(candidate.db)
+	}
+	if migrationErr == nil {
+		migrationErr = quickCheck(candidate.db)
+	}
+	if closeErr := candidate.Close(); closeErr != nil {
+		migrationErr = errors.Join(migrationErr, closeErr)
+	}
+	if migrationErr != nil {
+		return migrationErr
+	}
+	if err := r.access.revalidate(); err != nil {
+		return err
+	}
+	if err := r.access.syncDirectory("control"); err != nil {
+		return fmt.Errorf("sync mode-tagged identity generation namespace: %w", err)
+	}
+	if err := writeActiveGeneration(r.access, v8Generation); err != nil {
+		active, activeErr := activeGeneration(r.access)
+		if active == v8Generation || activeErr != nil {
+			return errors.Join(err, r.Close())
+		}
+		return err
+	}
+	return r.reopenActive(v8Generation)
+}
+
 func hasColumn(ctx context.Context, db *sql.DB, table, column string) (found bool, retErr error) {
-	if table != "entries" && table != "scan_observations" && table != "absence_candidates" && table != "checkpoints" {
+	if table != "entries" && table != "scan_observations" && table != "absence_candidates" && table != "checkpoints" && table != "repository_identity" {
 		return false, errors.New("unsupported state table in schema migration")
 	}
 	rows, err := db.QueryContext(ctx, "PRAGMA table_info("+table+")")

@@ -120,10 +120,11 @@ type Manager struct {
 }
 
 // NewManager validates/creates the private staging namespace under a retained
-// verified volume guard. The guard and repository remain owned by the caller.
+// storage guard for either validated storage mode. The guard and repository
+// remain owned by the caller.
 func NewManager(guard *volume.Guard, repository *state.Repository, admission *resource.Admission, policy Policy) (*Manager, error) {
 	if guard == nil || repository == nil || admission == nil {
-		return nil, errors.New("staging requires a verified volume, repository and shared admission")
+		return nil, errors.New("staging requires a validated storage guard, repository and shared admission")
 	}
 	return newManager(guardedStorage{guard: guard}, repository, admission, policy)
 }
@@ -187,8 +188,9 @@ func (m *Manager) Create(ctx context.Context, owner Owner, expectedBytes int64) 
 			continue
 		}
 		if err != nil {
+			deleteErr := m.checkpoints.DeleteCheckpoint(context.WithoutCancel(ctx), owner.Path, name)
 			reservation.Close()
-			return nil, fmt.Errorf("create private staging artifact: %w", err)
+			return nil, errors.Join(fmt.Errorf("create private staging artifact: %w", err), deleteErr)
 		}
 		artifact := &Artifact{manager: m, owner: owner, name: name, file: opened, reservation: reservation, reservedThrough: expectedBytes, writable: true}
 		reservation.consumeInode()
