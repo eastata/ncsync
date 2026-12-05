@@ -1,5 +1,5 @@
 ---
-description: Executes one explicitly selected refactoring-2 step for one narrow-context round and writes a durable handoff.
+description: Historical refactoring-2 worker; the completed plan is archived.
 mode: subagent
 model: openai/gpt-6-luna-flex
 ---

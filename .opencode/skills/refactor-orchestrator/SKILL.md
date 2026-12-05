@@ -1,9 +1,13 @@
 ---
 name: refactor-orchestrator
-description: Orchestrate docs/refactor.md one step at a time in fresh OpenCode subagent sessions, resuming bounded checkpoints and stopping for blockers or loops.
+description: Historical orchestration workflow for the completed and archived refactoring-2 plan.
 ---
 
 # Refactoring orchestrator
+
+**Archived:** Refactoring 2 is complete and has no eligible steps. If invoked,
+report completion and stop; do not execute the historical workflow below. The
+records are in `docs/archive/refactoring-2/`.
 
 Use only when the user explicitly asks to orchestrate the refactoring plan.
 That request authorizes this session to invoke successive eligible IDs; it does

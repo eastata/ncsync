@@ -1,9 +1,13 @@
 ---
 name: refactor-step
-description: Execute or resume exactly one selected docs/refactor.md refactoring-2 step in one narrow-context round; write its handoff and report the gate result.
+description: Historical workflow for a single refactoring-2 step; the completed plan is archived.
 ---
 
 # One refactoring step, one round
+
+**Archived:** Refactoring 2 is complete and has no eligible steps. If invoked,
+report completion and stop; do not execute the historical workflow below. The
+records are in `docs/archive/refactoring-2/`.
 
 Use this for one explicitly selected execution ID, not a stage or the whole
 plan. If no unambiguous ID was provided, ask for it or report the ambiguity to
