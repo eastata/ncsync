@@ -3,36 +3,68 @@
 ## Status and scope
 
 - **ID:** 1.1 — inventory, measurements and requirement/evidence matrix.
-- **Status:** in progress at round 19. The user explicitly authorized four
-  additional rounds for ID 1.1, resetting its budget to 20 total, because the
-  inventory and evidence remain incomplete. This reset applies only to 1.1 and
-  waives no gate. The user decided local Docker results are provisional and
-  hosted-runner feasibility remains unverified; no hosted measurements are
-  claimed. Round 18's `storage-modes` directory production-image evidence and
-  round 19's `step12-primitives` volume, host-bind and reader evidence passed on
-  local Linux/arm64 Docker; local observations remain provisional. The complete
-  assertion/clause matrix, remaining in-scope service evidence, repeated
-  resource matrix and selected-runner feasibility remain incomplete. No test
-  behavior was changed.
-- **Predecessor:** none. `docs/refactor-progress.md` identified 1.1 as eligible;
-  there was no pre-existing handoff.
+- **Status:** blocked after round 38. The user explicitly authorized three
+  additional ID 1.1 rounds through round 38 because requirement/evidence
+  consolidation remained incomplete; this reset waived no gate or coverage.
+  The authorized rounds are exhausted and the clarified per-requirement,
+  per-assertion evidence reconciliation remains incomplete. A new explicit
+  authorization is required to resume 1.1; 1.2 remains gated.
+  Round 36 reconciled the existing source-reviewed batches against current
+  requirements and tracked package paths, confirmed their combined name union
+  covers all 286 declarations, and corrected three overbroad scheduler-to-clause
+  claims after checking current source. Round 37 source-audited all 20 round-6
+  audit/diagnostics/maintenance declarations and corrected three concrete
+  overclaims: unsupported STO4 credit on a root-run audit fixture, DATA3/DATA6
+  credit on a non-crash maintenance fixture, and OBS2 credit on a counter-only
+  status assertion. Name coverage is not proof of assertion correctness. Other
+  package assertion boundaries still need systematic source-to-mapping review,
+  so the clarified 1.1 matrix gate remains incomplete. No final selector or
+  successor implementation is required. The partial hosted baseline is not
+  full-workflow feasibility evidence.
+  Round 30 added an operational-paragraph-to-assertion
+  crosswalk and reconciled each named profile against its actual execution,
+  exclusion or unrun status. Current requirement/assertion reconciliation remains
+  incomplete; the only workflow is a partial baseline, with full-runner duration
+  and disk peak unavailable. After round 30, the user approved resolving the
+  dependency cycles: candidate/unresolved leaf ownership and provisional runner
+  assessment belong in 1.1, selector design in 1.2, and full-suite/hosted proof
+  in 3.1/3.2. Historical round-30 conclusions below retain the then-current
+  interpretation; this clarification does not mark 1.1 passed or waive coverage.
+  Round 28 added explicit operational-requirement and nested-subtest ownership,
+  and repeated the in-scope 200,000-entry cache and full-maintenance profiles
+  under local Linux/arm64 Docker resource caps. These repeats do not establish
+  hosted runner fit or disk peak.
+  Round 27 added clause crosswalks for storage/configuration, capacity, recovery,
+  data, resources and diagnostics; recorded shell/Compose/workflow/manual
+  assertion ownership; and passed the in-scope stage-4.4 real-service profile
+  locally with independent scoped cleanup inspection.
+  Round 26 reconciled hosted default-selection skips, helpers, profile
+  exclusions and duplicate candidates. Round 25's hosted run 47630540001 on exact commit
+  `22a4837` remains partial evidence: default Linux/arm64 race passed in 4:49.49
+  (957,500 KiB max RSS), and corrected native-Linux step12 volume/bind
+  create/reopen and reader profiles passed with cleanup trap exit 0. Round 28
+  added operational/nested ownership and two local profile repeats; round 29
+  added source-verified nested publisher/push distinctions and a bounded
+  feasibility screen. Complete clause/assertion ownership, remaining feasible
+  profiles and full runner feasibility remain incomplete. No product behavior
+  or test assertions changed.
+- **Predecessor:** none. `docs/refactor-progress.md` identifies 1.1 as the
+  first eligible ID.
 - **Successor:** 1.2 remains gated on a passed 1.1.
 - **Changed this round:** `docs/refactor-inventory-1.1.md`, this handoff and
-  `docs/refactor-progress.md`; no test source, script or product behavior
-  changed.
-- **Orchestration round:** 19
-- **Round progress:** `./scripts/step12-primitives.sh` passed locally on Docker
-  Linux/arm64: separate volume create/reopen, Docker Desktop host-bind
-  create/reopen, and separate read-only readers for both substrates. The exact
-  primitive assertions, bind socket-mode fallback, cleanup, and evidence
-  boundary are recorded in `docs/refactor-inventory-1.1.md`. User-authorized
-  reset to four additional rounds (20 total) because inventory and evidence
-  remain incomplete; local Docker evidence is provisional and hosted-runner
-  feasibility remains unverified. No gate was waived.
-- **Next round:** 1.1, same-ID round 20. Continue exact requirement-to-assertion
-  reconciliation and feasible remaining in-scope profile/resource evidence;
-  record any actual hosted-runner feasibility evidence if available. Local
-  Docker results cannot establish hosted-runner feasibility. 1.2 remains gated.
+  `docs/refactor-progress.md`.
+- **Orchestration round:** 38
+- **Round progress:** Source-audited the 24 round-7 DAV declarations and removed
+  concrete REC3, DATA1/OBS3, DEL1, REC1 and OBS3 overclaims. Kept the
+  local-HTTP/callback evidence boundaries explicit. Focused Darwin and
+  Linux/arm64+integration DAV package checks, exact 286-declaration/24-DAV-row
+  audit, shell syntax, diff check, lint and vet passed; race outputs were cached.
+  The 1.1 gate reconciliation found the test-to-requirement assertion matrix
+  still incomplete across other packages; no profile was run or promoted.
+- **Next round:** None authorized. The three-round extension through round 38
+  is exhausted. A new explicit user authorization is required to continue the
+  same-ID source-to-requirement reconciliation; do not design selectors, invoke
+  1.2 or promote an unrun/excluded profile.
 
 ## Inventory evidence collected
 
@@ -785,7 +817,11 @@ are still incomplete. In this invocation, the user reaffirmed the 1.1-only
 extension up to 16 total rounds because inventory remains incomplete; no gate
 is waived.
 
-## Remaining work / resume checkpoint
+## Historical remaining-work checkpoint (round 16; superseded)
+
+This checkpoint is retained as historical round-16 evidence. Later round
+records below supersede its budget, environment and next-eligible statements;
+see the current status and the most recent disposition at the end of this handoff.
 
 1. Finish exact requirement-to-assertion mapping for remaining declarations,
    shell/Compose predicates and profile selectors. Narrow generic family labels
@@ -804,12 +840,15 @@ is waived.
    225 host / 286 Linux+integration declarations and does not prove all bodies
    or fixture profiles ran.
 4. The selected `ubuntu-24.04-arm` budget remains 4 CPUs/16 GB RAM/14 GB SSD,
-   5–10 minute target, 10-minute maximum. Actual selected-runner or equivalent
-   isolated workflow/resource evidence is absent. User decision: local Docker
-   results are provisional; hosted-runner feasibility remains unverified. Do
-   not make hosted claims, waive gates or start 1.2 before 1.1 passes.
+   5–10 minute target, 10-minute maximum. The selected hosted ARM64 baseline
+   workflow has now started on PR #1, but its measured race-suite and primitive
+   steps have not completed and its logs are unavailable; feasibility is still
+   unverified. User decision: local Docker results are provisional. Do not make
+   hosted feasibility claims, waive gates or start 1.2 before 1.1 passes.
 
-**Checkpoint:** 1.1 is **in progress**, not passed. The user
+**Checkpoint:** 1.1 is **blocked**, not passed: the user-authorized 1.1 round
+budget ends at round 20 and further work requires new explicit authorization.
+The user
 authorized four additional rounds (20 total for 1.1 only) because inventory and
 evidence remain incomplete; the user decided local Docker results are
 provisional and hosted-runner feasibility is unverified. No gate was waived.
@@ -821,7 +860,8 @@ selectors did not change. Round 19 passed `./scripts/step12-primitives.sh`;
 volume, host-bind and reader assertions are recorded separately below. Continue
 the clause/profile mapping and remaining in-scope service/resource checks.
 Obtain hosted-runner feasibility evidence if available.
-**Next eligible:** 1.1, same-ID round 20; 1.2 remains gated.
+**Next eligible:** none until new explicit round-budget authorization; 1.2
+remains gated.
 
 ## Orchestration history
 
@@ -1204,3 +1244,1344 @@ gated.**
   service/resource evidence; obtain hosted-runner feasibility evidence if
   available. Outcome: **in progress**; 1.2 remains gated. **Next eligible:
   1.1, same-ID round 20.**
+- **Round 20:** Durable progress: queried open PR #1 and the actual GitHub Actions
+  ARM64 baseline run on commit `34dd511`; job setup, exact-SHA checkout, pinned
+  Go installation and environment-recording step succeeded. The race suite was
+  still running and the primitive measurement pending; logs and completed
+  measurements were not available, so no hosted feasibility conclusion is
+  claimed. The declaration-ledger exact audit and shell syntax passed. Checkpoint:
+  inspect the completed run/log and continue the incomplete clause/assertion and
+  in-scope profile/resource reconciliation only after a new explicit round
+  authorization. Outcome: **blocked**; 1.2 remains gated. **Next eligible: none
+  until authorization.**
+
+## Round-20 hosted-runner inspection and verification
+
+Environment: local inspection and validation ran on Darwin/arm64 with Go
+1.27.4. The hosted measurement is GitHub Actions run 47627698480 on the actual
+`ubuntu-24.04-arm` runner, commit `34dd51154094e0d3fcd896286da7c923e0b9ae21`.
+At the last query, it remained in progress: environment recording had completed,
+the uncached full default race suite was running, and the primitive step was
+pending. The GitHub job log was not available yet. No completed hosted test,
+resource, or duration result is asserted.
+
+| Command / evidence | Result |
+|---|---|
+| Python declaration audit: tracked Go declarations vs `docs/refactor-inventory-1.1.md` | First one-off parser attempt failed because it did not parse the ledger's backtick-delimited source path; corrected parser passed exact multiset equality: 44 tracked files / 286 declarations. No source or inventory row was changed to accommodate the parser. |
+| `sh -n scripts/integration.sh scripts/step12-primitives.sh` | Passed. |
+| `git diff --check` | Passed after handoff, progress and inventory edits. |
+| `golangci-lint run ./...` | Passed on Darwin/arm64; 0 issues. |
+| `go vet ./...` | Passed on Darwin/arm64; no findings. |
+| `go test -race ./...` | Passed on Darwin/arm64; all 15 package results were cached. This is the common gate result, not fresh race execution. |
+| `gh pr view 1 --repo eastata/ncsync ...`; `gh run view 47627698480 --repo eastata/ncsync ...` | PR open and run head SHA matched. Setup, exact-SHA checkout, pinned Go install and environment-recording steps succeeded; race suite in progress; primitive step pending. |
+| `gh run view 47627698480 --repo eastata/ncsync --log` | Logs unavailable while run was still in progress. Hosted results and selected-budget fit remain unverified. |
+| Darwin and Linux/arm64+integration list-only discovery | Reused earlier successful evidence because Go sources, tags and selectors are unchanged. Discovery is list-only, not runtime evidence. |
+| Real-service stages, `storage-modes`, `step12-primitives`, remaining opt-in/resource profiles, repeated cold/warm matrix, completed hosted-runner feasibility | Not run/measured this round, except the hosted baseline workflow still in progress; no profile or gate is waived. |
+| README and tracked examples review | README reviewed; no user-facing behavior changed and no tracked examples exist. |
+
+**Disposition:** **blocked**, not passed. The round-20 authorization is
+exhausted and further 1.1 work needs explicit new user authorization. Required
+inventory and evidence remain incomplete; when authorized, the next concrete
+work is to inspect the completed hosted baseline run and continue exact
+clause/assertion and in-scope profile/resource reconciliation. The hosted run's
+eventual outcome alone will not complete the rest of the 1.1 matrix.
+
+## Round-21 hosted failure triage, fixture repair and verification
+
+The user authorized up to five additional rounds through round 25 for ID 1.1
+only, because the inventory/evidence remain incomplete. The authorization
+prioritizes the hosted fixture failure, batching remaining work and explicitly
+reporting unexecuted profiles; it waives no gate. The completed Actions run is
+the actual run on `ubuntu-24.04-arm`, SHA
+`34dd51154094e0d3fcd896286da7c923e0b9ae21`, queried 2026-12-06. It failed
+inside `go test -count=1 -race -v ./...` because
+`TestDescriptorBindingIncludesRemoteSourceAndMount` loaded hard-coded
+`/srv/ncsync` as its configured root without creating it. The existing-directory
+configuration precondition correctly failed before the descriptor assertions.
+The next `step12-primitives.sh` measurement was skipped. This was a test-fixture
+failure, not a product defect.
+
+The test now creates `root := t.TempDir()` and uses it for both the synthetic
+mountpoint and config storage root, including the changed-account comparison.
+This isolates the fixture and preserves all assertions on mount/source/account
+binding and remount stability. No product code, test assertion, skip condition,
+or workflow failure behavior changed.
+
+Hosted runner evidence: setup, exact-SHA checkout, pinned Go install and
+environment capture succeeded. The runner reported Linux `aarch64`, UID/GID
+1001, four CPUs, `free -h` total 15 GiB RAM / 3 GiB swap, and `df -h .`
+145-GiB root filesystem / 106 GiB available at start. The uncached full default
+race command took 4:48.05 wall time (334.04 user seconds, 12.43 system seconds,
+120% CPU) and maximum RSS 914120 KiB, then exited 1 at the fixture failure.
+This is an actual partial hosted measurement, not a passing suite or overall
+runner-feasibility conclusion. The worktree's fixed runner budget remains
+`ubuntu-24.04-arm`, nominal 4 CPU / 16 GB RAM / 14 GB SSD, target 5–10 minutes,
+hard maximum 10; one failed default suite under five minutes does not establish
+the full suite/profile fit, disk peak or cold/warm variance.
+
+Environment for local verification: Darwin/arm64, Go 1.27.4; Linux-focused
+commands ran in Docker Desktop `linux/arm64` with `--cpus=4 --memory=8g`.
+Local Docker results remain provisional and do not replace the hosted result.
+
+| Command / evidence | Result |
+|---|---|
+| `gh run view 47627698480 --repo eastata/ncsync --json status,conclusion,createdAt,updatedAt,headSha,jobs,url` | Completed `failure`; exact SHA matched; race step failed and primitive step skipped. |
+| `gh run view 47627698480 --repo eastata/ncsync --log` | Actual failure inspected; `/usr/bin/time -v` reports 4:48.05 wall time and 914120 KiB max RSS; failure at missing `/srv/ncsync`. |
+| Linux/arm64 focused race test before fix: `go test -count=1 -race -run '^TestDescriptorBindingIncludesRemoteSourceAndMount$' ./internal/volume` | Reproduced failure at config validation. The first partial edit then failed on the second fixture call still using `/srv/ncsync`; that call was corrected to use the same temp root. |
+| Linux/arm64 focused race test after correction, same selector | Passed. |
+| Linux/arm64 package race test: `go test -count=1 -race ./internal/volume` | Passed; package time 8.222s. Focused package evidence only, not full-suite hosted evidence. |
+| Python declaration audit (tracked `*_test.go` declarations vs inventory) | Passed exact match: 44 tracked files / 286 declarations and ledger rows. |
+| `sh -n scripts/integration.sh scripts/step12-primitives.sh`; `git diff --check`; `test -z "$(gofmt -l internal/volume/volume_linux_test.go)"` | Passed. |
+| `golangci-lint run ./...`; `go vet ./...`; `go test -race ./...` | Passed on Darwin/arm64; lint 0 issues, vet no findings, all race package outputs cached. Required common gates passed; no fresh host Linux race evidence implied. |
+| README and tracked examples review | README reviewed; no end-user behavior changed and no tracked examples directory exists. |
+| Real-service stages, production-image gate, step12 primitives, remaining privileged/opt-in profiles and repeated cold/warm/resource matrix | Not run this round; no pass claimed. Hosted step12 was skipped after the race-suite failure. |
+| Hosted rerun with the fixed test | Not yet run. No hosted pass or complete feasibility result is claimed. |
+
+Status is **in progress**: the concrete hosted fixture failure is corrected and
+verified locally, but the full inventory, remaining service/profile evidence,
+repeated resource matrix and overall selected-runner feasibility are incomplete.
+**Next eligible: 1.1, same-ID round 22; 1.2 remains gated.** Next round should
+batch the remaining assertion/clause and profile/resource inventory, record all
+profiles not executed, and inspect a hosted rerun if one is triggered after the
+fixture change reaches the upstream branch.
+
+### Round-21 orchestration history
+
+- **Round 21:** User authorized up to five additional rounds through round 25
+  for 1.1 only, prioritizing the hosted fixture failure, batching work and
+  reporting unexecuted profiles without claiming passes. Durable progress:
+  inspected Actions run 47627698480 and recorded its actual failure,
+  4:48.05 runtime and 914120 KiB max RSS; fixed the test fixture using
+  `t.TempDir()` without changing assertions; Linux/arm64 focused and package
+  race tests passed locally. The full hosted race suite failed and the hosted
+  primitive step skipped. Exact declaration audit and common gates passed
+  (Darwin common race output cached). Checkpoint: batch remaining exact
+  requirement/assertion reconciliation and feasible profile/resource evidence;
+  request/review a hosted rerun after the fixture update is pushed by an
+  authorized maintainer. Outcome: **in progress**. **Next eligible: 1.1,
+  same-ID round 22.**
+
+## Round-22 hosted bind failure, fixture repair and verification
+
+Run 47628708424 on PR #1 checked out `7352ea384dfda0294be7d80841ad47e8946c7c39`
+(`Isolate descriptor test fixture`) on GitHub-hosted `ubuntu-24.04-arm`, native
+Linux/arm64 with Docker Engine 28.0.4. The default uncached race suite passed;
+the next step12 script passed its Docker volume create/reopen and separate
+read-only reader profiles, then failed at native Linux host-bind create:
+UID/GID 10000 could not open `/bind/ncsync/deep`. Cleanup used the host runner
+UID/GID 1001 and could not remove fixture entries owned by UID 10000. The
+upstream run's overall conclusion is **failure**; bind reopen and bind reader
+were not reached. Exact details are recorded in
+[`docs/refactor-inventory-1.1.md`](refactor-inventory-1.1.md).
+
+The script now transfers ownership of the unique bind root itself, as well as
+its descendants, to UID/GID 10000 before the probe. Cleanup mounts only that
+generated temp directory into a root container, removes its contents there, and
+uses `rmdir` (not host `rm -rf`) for the now-empty temp path. It pulls the image
+before allocating the bind fixture. The `Docker Desktop` host-share allowance is
+now selected from Docker's reported OS, so native Linux keeps strict socket-mode
+assertions; Docker Desktop retains its recorded owner-only-under-umask fallback.
+No product code or assertions changed.
+
+Environment for local verification: Mac M4 Pro / Darwin arm64, Go 1.27.4;
+Docker Desktop 27.5.1, Linux/arm64 (`aarch64`). This verifies the Docker Desktop
+branch and is not native Linux or hosted-runner evidence.
+
+| Command / evidence | Result |
+|---|---|
+| `gh run view 47628708424 --repo eastata/ncsync --json status,conclusion,headSha,createdAt,updatedAt,jobs,url` | Completed `failure` on exact SHA `7352ea384dfda0294be7d80841ad47e8946c7c39`; default race step passed, primitive step failed. |
+| `gh run view 47628708424 --repo eastata/ncsync --log` | Inspected actual log: default race suite passed in 4:56.58 with maximum RSS 968088 KiB; volume create/reopen and read-only reader passed; bind create failed with permission denied; host cleanup failed for `control` and `other`. |
+| `./scripts/step12-primitives.sh` (updated script) | Passed on Docker Desktop: volume create/reopen; volume read-only reader; Desktop bind create/reopen; bind read-only reader. The documented socket chmod limitation was detected and owner-only mode under umask 0077 verified. |
+| Post-run cleanup audit: `docker volume ls -q --filter label=com.ncsync.refactor-step=1.2`; `find "${TMPDIR:-/tmp}" -maxdepth 1 -type d -name 'ncsync-step12-bind.*' -print` | Passed: neither script-labeled volumes nor bind temp directories remained. Local Docker Desktop only; no hosted cleanup pass claimed. |
+| `python3` tracked declaration audit (44 tracked `*_test.go` files vs inventory) | Passed: 286 source declarations and 286 ledger rows; exact `(source, declaration)` multiset match. |
+| `sh -n scripts/integration.sh scripts/step12-primitives.sh`; `git diff --check` | Passed after script and inventory edits. |
+| `golangci-lint run ./...` | Passed on Darwin/arm64, Go 1.27.4; 0 issues. |
+| `go vet ./...` | Passed on Darwin/arm64, Go 1.27.4; no findings (chained command exited successfully). |
+| `go test -race ./...` | Passed on Darwin/arm64; all 15 package results were cached. This satisfies the common gate for this tree but is not fresh race execution. |
+| Host and Linux/arm64+integration list-only discovery | Reused previous passed evidence: no Go sources, build tags or test selectors changed; list-only and not runtime test-body evidence. |
+| Native Linux rerun of updated `step12-primitives.sh` | Not run. The hosted run corresponds to the pre-fix script; no native Linux ownership, socket-mode, bind reopen/reader, or scoped-cleanup pass is claimed. |
+| Real-service stages, production-image gate, remaining opt-in/privileged profiles, repeated cold/warm/resource matrix, complete case/clause map, and overall selected-runner feasibility | Not completed this round; no profile or gate waived. |
+| README and tracked examples review | Reviewed for impact; no user-facing behavior change and no tracked `examples/` directory. |
+
+Status remains **in progress**: the actual native Linux failure is now
+source-confirmed and the fixture setup/cleanup is repaired and locally
+regression-checked on Docker Desktop, but the hosted native Linux rerun,
+complete inventory, remaining in-scope evidence and selected-runner feasibility
+remain open. The only hosted step12 execution remains a failure overall, even
+though its volume subprofiles passed. **Next eligible: 1.1, same-ID round 23;
+1.2 remains gated.** Continue the exact assertion/clause and remaining
+profile/resource inventory; obtain and inspect an authorized hosted rerun of the
+updated script, and list unexecuted profiles explicitly.
+
+### Round-22 orchestration history
+
+- **Round 22:** Durable progress: inspected completed hosted Actions run
+  47628708424 on `7352ea3`; recorded full-race and volume-profile passes plus
+  native Linux bind-create permission failure and host cleanup failures. Fixed
+  the fixture root ownership, scoped cleanup and Docker Desktop-only socket
+  allowance. Local Docker Desktop volume and bind create/reopen, separate
+  readers and cleanup passed. Declaration audit, shell syntax, diff check,
+  lint, vet and cached Darwin race gate passed. Checkpoint: get an authorized
+  hosted rerun of the revised native Linux bind setup/cleanup and continue
+  exact clause/assertion and in-scope profile/resource reconciliation. Native
+  host-bind reopen/readers and cleanup remain unverified; overall hosted runner
+  feasibility and full inventory remain incomplete. Outcome: **in progress**;
+  1.2 remains gated. **Next eligible: 1.1, same-ID round 23.**
+
+## Round-23 sticky-parent cleanup correction and verification
+
+The selected deliverable remains ID 1.1: inventory, measurements and the
+requirement/evidence matrix. Review of the uncommitted round-22
+`scripts/step12-primitives.sh` change found a cleanup defect: the script chowned
+the `mktemp` bind root to UID 10000, then attempted host `rmdir`. Under a native
+Linux sticky `/tmp` parent, the host runner (UID 1001 in the observed hosted
+job) is neither the parent-directory owner nor the child-directory owner and
+cannot remove it, even after scoped content cleanup.
+
+The script now preserves the mktemp root's host-runner ownership, sets only that
+unique root to mode 01777, and continues to chown its `ncsync` probe subtree to
+UID/GID 10000. The sticky bit prevents the service UID from removing entries
+owned by others; root-container cleanup remains mounted only at the generated
+fixture and removes entries below it. Once empty, host `rmdir` is authorized by
+the root's ownership. This does not relax any primitive assertion or alter
+product/test behavior. The inventory description was corrected to distinguish
+the host-owned bind root from the service-owned subtree.
+
+Environment: Darwin/arm64, Go 1.27.4; Docker Desktop 27.5.1, Linux/arm64
+(`aarch64`). The sticky-parent check ran inside a Linux/arm64 container using a
+1777 tmpfs `/tmp`; this exercises Linux kernel sticky-directory semantics, not
+native Linux host-bind or hosted-runner behavior. The full primitive script ran
+against Docker Desktop host shares, so its bind evidence is explicitly local
+and provisional.
+
+| Command / evidence | Result and boundary |
+|---|---|
+| Linux sticky-parent reproducer: disposable Linux/arm64 container with `--tmpfs /tmp:...,mode=1777`; test old root chowned to UID 10000, then corrected host-owned 01777 root; UID 10000 traversal, scoped child removal and UID 1001 `rmdir` | Passed: old ownership caused expected runner `rmdir` denial; corrected root remained UID 1001/mode 1777, service UID 10000 traversed and wrote beneath its owned subtree, scoped contents removal left root removable by UID 1001. The first attempt used a parent owned by UID 1001 and therefore did not model `/tmp` sticky restrictions; corrected fixture used a root-owned sticky parent. |
+| `./scripts/step12-primitives.sh` | Passed on Docker Desktop 27.5.1/Linux arm64: volume create/reopen and reader; Desktop bind create/reopen and reader. Bind socket chmod was unsupported and the existing owner-only/umask assertion passed. Initial attempt exposed an apostrophe terminating the embedded shell snippet in a comment; comment was rewritten, then the complete script passed. No assertion was weakened. |
+| Post-run cleanup audit: `docker volume ls -q --filter label=com.ncsync.refactor-step=1.2`; `find "${TMPDIR:-/tmp}" -maxdepth 1 -type d -name 'ncsync-step12-bind.*' -print` | Passed: no labeled volumes or bind fixture directories remained. |
+| `sh -n scripts/integration.sh scripts/step12-primitives.sh`; `git diff --check` | Passed after the script correction and final documentation edits. |
+| Full declaration inventory audit (tracked test declarations vs ledger) | First audit parser duplicated package prefixes from already-qualified source paths; corrected parser passed exact multiset equality: 44 files / 286 declarations / 286 rows. No source or inventory row was changed to fit the parser. |
+| `golangci-lint run ./...`; `go vet ./...`; `go test -race ./...` | Passed on Darwin/arm64: lint 0 issues, vet no findings, all 15 race package results cached. Required common gates passed; race tests were not freshly executed. |
+| `README.md` and tracked `examples/**` review | README reviewed; no user-facing change and no tracked examples directory. |
+| Hosted rerun of the corrected script | Not available: maintainer must push the fix before a hosted rerun can be triggered. Native Linux host-bind behavior and hosted scoped cleanup remain unverified. |
+| Remaining real-service/image/stress profiles, complete case/clause matrix, repeated cold/warm resource matrix and selected-runner feasibility | Not completed this round; no gate/profile is waived or claimed passed. |
+
+**Disposition:** **in progress**, not passed. The sticky-parent defect is
+corrected and exercised under Linux kernel semantics plus the full local Docker
+Desktop script, but no native Linux host-bind or hosted rerun is available until
+the maintainer pushes the fix. The broader inventory, unrun profiles and
+runner-feasibility work remain incomplete. **Next eligible: 1.1, same-ID round
+24; 1.2 remains gated.**
+
+### Round-23 orchestration history
+
+- **Round 23:** Durable progress: preserved host-runner ownership of the
+  `mktemp` bind root, set it to 01777, retained service ownership of the probe
+  subtree, and kept cleanup scoped to the exact generated fixture. Linux/arm64
+  sticky-parent reproduction and corrected cleanup passed; full local
+  `step12-primitives.sh`, post-cleanup audit, shell syntax, declaration audit,
+  lint, vet and cached race gate passed. An invalid first sticky-parent setup,
+  initial audit-parser mismatch and embedded-comment quoting failure were
+  corrected and documented; no product behavior/assertion changed. Checkpoint:
+  obtain a hosted native-Linux rerun after the maintainer pushes, then continue
+   the incomplete 1.1 matrix. Outcome: **in progress**; 1.2 remains gated.
+   **Next eligible: 1.1, same-ID round 24.**
+
+## Round-24 assertion/profile reconciliation and verification
+
+The inventory now groups remaining execution evidence by assertion boundary
+and requirement clauses, with profile outcomes classified as local-only pass,
+hosted failure on the previous script, currently pending, explicitly excluded,
+or not run. This includes separate step12 volume/bind/reader claims, stage-4.4
+service evidence, directory image recovery, the in-scope directory stage-5.3
+resource sample, distinct 4-GiB/metadata/maintenance/cache populations, exact
+dedicated root-mount exclusions and optional Linux privilege fixtures. It names
+unrun profiles explicitly; local evidence is not described as hosted acceptance
+or full CAP-envelope proof. The corrected sticky-parent script is unchanged
+this round; no product behavior or test assertion changed.
+
+The correction is pushed to open PR #1 at
+`22a48379e9f1fd969f2be1da6206931c9934591c`. Hosted Actions run
+[47630540001](https://github.com/eastata/ncsync/actions/runs/47630540001)
+checked out that exact SHA. The latest status query in this round reported
+`in_progress`: setup, checkout, pinned Go install and runner-environment capture
+succeeded, the uncached default race suite was in progress, and
+`step12-primitives.sh` was pending. No output, corrected bind assertion,
+cleanup, resource measurement or overall pass is yet available from this run.
+
+Environment for local checks: Darwin/arm64, Go 1.27.4. The hosted runner is
+GitHub `ubuntu-24.04-arm`; local Docker results from prior rounds remain
+provisional and are not substituted for this native Linux execution.
+
+| Command / evidence | Result and boundary |
+|---|---|
+| Focused shell syntax: `sh -n scripts/integration.sh scripts/step12-primitives.sh` | Passed. |
+| Tracked declaration audit: Python `git ls-files '*_test.go'` source declarations vs first 286-row inventory table | Passed: 44 files, 286 source declarations and 286 inventory rows; exact `(source path, declaration)` multiset equality. |
+| `git diff --check` | Passed after round-24 inventory, handoff and progress edits. |
+| `golangci-lint run ./...` | Passed on Darwin/arm64; 0 issues. |
+| `go vet ./...` | Passed on Darwin/arm64; no findings. |
+| `go test -race ./...` | Passed on Darwin/arm64; all 15 package results were cached. Required common gate passed; this is not fresh race execution. |
+| `gh pr view 1 --repo eastata/ncsync --json state,headRefName,headRefOid,url` | PR #1 is open at corrected commit `22a48379e9f1fd969f2be1da6206931c9934591c`. |
+| `gh run list --repo eastata/ncsync --branch init --limit 10 --json databaseId,workflowName,status,conclusion,headSha,createdAt,updatedAt,url` | Latest run 47630540001 targets exact corrected SHA and is `in_progress`, with no conclusion. |
+| `gh run view 47630540001 --repo eastata/ncsync --json status,conclusion,headSha,createdAt,updatedAt,jobs,url` (queried twice during round) | Both observations: runner setup/checkout/Go/environment steps succeeded; default race step `in_progress`; primitive step `pending`. No hosted pass/failure result available. |
+| `go test -list '^Test' ./...` and Linux/arm64+`integration` list-only discovery | Reused prior successful host and Linux/arm64+integration discovery: this round changed only inventory/handoff/progress documentation, not Go sources, build tags or selectors. Discovery is not body execution. |
+| Host/Linux full discovery, real-service stages, full Linux privileged suite, mounted-volume and full-intent profiles, and completed corrected hosted primitive run | Not run or not yet complete in this round. The inventory lists exact unrun/excluded profiles; hosted step12 is pending, not passed. |
+| Repeated cold/warm and full per-profile CPU/RSS/cgroup-memory/disk/duration matrix; full CAP envelope and selected-runner total-suite feasibility | Not completed. Existing isolated local measurements and the prior hosted default-race sample do not establish full suite fit. |
+| README and tracked examples review | Reviewed for impact; no user-facing behavior changed, and there is no tracked `examples/` directory. |
+
+**Disposition:** **in progress**, not passed. Assertion/clause and profile/resource
+distinctions are more explicit, but the complete case-to-clause matrix and
+unexecuted in-scope profiles remain. The corrected hosted run is still active,
+and runner feasibility, repeated resource evidence and full-envelope claims are
+unresolved. No gate/profile was waived.
+**Next eligible: 1.1, same-ID round 25; 1.2 remains gated.**
+
+### Round-24 orchestration history
+
+- **Round 24:** Durable progress: added a batched assertion-to-clause/profile
+  resource reconciliation and explicitly labeled local-only passes, exclusions,
+  unrun profiles and the currently pending hosted step. Confirmed PR #1 contains
+  corrected sticky-parent commit `22a4837`; hosted run 47630540001 checked out
+  that SHA, but its race step remained active and primitive step pending at the
+  last query. Shell syntax, exact 44-file/286-declaration audit, diff check,
+  lint, vet and cached Darwin race gate passed. Checkpoint: inspect the completed
+  hosted run and record actual corrected native-Linux bind/readers/cleanup and
+  overall result; continue remaining inventory and resource feasibility work.
+  Outcome: **in progress**; 1.2 remains gated. **Next eligible: 1.1, same-ID
+  round 25.**
+
+## Round-25 hosted result, profile reconciliation and verification
+
+Run 47630540001 completed successfully on exact PR #1 commit
+`22a48379e9f1fd969f2be1da6206931c9934591c`. The hosted `ubuntu-24.04-arm`
+runner was native Linux/arm64, Go 1.27.4, Docker Engine 28.0.4, UID/GID 1001
+and four logical CPUs. Start observations were 15 GiB RAM, 3 GiB swap and
+106 GiB available on a 145-GiB root filesystem; these are not resource
+allocation guarantees or disk-peak measurements.
+
+The full default `go test -count=1 -race -v ./...` passed uncached in 4:49.49
+wall time (338.07 user CPU seconds, 13.23 system seconds, 121% CPU), max RSS
+957,500 KiB. This is fresh hosted race evidence for the default Linux/arm64
+selection only. Stage 4.4 skipped without `NC_STAGE44_URL`; stages 4.6/5.1/5.2
+and the direct stage-5.3 test skipped without their service environment; the
+4-GiB transfer, full maintenance, cache scaling, full-intent publisher,
+repository-volume and optional directory privilege fixtures skipped without
+their explicit opt-in/fixture variables. Skips are not passes.
+
+`./scripts/step12-primitives.sh` then passed on the same native runner. Its four
+parent invocations passed: Linux volume create/reopen and host-bind create/reopen.
+For each substrate, the separate UID/GID 10001 reader read the published bytes
+and was denied the private control file. Object identity remained stable across
+create/reopen containers; assertions also logged alias lock behavior, nested
+mounts and FD-anchored socket lifecycle. `Docker Desktop host-share allowance=0`,
+so these were strict native-Linux host-bind checks. The script printed that
+fixtures were being removed and exited 0 after its cleanup trap. The trap removes
+the created labeled volumes, deletes only content beneath the generated bind
+mount from a root container and then applies host `rmdir`. There is no separate
+post-run residue enumeration in the log. The step took 50.35 seconds and max RSS
+was 43,968 KiB; this includes the first `golang:1.27` image pull and module
+downloads. The complete job ran about 5:46, within the selected 5–10-minute
+target range and below the 10-minute maximum for this partial baseline only.
+
+| Profile / evidence | Status after round 25 |
+|---|---|
+| Default hosted Linux/arm64 race suite | Passed once on corrected commit, 4:49.49 / 957,500 KiB max RSS. No repeated variance, full tagged/privileged selection or full-suite resource matrix. |
+| Step12 volume and native Linux host-bind create/reopen | Passed hosted, separately; both retained object identity. |
+| Step12 volume and bind read-only readers | Passed hosted, separately; published bytes readable and private control file unreadable. |
+| Step12 cleanup | Cleanup trap completed with script exit 0. No independent hosted residue listing. |
+| Stage 4.4 real Nextcloud/Toxiproxy | Not run; missing disposable service variables. |
+| `storage-modes` directory image/recreation path | Not run hosted; the prior local Docker Desktop pass remains local-only. |
+| In-scope stage-5.3 non-root directory 256-MiB/one-CPU/capped profile | Not run hosted; the prior local Linux/arm64 pass remains local-only. Dedicated exact-root-mount stage-5.3 profiles are excluded, not passed. |
+| Opt-in 4-GiB transfer, full maintenance, cache scaling and publisher full-intent | Not run in this hosted run. Local results exist for the first three; publisher full-intent remains unrun and its dedicated exact-root-mount form is excluded with no directory variant. |
+| Stages 4.6/5.1/5.2, mounted-volume enrollment, dedicated publisher exact-root-mount cases and optional Linux privilege fixtures | Excluded or not run as detailed in the inventory; not claimed passed. |
+| Repeated cold/warm and per-profile CPU/RSS/cgroup/disk/duration/privilege matrix; full CAP envelope; whole planned suite runner fit | Not completed. The successful 5:46 hosted run is partial baseline evidence, not proof of full suite/profile feasibility. |
+
+The complete durable hosted logs and individual assertion/profile boundaries are
+recorded in [`Round-25 hosted Linux result and profile reconciliation`](refactor-inventory-1.1.md).
+No Go source, test behavior or assertion changed. README/examples were reviewed;
+no user-facing behavior changed and there is no tracked `examples/` directory.
+
+| Command / evidence | Result |
+|---|---|
+| `gh run view 47630540001 --repo eastata/ncsync --json status,conclusion,headSha,createdAt,updatedAt,jobs,url` | Passed: conclusion `success`; exact corrected SHA; setup, environment, race and primitive steps all succeeded. |
+| `gh run view 47630540001 --repo eastata/ncsync --log` | Inspected actual assertions and profile skips; recorded race and primitive wall times/RSS, native bind create/reopen/readers, cleanup trap exit status and overall conclusion. |
+| Python source/ledger audit (`git ls-files '*_test.go'` vs first inventory table) | Passed: 44 tracked files, 286 source declarations and 286 inventory rows; exact `(source path, declaration)` multiset equality. |
+| `sh -n scripts/integration.sh scripts/step12-primitives.sh` | Passed before documentation changes this round; scripts were unchanged. |
+| `git diff --check` | Passed after the round-25 handoff, progress and inventory edits. |
+| `golangci-lint run ./...` | Passed on Darwin/arm64, Go 1.27.4; 0 issues. |
+| `go vet ./...` | Passed on Darwin/arm64, Go 1.27.4; no findings. |
+| `go test -race ./...` | Passed on Darwin/arm64, Go 1.27.4; all 15 package outputs were cached. Required common gate passed; not fresh Linux/tagged execution evidence. |
+| Host and Linux/arm64+integration `go test -list` discovery | Reused prior successful list-only evidence; Go sources/tags/selectors are unchanged. Discovery does not imply body/profile execution. |
+| Real-service/image, remaining opt-in/privileged profiles, repeated resource matrix and full-suite runner feasibility | Not run or measured in this round, except for the named default race and step12 profiles above. No gate/profile is waived. |
+
+**Disposition:** **blocked**, not passed. The hosted runner corrected and passed
+the concrete step12 bind/cleanup issue, and gives one partial default-suite
+measurement, but the full assertion/clause matrix, in-scope service/image
+profiles and repeated/full resource feasibility remain incomplete. The
+user-authorized five-round extension through round 25 is exhausted. A new
+explicit 1.1-only round-budget authorization is required before resuming; 1.2
+remains gated. **Next eligible: none.**
+
+### Round-25 orchestration history
+
+- **Round 25:** Durable progress: inspected completed hosted run 47630540001 on
+  corrected SHA `22a4837`; recorded the fresh Linux/arm64 race pass and exact
+  timing/RSS, native Linux volume/bind create/reopen and reader passes, and
+  successful cleanup-trap exit with the limitation that no separate residue
+  listing was emitted. Reconciled hosted skips and remaining profiles in the
+  ledger. Exact 44-file/286-declaration audit passed. Checkpoint: blocked on
+  incomplete case/clause and in-scope profile/resource evidence; resume only
+  after explicit new 1.1 round-budget authorization. Outcome: **blocked**;
+  1.2 remains gated. **Next eligible: none.**
+
+## Round-26 clause matrix and selection reconciliation
+
+The durable inventory now adds a bounded requirement-to-implementation-to-
+scenario/test matrix for operational recovery; DEL1–4; DATA6; RES2/4/6/7;
+OBS1; STO5; and CFG5. Each row names current code, one or more concrete test
+scenarios, and the specific evidence boundary. It avoids promoting fake/local
+fixtures into real-service or physical evidence, notes the consistent-wrong-
+provider limitation for deletion, and identifies manual deployment/backup
+evidence. This is a batch, not the complete clause matrix: unmatched clauses,
+test assertion/subtest ownership, and shell/Compose/manual assertions remain.
+
+The selection reconciliation names the hosted default-run skips and missing
+profiles, distinguishes the excluded exact dedicated root-mount cases from
+in-scope directory assertions, keeps helper subprocesses parent-owned, and
+flags the `storage-modes` embedded dedicated stage-4.6 smoke as a duplicate
+candidate rather than a second required pass. The exact 44-file/286-declaration
+ledger remains a source inventory only; the proposed test leaves are not
+implemented, so no final selector union/disjointness or duplicate-run proof
+exists. No test or product behavior changed.
+
+The user explicitly authorized up to five additional rounds through round 30
+for ID 1.1 only because the clause matrix and full runner feasibility remain
+incomplete; no gate is waived. Environment: Darwin/arm64, Go 1.27.4. This round
+ran no integration profile or Linux runtime body.
+
+| Command / evidence | Result |
+|---|---|
+| Focused Python source/ledger audit (`git ls-files '*_test.go'`, Go declaration names versus first inventory table; round-26 `Test*` references versus tracked declarations) | Passed: 44 tracked files, 286 declarations exactly match inventory; all 41 distinct round-26 `Test*` references resolve to tracked declarations. Initial audit attempts exposed mistakes in the one-off Markdown parser (incorrect row prefix/source-path handling); corrected parser passed without changing inventory or source. |
+| `sh -n scripts/integration.sh scripts/step12-primitives.sh` | Passed. |
+| `git diff --check` | Passed after inventory, handoff and progress updates. |
+| `golangci-lint run ./...` | Passed on Darwin/arm64, Go 1.27.4; 0 issues. |
+| `go vet ./...` | Passed on Darwin/arm64; no findings. |
+| `go test -race ./...` | Passed; all 15 package results were cached. This is the required common gate, not fresh execution evidence. |
+| `go test -list '^Test' ./...` | Reused prior successful Darwin discovery. Go sources/build tags/selectors did not change; discovery is list-only. |
+| `docker run --rm --platform linux/arm64 -v "$PWD:/src" -w /src golang:1.27 go test -tags=integration -list '^Test' ./...` | Reused prior successful Linux/arm64+integration discovery because test sources/build tags/selectors did not change; list-only, not runtime evidence. |
+| README/examples impact review | README reviewed; no user-facing behavior changed and no tracked `examples/` directory exists. |
+| Stage-4.4, `storage-modes`, in-scope directory stage-5.3, remaining opt-in stress and directory privilege profiles | Not run this round. Their precise dispositions and prerequisite skips are in the inventory; no skipped or excluded profile is credited as a pass. |
+| Repeated cold/warm matrix, per-profile CPU/RSS/cgroup-memory/disk/duration, complete planned-runner feasibility and full CAP envelope | Not completed. Round-25 hosted run remains one partial 5:46 baseline; no full-suite/profile fit is claimed. |
+
+**Disposition:** **in progress**, not passed. The batch improves clause and
+selection traceability but cannot satisfy 1.1 while complete clause/test/script
+ownership, feasible in-scope profiles and full resource/runner evidence remain.
+Checkpoint: continue 1.1 by mapping remaining requirements and exact nested/
+shell/Compose/manual assertions to one final leaf, then execute remaining
+feasible in-scope profiles and collect repeated resource/runner evidence.
+The user authorization makes this same-ID continuation feasible through round
+30. 1.2 remains gated. **Next eligible: 1.1, same-ID round 27.**
+
+### Round-26 orchestration history
+
+- **Round 26:** Durable progress: added a clause-to-implementation-to-scenario/
+  test batch and reconciled hosted skips, helper ownership, dedicated exclusions
+  and the embedded duplicate candidate. The focused 44-file/286-declaration
+  audit and 41-reference validation passed; shell syntax, diff check, lint, vet
+  and cached race gates passed. Prior host/Linux list-only discovery evidence
+  was reused because Go source and selectors were unchanged. Checkpoint: map
+  unmatched clauses and shell/Compose/manual assertions, run remaining feasible
+  in-scope profiles, and complete repeated resource and runner-feasibility
+  evidence. Outcome: **in progress**; 1.2 remains gated. **Next eligible: 1.1,
+  same-ID round 27.**
+
+## Round-27 clause, fixture and stage-4.4 verification
+
+The inventory adds a further clause-to-implementation-to-scenario/test batch
+for STO1–4/6, CAP1–4, REC3, DATA1–5, RES1/3/5, CFG1–4 and OBS2–4, referencing
+the named source-reviewed assertions and explicitly preserving their test
+fixture boundaries. A separate ledger now identifies shell/Compose readiness,
+generated credential and cleanup ownership; stage helper assertions; fixture
+file roles; profile-specific exact assertions; the arm64 measurement workflow;
+and static/manual README supervisor evidence. These are not final `test-*` leaf
+assignments, and the full one-row-per-requirement/assertion reconciliation
+remains incomplete.
+
+The in-scope stage-4.4 real-service profile was executed locally:
+`./scripts/integration.sh stage-4.4` completed successfully against disposable
+Nextcloud/Notify Push/Toxiproxy on Mac M4 Pro Docker Desktop Linux/arm64
+(`aarch64`). `TestNextcloudStage44` passed in 7.206 seconds; the trace showed
+push authentication, a transient disconnect, reconnect and re-authentication.
+The service assertions are real local integration evidence but do not establish
+hosted-runner fit, resource ceilings, provider DNS/TLS outage, production
+credential-file rotation, durable process restart or long-duration behavior.
+No Docker CPU/memory cap or cgroup/RSS/disk sample was collected. Cleanup trap
+exited successfully; independent post-run container/volume and generated-path
+checks were clean.
+
+### Round-27 verification and limitations
+
+Environment: Darwin/arm64, Go 1.27.4; integration service and test ran on local
+Docker Desktop Linux/arm64 (`aarch64`), Docker 27.5.1. Docker info reported 14
+CPUs and 8,217,014,272 bytes memory, but stage-4.4 did not enforce a quota or
+sample resource peaks. No hosted measurement is inferred.
+
+| Command / evidence | Result |
+|---|---|
+| `./scripts/integration.sh stage-4.4` | Passed. Disposable Nextcloud/Notify Push/Toxiproxy stack; `TestNextcloudStage44` passed in 7.206s and exercised actual push auth/disconnect/reconnect alongside polling/full-enumeration/listing assertions. |
+| Post-run scope/cleanup check (`docker ps -aq` and `docker volume ls -q` filtered to `com.docker.compose.project=ncsync-integration`; `test ! -e .integration.env && test ! -e .integration`) | Passed: no project containers, volumes, environment file or generated integration directory remained. The script's EXIT cleanup completed with exit 0. |
+| Focused `sh -n scripts/integration.sh scripts/step12-primitives.sh`; `git diff --check` | Passed after edits. |
+| Python exact source/ledger declaration audit | Passed: 44 tracked `*_test.go` files, 286 declarations; exact source-name multiset match. |
+| Python round-27 test-reference audit | Passed: all 59 distinct named `Test*` references resolve to tracked declarations. Initial audit attempt failed because the reference regex admitted a standalone prose `Test`; corrected regex passed without source or ledger changes. |
+| `golangci-lint run ./...` | Passed on Darwin/arm64; 0 issues. |
+| `go vet ./...` | Passed on Darwin/arm64; no findings. |
+| `go test -race ./...` | Passed; all 15 package results were cached. This is the required common gate result, not fresh race execution. |
+| Darwin `go test -list '^Test' ./...` and Docker Linux/arm64+integration list-only discovery | Reused earlier successful evidence: Go source/build tags/selectors did not change. Discovery remains list-only and does not prove test-body execution. |
+| README and tracked examples review | Reviewed; no user-facing behavior changed and no tracked `examples/` directory exists. |
+| Stage-4.6, stage-5.1, stage-5.2 standalone, remaining directory privilege fixtures, full-intent population, hosted directory stage-5.3/storage-modes and other unrun in-scope integration profiles | Not run this round. Existing local/hosted evidence remains as earlier recorded; dedicated exact-root-mount executions remain excluded and are not claimed as passes. |
+| Repeated cold/warm profile matrix, per-profile CPU/RSS/cgroup-memory/disk/duration and complete selected-runner workload fit | Not completed. One partial hosted default-race+step12 job and local profile samples are not the full matrix or full workflow feasibility result. |
+
+No Go test or product behavior changed. The clause/test/script inventory is
+improved but remains a working crosswalk: nested assertions and manual evidence
+still need exhaustive ownership; all feasible in-scope profiles and repeated
+resource/runner evidence are not complete. Status remains **in progress**, not
+passed. The concrete next checkpoint is to reconcile remaining per-clause and
+shell/Compose assertions, run any still-feasible distinct in-scope profiles,
+and collect repeated profile and hosted-runner resource evidence. The user
+authorized continuation through round 30; no gate is waived. 1.2 remains gated.
+**Next eligible: 1.1, same-ID round 28.**
+
+## Round-28 operational mapping, profile repeats and verification
+
+The inventory adds an operational-requirement crosswalk for maintenance-free
+recovery, retry/polling, unsafe continuation and secret-free failure, publication
+integrity, storage faults, bounded resources, least privilege/deployment, and
+status/progress. It also records source-verified nested cases for DAV listing
+validation and bounds, repository write/sync/close propagation, and migration
+reserve/filesystem failure recovery. Parent test selectors retain ownership; the
+nested labels are not separate top-level tests. The complete current-tree
+requirement-to-assertion matrix and all nested/helper assignments are still not
+closed.
+
+Two feasible, distinct in-scope stress profiles were repeated locally on the
+user-selected Mac M4 Pro Docker/Linux arm64 environment, constrained to four
+CPUs and 8 GiB. Cache scaling passed in 17.014s (31.26s invocation wall time),
+with 200,000 entries/600,000 accesses, 34,953,776-byte heap allocation and
+1,468,577,344-byte cgroup peak. Full maintenance passed in 43.147s (57.06s
+invocation wall time), with 200,000 entries/22,102 intents, 2,155,432-byte heap
+allocation, 30,105,600-byte generation and 1,460,150,272-byte cgroup peak.
+Neither sample measured disk peak or represents GitHub-hosted resources. The
+first cache attempt skipped because its opt-in variable was not forwarded into
+the container; the corrected invocation explicitly forwarded it and passed.
+
+The 1.1 gate requires inventory reconciliation against tracked tests,
+shell entry points and relevant discovery/JSON selections, and explicit reporting
+of unexecuted profiles. Reporting an unexecuted profile is not a pass, but does
+not itself impose a requirement to execute every inventory entry. Profile runs
+remain necessary where needed for representative timing/resource evidence or
+where a mandatory in-scope environment is available. Exact profile status is
+listed in the inventory; exclusions and missing hosted results are not promoted
+to passes.
+
+### Round-28 verification and limitations
+
+Environment: Darwin/arm64, Go 1.27.4; focused stress runs used Docker Desktop
+27.5.1 Linux/arm64 (`aarch64`), `--cpus=4 --memory=8g`. The measured test
+details and profile boundaries are in
+[`Round-28 local Linux/arm64 resource-profile repeats`](refactor-inventory-1.1.md).
+
+| Command / evidence | Result |
+|---|---|
+| Exact Go declaration audit against inventory | Passed: 44 tracked test files, 286 source declarations and 286 inventory rows; exact source/name multiset match. Two initial one-off audit parsers failed from row/source-path parsing assumptions; the corrected parser passed without source or ledger changes. |
+| Round-28 test-reference audit | Passed: 43 distinct `Test*` references in the new section resolve to tracked declarations. |
+| Exact command: `/usr/bin/time -p docker run --rm --platform linux/arm64 --cpus=4 --memory=8g -e NCSYNC_TEST_CACHE_SCALING=1 -v "$PWD:/src" -w /src golang:1.27 sh -c 'printf "container-memory.max="; cat /sys/fs/cgroup/memory.max; printf "container-cpu.max="; cat /sys/fs/cgroup/cpu.max; go test -count=1 -run "^TestRepositoryCacheSensitiveScalingAboveOneGiB$" -v ./internal/state; rc=$?; printf "container-memory.peak="; cat /sys/fs/cgroup/memory.peak; printf "container-memory.events="; tr "\n" "," </sys/fs/cgroup/memory.events; printf "\n"; exit $rc'` | Passed, 17.014s test time; cgroup peak 1,468,577,344 bytes; zero cgroup memory events. The logged profile values are preserved in the inventory. |
+| Exact command: `/usr/bin/time -p docker run --rm --platform linux/arm64 --cpus=4 --memory=8g -e NCSYNC_TEST_FULL_MAINTENANCE=1 -v "$PWD:/src" -w /src golang:1.27 sh -c 'printf "container-memory.max="; cat /sys/fs/cgroup/memory.max; printf "container-cpu.max="; cat /sys/fs/cgroup/cpu.max; go test -count=1 -run "^TestRepositoryMaintenanceAtFullPopulation$" -v ./internal/state; rc=$?; printf "container-memory.peak="; cat /sys/fs/cgroup/memory.peak; printf "container-memory.events="; tr "\n" "," </sys/fs/cgroup/memory.events; printf "\n"; exit $rc'` | Passed, 43.147s test time; cgroup peak 1,460,150,272 bytes; zero cgroup memory events. |
+| Initial cache-profile attempt (host opt-in not forwarded): `env NCSYNC_TEST_CACHE_SCALING=1 /usr/bin/time -p docker run --rm --platform linux/arm64 --cpus=4 --memory=8g -v "$PWD:/src" -w /src golang:1.27 sh -c 'printf "container-memory.max="; cat /sys/fs/cgroup/memory.max; printf "container-cpu.max="; cat /sys/fs/cgroup/cpu.max; go test -count=1 -run "^TestRepositoryCacheSensitiveScalingAboveOneGiB$" -v ./internal/state; rc=$?; printf "container-memory.peak="; cat /sys/fs/cgroup/memory.peak; printf "container-memory.events="; tr "\n" "," </sys/fs/cgroup/memory.events; printf "\n"; exit $rc'` | Test skipped because host environment variables are not inherited by Docker unless passed with `-e`; the command was `PASS` with a skipped test, not profile evidence. Corrected invocation above passed. |
+| Darwin host `go test -list '^Test' ./...`; Linux/arm64 plus `integration` list-only discovery | Reused successful prior discovery evidence because Go sources/tags/selectors are unchanged. List-only evidence does not establish execution of skipped or profile cases. |
+| `sh -n scripts/integration.sh scripts/step12-primitives.sh`; `git diff --check` | Passed after final documentation edits. |
+| `golangci-lint run ./...` | Passed on Darwin/arm64; 0 issues. |
+| `go vet ./...` | Passed on Darwin/arm64; no findings. |
+| `go test -race ./...` | Passed on Darwin/arm64; all 15 package results were cached. Required common gate passed; this is not fresh race execution evidence. |
+| Other Go test bodies, real-service/image/privileged profiles, cold/warm matrix and hosted runner feasibility | Not run/measured this round except the two local stress repeats. Unexecuted profiles remain listed in the inventory, not passed. No full-suite runner duration/resource fit, disk peak or complete cold/warm matrix is established. |
+| README and tracked examples review | Reviewed root `README.md`; no user-facing behavior changed. `git ls-files 'examples/**'` returned no tracked examples. |
+
+**Disposition:** **in progress**. The declaration/reference and selected profile
+checks close only this round's evidence batch. Complete clause/subtest/script
+ownership, remaining feasible profile assessment, repeated cold/warm resource
+matrix, and full `ubuntu-24.04-arm` planned-workload duration/disk/resource fit
+remain concrete open items. No gate is waived. The user-authorized same-ID
+continuation remains feasible through round 30; 1.2 is gated.
+**Next eligible: 1.1, same-ID round 29.**
+
+### Round-27 orchestration history
+
+- **Round 27:** User authorization through round 30 applies only to 1.1 because
+  the clause matrix and full runner feasibility remain incomplete; no gates were
+  waived. Durable progress: added remaining clause crosswalks plus shell/
+  Compose/workflow/fixture/manual assertion ownership; ran the in-scope
+  `stage-4.4` real-service profile locally and independently verified scoped
+  cleanup. The exact declaration and 59-reference audits passed; shell syntax,
+  diff check, lint, vet and cached race gates passed. Prior host/Linux discovery
+  was reused. Checkpoint: complete remaining clause/nested assertion ownership,
+  execute feasible distinct profiles, and obtain repeated profile and complete
+  hosted-runner resource/fit evidence. Outcome: **in progress**; 1.2 remains
+  gated. **Next eligible: 1.1, same-ID round 28.**
+
+### Round-28 orchestration history
+
+- **Round 28:** Durable progress: added operational requirement and nested
+  assertion crosswalks; obtained second local Linux/arm64 samples for cache
+  scaling and full maintenance under the selected 4-CPU/8-GiB Docker limit.
+  Corrected source/ledger audit verified 44 files/286 declarations and all 43
+  new test references. Checkpoint: finish remaining clause/nested assertion
+  ownership and feasible profile/resource assessment; full hosted-runner and
+  disk-fit evidence are still unavailable. Outcome: **in progress**; 1.2 remains
+  gated. **Next eligible: 1.1, same-ID round 29.**
+
+## Round-29 assertion and feasibility assessment
+
+The durable inventory adds verified nested ownership for publisher replay,
+type-change/deletion, close/unlink, and push discovery/endpoint cases. Each
+nested scenario remains parent-owned; no selector count or suite invocation was
+inflated. The inventory also lists each remaining distinct profile's actual
+status and gives a quantitative but explicitly non-predictive screen: the
+hosted partial baseline is 5:46; adding five locally measured profile-body
+durations arithmetically yields about 7:37.5. This is not a full-runner fit
+claim because setup, compilation/downloads, unmeasured profiles, variance and
+disk peak are not included. The full intended workflow is not present in this
+tree and the 14-GB disk fit remains unknown.
+
+No Go source, tests, product behavior or test assertions changed. No runtime
+profile was executed in round 29. Existing statuses remain precise: hosted
+default race and step12 passed once; stage-4.4, storage-modes, and directory
+stage-5.3 have local passes but no hosted result; cache and maintenance have
+two local profile samples each but no hosted result; 4-GiB transfer has one
+local sample; publisher full-intent has no in-scope directory variant; exact
+dedicated root-mount profiles are excluded, not passed. Optional directory
+privilege cases are only individually evidenced where noted in earlier
+rounds. All these distinctions are retained in the inventory.
+
+### Round-29 focused verification and required gates
+
+Environment: Darwin/arm64, Go 1.27.4. This round changes documentation only;
+the runtime/profile data are prior evidence from the recorded local and hosted
+environments, not new executions.
+
+| Command / evidence | Result |
+|---|---|
+| Focused Python source-reference audit for new nested assertion table | Passed: all 7 distinct `Test*` references resolve to tracked declarations; all 26 checked nested case labels are present in the reviewed publisher/push source files. |
+| Exact 44-file/286-declaration ledger audit | Reused previous passed round-28 audit: no Go source or declaration inventory changed. |
+| `sh -n scripts/integration.sh scripts/step12-primitives.sh` | Reused prior passed result; scripts unchanged. |
+| `git diff --check` | Passed after round-29 documentation edits. |
+| `golangci-lint run ./...` | Passed on Darwin/arm64, Go 1.27.4; 0 issues. |
+| `go vet ./...` | Passed on Darwin/arm64, Go 1.27.4; no findings. |
+| `go test -race ./...` | Passed on Darwin/arm64; all 15 packages reported cached. Required common gate passed; no fresh race execution. |
+| Host and Linux/arm64+integration list-only discovery | Reused prior successful evidence because Go sources, tags and selectors are unchanged; discovery remains list-only. |
+| Hosted complete planned suite, hosted service/image/stress profiles, repeated full-runner matrix and disk high-water measurement | Not run/measured this round. No complete suite or profile is claimed passed; fit remains uncertain. |
+| README/examples review | README reviewed for impact; no user-facing behavior change. No tracked `examples/` directory. |
+
+**Disposition:** **in progress**, not passed. Nested clause mapping and runner
+feasibility are more explicit, but complete assertion ownership, remaining
+feasible profile evidence and full resource fit remain open. The selected
+runner's partial workflow fit is demonstrated once; complete workflow fit is
+not established. The final user-authorized same-ID continuation is round 30;
+1.2 remains gated. **Next eligible: 1.1, same-ID round 30.**
+
+### Round-29 orchestration history
+
+- **Round 29:** Durable progress: source-reviewed and mapped nested publisher
+  failure/replay and type/deletion assertions plus push discovery classifications,
+  endpoint validation, credential redirect and bounds assertions. Added explicit
+  dispositions for unexecuted/local-only/excluded profiles and computed a
+  transparent 5:46 + 111.472s local-body arithmetic screen without presenting it
+  as fit evidence. The source-reference/nested-label audit, diff check, lint,
+  vet and cached race gate passed; the prior declaration audit and shell syntax
+  checks were reused because sources and scripts are unchanged. Checkpoint:
+  complete remaining exact clause/assertion
+  assignment; pursue a full native-runner workflow/disk/resource measurement only
+  if the workflow and runner are available, otherwise preserve the concrete
+  uncertainty and unrun-profile inventory. Outcome: **in progress**; 1.2 remains
+  gated. **Next eligible: 1.1, same-ID round 30.**
+
+## Round-30 clause/profile reconciliation and disposition
+
+The durable inventory now maps all eight operational-requirement paragraphs to
+source-reviewed test assertions and names their evidence boundaries. Its
+profile-disposition table reconciles actual hosted/local passes, skips,
+exclusions and unrun profiles without crediting incidental dedicated-root runs.
+The current exact declaration multiset remains 44 tracked test files and 286
+declarations. This work does not finish a one-row-per-current-clause/assertion
+matrix or final suite-leaf assignment; candidate leaf labels are not implemented
+selectors. The 1.1 gate therefore remains unmet.
+
+The precise feasibility blocker is that the only workflow in the tree is the
+partial 1.1 baseline; the complete planned test selection does not exist to run.
+The one hosted partial workflow passed once in about 5:46 with 957,500 KiB
+maximum RSS, but full workflow time, repeated hosted variance and the 14-GB
+disk high-water mark are unknown. The local 111.472-second added-body sum is
+screening arithmetic only. Required evidence is not waived and 1.2 remains
+gated. The user's round budget ends at round 30, so this handoff is **blocked**
+pending both explicit authorization for further same-ID work and an executable
+complete selection/measurement path.
+
+### Round-30 focused verification and required gates
+
+Environment: Darwin/arm64, Go 1.27.4. This round changed inventory/handoff/
+progress documentation only; no Go source, shell scripts, test selection or
+runtime profile changed.
+
+| Command / evidence | Result |
+|---|---|
+| Python audit: tracked `*_test.go` declaration multiset versus inventory, plus all `Test*`/`Benchmark*`/`Example*`/`Fuzz*` references in the round-30 crosswalk | Passed: 44 tracked files, 286 source declarations and 286 ledger rows match exactly; 34 distinct round-30 test references all resolve to tracked declarations. |
+| `git diff --check` | Passed after round-30 inventory, handoff and progress edits. |
+| `golangci-lint run ./...` | Passed on Darwin/arm64; 0 issues. |
+| `go vet ./...` | Passed on Darwin/arm64; no findings. |
+| `go test -race ./...` | Passed on Darwin/arm64; all 15 package results were cached. This is the required common-gate result, not fresh race execution. |
+| `sh -n scripts/integration.sh scripts/step12-primitives.sh` | Reused the prior passed result; scripts are unchanged. |
+| Darwin and Linux/arm64+integration list-only discovery | Reused prior successful evidence; sources/tags/selectors are unchanged. List-only is not runtime execution. |
+| README / tracked `examples/**` review | README deployment/configuration and evidence-boundary sections reviewed; no user-facing behavior changed. No tracked `examples/` directory. |
+| Runtime/profile execution this round | None. No stage, image, primitive, stress or privilege profile is claimed newly passed. |
+| Full planned hosted suite, repeated hosted cold/warm/resource matrix and disk high-water measurement | Not run/measured: complete intended selector/workflow is not implemented in this tree. The partial baseline is not full-runner feasibility evidence. |
+
+**Disposition:** **blocked**, not passed. Exact same-ID checkpoint if explicitly
+reauthorized: finish clause/assertion/leaf assignment against the current
+requirements and sources; then run the complete intended selection on the
+selected native ARM64 runner with repeated duration, RSS/cgroup, disk peak and
+profile evidence. Until then, preserve unrun/excluded distinctions and do not
+advance to 1.2. **Next eligible: none.**
+
+### Round-30 orchestration history
+
+- **Round 30:** Last user-authorized 1.1 round through 30; authorization waived
+  no gate. Durable progress: added the eight-paragraph operational
+  requirement-to-assertion crosswalk and reconciled current profile execution,
+  skip, exclusion and missing-evidence status. Focused declaration/reference
+  audit, diff check, lint, vet and cached race gate passed; shell syntax and
+  unchanged host/Linux discovery were reused. No runtime profile was run.
+  Checkpoint: a complete planned selector/workflow must exist before full hosted
+  runner time/disk/resource feasibility can be measured; complete clause and
+  leaf assignment remains. Outcome: **blocked** because the authorized round
+  budget is exhausted and the measurement prerequisite is unavailable.
+  **Next eligible: none.**
+
+## Post-round-30 user-approved dependency review
+
+The user approved resolving all plan dependency cycles. The plan now separates
+1.1's current-source inventory, candidate/unresolved ownership and provisional
+runner assessment from 1.2's selector design, scoped implementation checks in
+2.1–2.6, full-suite proof in 3.1 and actual hosted-workflow proof in 3.2.
+Earlier gates do not require successor implementations. These changes preserve
+all required coverage, the selected 10-minute workflow maximum, and the rule
+that an observed incompatible budget or missing mandatory fixture blocks.
+Unknown final measurements remain unknown, not passed.
+
+This review was not a worker round and did not change round-30 evidence or
+authorize another round at that time. Its historical status was **blocked**,
+with **next eligible: none**, pending new authorization. Round 31 below
+supersedes that current status after the user authorized five further rounds
+through round 35; the clarified selector dependency remains unchanged. 1.2
+remains gated until 1.1's clarified gate passes.
+
+Remaining 1.1 work: reconcile the current requirement-to-implementation-to-
+scenario/test evidence and explicitly record gaps; check each declaration,
+fixture, selector, skip and meaningful nested boundary against candidate or
+unresolved ownership; audit the current tracked sources and relevant discovery;
+and export a provisional, evidence-based runner assessment with unknowns and
+unexecuted profiles. Do not build the future selector or claim its final proof.
+
+Planning estimate: **3–5 focused worker rounds**, subject to review, assuming
+no newly confirmed product defect or unavailable mandatory fixture. The current
+source has 41 numbered requirement IDs plus nine operational bullets; the
+existing declaration ledger has 286 rows, 267 of which still name multiple
+candidate leaves. The latter count is not a count of unreviewed tests: later
+crosswalks already provide additional evidence, and 1.2 owns the final choice.
+The estimate covers batched evidence reconciliation, a reproducible inventory/
+discovery audit and disposition/feasibility review, not implementation of 1.2
+or full-suite measurements. Genuine missing evidence or a failed check may
+increase it.
+
+## Round-31 STO clause reconciliation, verification and disposition
+
+The user explicitly authorized five additional rounds for ID 1.1, through
+round 35, because current requirement/evidence reconciliation remained
+incomplete after the dependency-cycle clarification. This reset applies only
+to 1.1. It does not waive coverage, require 1.2/3.1/3.2 implementations, or
+make unrun evidence pass. The clarified 1.1 gate allows candidate or explicitly
+unresolved ownership and a provisional runner assessment; final selector
+design and complete hosted-workflow proof remain successor work.
+
+The inventory now has a six-row STO1–STO6 crosswalk linking current guarantees
+to implementation and named declarations, candidate/unresolved ownership,
+recorded execution or skip/exclusion state, and unverified boundaries. It
+separates deterministic tests, Linux directory integration, dedicated exact
+root-mount exclusions, step12 volume/bind/reader profiles and status/recovery
+profiles. This is partial requirement reconciliation: CAP, REC, DATA, DEL, RES,
+CFG and OBS clause evidence, full selector/fixture ownership audit, and current
+discovery reconciliation remain. No Go source, test assertion, product behavior
+or shell script changed. Unrun profiles remain unrun, including stage-5.2 in the
+hosted baseline, all unmeasured hosted stress/service profiles, and the repeated
+full-runner/disk matrix; see the inventory's explicit profile dispositions.
+
+Environment for this documentation-only round: Darwin/arm64, Go 1.27.4. No
+runtime or profile execution was performed.
+The first declaration-audit parser attempt assumed backticks around declaration
+names in the ledger and therefore matched no rows; the corrected parser below
+read the actual plain-text first column and passed. This was an audit-script
+format mismatch only; repository files were not altered to accommodate it.
+
+| Command / evidence | Result |
+|---|---|
+| Focused STO-reference audit (six STO IDs, cited tracked Go test declarations and implementation paths in the new matrix) | Passed: all six requirement IDs occur in `docs/requirements.md`; all 33 unique cited test declarations resolve to tracked test source; all cited implementation files exist. |
+| Exact tracked declaration multiset audit against the inventory ledger | First parser attempt failed because it expected backticks around declaration names; corrected audit passed: 44 tracked `*_test.go` files / 286 declarations match the 286 inventory rows. |
+| `git diff --check` | Passed after inventory, handoff and progress updates. |
+| `golangci-lint run ./...` | Passed on Darwin/arm64; 0 issues. |
+| `go vet ./...` | Passed on Darwin/arm64; no findings. |
+| `go test -race ./...` | Passed on Darwin/arm64; all 15 package results cached. Required common-gate result; no fresh race execution is claimed. |
+| `sh -n scripts/integration.sh scripts/step12-primitives.sh` | Reused previous passed result; scripts are unchanged. |
+| Darwin and Linux/arm64+integration `go test -list` discovery | Reused prior passed list-only evidence; source, tags and selectors are unchanged. Discovery is not test-body execution. |
+| README / tracked examples review | Reviewed for user-facing impact; no behavior change, no README edit, and no tracked `examples/` directory. |
+| Linux tagged/privileged runtime bodies, real-service stages, image and primitive runs, remaining opt-in stress/resource profiles, repeated cold/warm matrix and new hosted-runner measurements | Not run this round. Prior results and exact unrun/excluded statuses remain as recorded; no profile or gate is waived. |
+
+**Disposition:** **in progress**, not passed. The STO clause map is a durable
+increment, but current requirement/evidence mapping and candidate/unresolved
+ownership are not complete across the required requirement set and existing
+fixtures/selectors. Runner feasibility remains provisional: one hosted partial
+baseline passed once (about 5:46 / 957,500 KiB max RSS); full-workflow duration,
+repeat variance and disk high-water remain unknown and belong to later full-suite
+proof. Continue ID 1.1; do not invoke 1.2.
+
+**Orchestration round:** 31
+**Round progress:** Source-mapped STO1–STO6, named exact tests and current
+ownership/evidence boundaries; preserved unrun and excluded profile status.
+**Next round:** Map CAP and REC clauses to implementation, evidence and gaps,
+then continue through remaining clause families; feasible under the explicit
+reset through round 35.
+**Next eligible:** 1.1, same-ID round 32; 1.2 remains gated.
+
+### Round-31 orchestration history
+
+- **Round 31:** User explicitly reset the ID-1.1-only budget by five additional
+  rounds through round 35 because requirement/evidence reconciliation remained
+  incomplete after the dependency-cycle clarification. No gate or coverage was
+  waived. Durable progress: added the source-backed STO1–STO6 clause matrix,
+  retaining candidate/unresolved ownership, parent/helper distinctions and
+  exact execution, skip, exclusion and unknown boundaries. The focused STO
+  reference audit, declaration multiset audit, diff check, lint, vet and cached
+  race gate passed; unchanged shell syntax and host/Linux list-only discovery
+  were reused. No runtime profile was run. Checkpoint: reconcile CAP and REC
+  clauses with source-backed named evidence/gaps and maintain the unrun-profile
+  ledger. Outcome: **in progress**; 1.2 remains gated. **Next eligible: 1.1,
+  same-ID round 32.**
+
+## Round-32 CAP/REC requirement reconciliation, verification and disposition
+
+The inventory now adds clause-level CAP1–4 and REC1–5 rows with the current
+implementation, named evidence, candidate/unresolved ownership and exact limits
+on what the recorded tests establish. It distinguishes the default 200,000-entry
+repository test, 4-GiB transfer, maintenance/cache stress and bounded directory
+stage-5.3 workloads; these do not jointly prove the 4-TiB/200k/4-GiB/256-MiB/
+one-CPU envelope. Recovery evidence now distinguishes deterministic retry,
+credential, checkpoint, polling, fairness and freshness assertions from the
+local stage-4.4 and stage-5.3 service boundaries and from unverified DNS/TLS,
+long-duration, supervisor and device behavior. An additional index ties DATA,
+DEL, RES, CFG and OBS clauses to the existing round-26/27/31 evidence, ownership
+candidates and remaining external/unrun boundaries. All ownership remains
+candidate or explicitly unresolved for 1.2; no tests, assertions or behavior
+changed, and no skipped, excluded or unrun profile is promoted.
+
+Environment: Darwin/arm64, Go 1.27.4; Docker Desktop Linux/arm64 (`aarch64`)
+using `golang:1.27`, `--cpus=4 --memory=8g`. The 21 focused deterministic
+CAP/REC selectors ran uncached on both environments. No opt-in 4-GiB, Linux
+service, image, privilege or hosted profile was run this round; prior profile
+states remain authoritative.
+
+| Command / evidence | Result |
+|---|---|
+| `go test -count=1 -run '^(TestRepositoryPagesAtFullMetadataPopulation|TestAggregateReservationsAndRecoveryFloors|TestByteReservationsCoverTwoAndFourGiBBoundaries|TestSharedCapacityConsumedAfterAdmissionPreservesCheckpointAndRetries|TestStagingInodeExhaustionAfterAdmissionRollsBackOwnershipAndRetries|TestQuotaWriteFailurePreservesMirrorAndOwnedEvidence|TestRetryPolicyBackoffAndServerFloor|TestParseRetryAfterBothHTTPForms|TestClassifyAndRestoreDelayConservatively|TestSchedulerRefreshesCredentialsAndRecoversWithOneBackoff|TestSchedulerRunsBoundedDependencyProbeIndependentOfSyncPasses|TestSchedulerSchedulesFullEnumerationIndependently|TestSchedulerOffAndHealthyPushBothPoll|TestSchedulerRequiredUnavailableStillPollsAndOnceBypasses|TestFullEnumerationBypassesUnchangedEtagsAndResumesQueuedDirectories|TestPersistentWorkSurvivesFailureAndRestartWhileStableItemsProgress|TestRemoteAuditRecordsInaccessibleItemAndContinuesFairly|TestAuditCursorResumesFairlyAndRetainsMissedCoverage|TestAuditCoverageNeverPromotesMissedOrOldCycles|TestCancellationCheckpointsVerifiedPrefixAndAllowsRestart|TestHealthySlowResponseCanOutlastPerReadIdleTimeout)$' ./cmd/ncsync ./internal/controller ./internal/audit ./internal/reconcile ./internal/staging ./internal/state ./internal/transfer` | Passed on Darwin/arm64; all seven selected packages passed. The 4-GiB opt-in test was not selected or run. |
+| Local Linux/arm64 Docker (`docker run --rm --platform linux/arm64 --cpus=4 --memory=8g -v "$PWD:/src" -w /src golang:1.27`); inside, ran the same exact 21-test regex as the preceding command with `go test -count=1 -tags=integration` across the same seven packages, while reading cgroup max/cpu/peak counters. | Passed locally on Linux/arm64+integration; all seven packages passed. cgroup reported 4 CPUs/8 GiB and peak 1,724,227,584 bytes; first-use module downloads occurred. Focused cases only, not an integration/service/profile suite or hosted-runner evidence. |
+| Round-32 focused crosswalk reference audit (CAP1–4/REC1–5 and 37 unique cited Go test declarations) | Passed: all nine clause IDs occur in `docs/requirements.md`, all 37 cited test declarations resolve to tracked test source, and all checked implementation paths exist. |
+| `git diff --check` | Passed after final handoff, inventory and progress edits. |
+| `golangci-lint run ./...` | Passed on Darwin/arm64; 0 issues. |
+| `go vet ./...` | Passed on Darwin/arm64; no findings. |
+| `go test -race ./...` | Passed on Darwin/arm64; all 15 package results were cached. Required common gate passed, but this was not fresh race execution evidence. |
+| `sh -n scripts/integration.sh scripts/step12-primitives.sh` | Passed on the current tree. |
+| Exact declaration audit against tracked Go sources | Passed this round: 44 tracked `*_test.go` files and 286 source declarations exactly match the inventory's 286 `(source path, declaration)` rows. |
+| Darwin and Linux/arm64+integration list-only discovery | Reused prior passed evidence because Go sources, tags and selectors are unchanged. Discovery is not test-body execution and does not establish nested assertion completeness. |
+| Linux tagged/privileged bodies, stage-4.4/4.6/5.1/5.2/5.3, `storage-modes`, `step12-primitives`, remaining opt-ins, repeated cold/warm/per-profile resource matrix and full hosted-runner feasibility | Not run/measured this round. No gate/profile is waived; partial hosted baseline remains not full-workflow feasibility evidence. |
+| README / tracked examples review | Reviewed for impact; no user-facing behavior changed and no tracked `examples/` directory exists. |
+
+**Disposition:** **in progress**, not passed. CAP/REC are now mapped more
+specifically and remaining families have a consolidated evidence/ownership
+index, but complete current-tree requirement/selector/fixture and nested
+assertion ownership reconciliation remains. The declaration audit is exact only
+at top-level declaration level; final leaf assignment remains 1.2. Full
+planned-runner duration, repeated variance, disk high-water and complete
+resource-feasibility evidence are still unknown; no future complete selector is
+required for this step. **Next eligible: 1.1, same-ID round 33; 1.2 remains
+gated.**
+
+**Orchestration round:** 32
+**Round progress:** Added a clause-level CAP/REC matrix and indexed the prior
+DATA/DEL/RES/CFG/OBS evidence and ownership gaps; 21 focused tests and a
+  37-reference and exact 44-file/286-declaration audits passed; the 21 focused
+  assertions also passed in local Linux/arm64+integration. No unrun profile was
+  credited.
+**Next round:** Reconcile remaining current clauses and audit exact declaration,
+subtest/helper, script/fixture ownership against candidate/unresolved groups;
+feasible under the explicit through-round-35 reset. Preserve any unresolved
+scope/evidence and reuse unchanged source/discovery audits.
+**Next eligible:** 1.1, same-ID round 33; 1.2 remains gated.
+
+### Round-32 orchestration history
+
+- **Round 32:** Durable progress: added the source-backed CAP1–4/REC1–5
+  requirement/evidence/ownership matrix and an index of existing DATA/DEL/RES/
+  CFG/OBS crosswalks, with exact limitations and unrun/excluded status retained.
+  The 21-case focused test selection, 37-reference audit, diff check, lint, vet
+  and required race gate passed (all package outputs cached). The focused
+  assertions passed on Darwin and local Linux/arm64+integration; shell syntax
+  and the exact declaration audit passed this round; prior host/Linux list-only
+  discovery was reused. No opt-in/service runtime profile was run.
+  Checkpoint: continue current requirement and exact test/subtest/helper/
+  script/fixture ownership reconciliation, then retain the explicit feasibility
+  and profile gaps. Outcome: **in progress**; 1.2 remains gated.
+   **Next eligible: 1.1, same-ID round 33.**
+
+## Round-33 DATA/DEL/RES/CFG/OBS reconciliation and verification
+
+The durable inventory now contains one source-backed row for each current clause
+DATA1–6, DEL1–4, RES1–7, CFG1–5 and OBS1–4. The rows connect the observable
+scenario to named parent declarations, candidate or unresolved ownership and
+specific evidence boundaries. They distinguish deterministic host-functional
+candidates from Linux directory/reliability and real-service/image/profile
+candidates, retain parent ownership for nested assertions/helpers, and mark
+documentation/manual evidence separately. The accompanying ownership audit
+reconciles distinct step12 substrates/readers, stage-5.3 modes, the stage-4.4
+service, storage-modes and its excluded embedded dedicated smoke, plus distinct
+stress populations. No Go source, test, script or product behavior changed.
+Unrun profiles remain unrun and excluded dedicated exact-root-mount cases remain
+excluded, not passed.
+
+Environment: Darwin/arm64, Go 1.27.4. This round's focused verification is a
+source/reference and clause-row audit of the new documentation. No test body or
+runtime/profile was run. The exact 44-file/286-declaration audit and host/Linux
+list-only discovery remain reusable from round 32 because Go sources, tags and
+selection are unchanged; they are not nested-assertion or execution evidence.
+The selected runner assessment remains provisional: the partial hosted baseline
+is one 5:46 run (957,500 KiB maximum RSS), not full workflow, repeat-variance or
+disk high-water evidence. These unknown future proofs do not by themselves block
+1.1 under the clarified dependency boundary.
+
+| Command / evidence | Result |
+|---|---|
+| Focused round-33 crosswalk audit (Python: all cited `Test*` names resolve to tracked Go test declarations; verify one row each for DATA1–6, DEL1–4, RES1–7, CFG1–5, OBS1–4) | Passed: 94 unique cited test declarations resolved; all 26 required clause rows present exactly once. |
+| `git diff --check` | Passed after inventory, handoff and progress edits. |
+| `golangci-lint run ./...` | Passed on Darwin/arm64; 0 issues. |
+| `go vet ./...` | Passed on Darwin/arm64; no findings. |
+| `go test -race ./...` | Passed on Darwin/arm64; all 15 package results were cached. Required common gate result, not fresh race execution evidence. |
+| `sh -n scripts/integration.sh scripts/step12-primitives.sh` | Reuse prior pass; scripts unchanged. |
+| Host and Linux/arm64+integration list-only discovery; exact declaration audit | Reuse round-32 passes; Go sources/tags unchanged. Discovery and top-level declaration equality do not establish the new requirement/assertion mapping. |
+| Linux tagged/privileged bodies, service/image/primitive runs, remaining opt-in profiles, repeated cold/warm/per-profile resource matrix, complete hosted-runner feasibility | Not run/measured this round; all prior unrun/excluded states remain controlling, no gate or profile waived. |
+| `README.md` / tracked `examples/**` review | README reviewed for impact; no user-facing change and no tracked `examples/` directory (`git ls-files` returned only `README.md`). |
+
+**Disposition:** **in progress**, not passed. The requirement-level crosswalk is
+more specific, but the current-tree assertion/fixture audit is not yet complete
+for every tracked declaration and every script/Compose/manual input. Candidate
+ownership still needs a final reconciliation where the inventory records broad
+families or ambiguous functional/reliability/integration placement. No selector
+design or executable leaf membership is claimed. The partial hosted baseline,
+unknown disk peak and absent repeat variance remain explicitly unmeasured; 3.1/
+3.2 own complete workflow proof. No skipped, excluded or unrun profile is
+promoted. Continue ID 1.1; 1.2 remains gated.
+
+**Orchestration round:** 33
+**Round progress:** Added 26 clause-level DATA/DEL/RES/CFG/OBS rows and a
+parent/helper/fixture ownership audit; 94 cited source declarations and all
+clause IDs passed the focused reference audit. Prior profile evidence and
+unrun/excluded states were preserved.
+**Next round:** Continue exact current-tree selector/assertion/fixture and
+shell/Compose/manual ownership reconciliation; identify any remaining clause or
+profile mismatch without designing selectors. This remains feasible within the
+explicit through-round-35 reset.
+**Next eligible:** 1.1, same-ID round 34; 1.2 remains gated.
+
+### Round-33 orchestration history
+
+- **Round 33:** Durable progress: expanded the remaining requirement-family
+  index into 26 source-backed DATA/DEL/RES/CFG/OBS clause rows, with 94 unique
+  cited declarations resolved to tracked Go test source. Added candidate or
+  unresolved ownership and precise nested/helper, Linux fixture, service/image,
+  excluded-profile and manual-evidence boundaries; retained all prior
+  unrun/excluded status. Focused source/reference audit passed. No runtime
+  profile was run. Common gates and final diff check are recorded in the table
+  above. Checkpoint: continue exact selector/assertion/fixture and
+  shell/Compose/manual ownership reconciliation under the explicit reset
+  through round 35. Outcome: **in progress**; 1.2 remains gated.
+   **Next eligible: 1.1, same-ID round 34.**
+
+## Round-34 current-tree audit and verification
+
+The durable
+[`Round-34 current-tree selector, helper, harness and fixture audit`](refactor-inventory-1.1.md)
+reconciles the current tracked tree against the declaration and harness indexes.
+The focused audit found exact equality for all 286 `(source path, declaration)`
+pairs across 44 tracked test files; every inventory selector uses the exact
+anchored declaration and matching package directory. Seven helper declarations
+remain explicitly parent-only. The audit enumerates candidate ownership classes
+(224 host fast/functional, 43 reliability/integration, 8 reliability, 4
+integration, and 7 helpers) without converting any candidate into executable
+leaf membership. It also identifies current tracked scripts, Compose, Docker,
+fixture, `.env.example`, and hosted-workflow inputs. The tracked workflow is a
+partial baseline only; full-workflow proof remains a later card's responsibility
+under the clarified dependency boundary.
+
+This is documentation/inventory work only; no Go source, tests or scripts
+changed. No test body or runtime profile was run. Previously recorded
+host/Linux discovery and profile evidence remain reusable only for their
+documented scopes. Explicitly unrun profiles remain unrun, and dedicated
+exact-root-mount exclusions remain excluded, not passed. The selector audit
+proves name/path consistency, not assertion-to-clause completeness or execution.
+
+| Command / evidence | Result |
+|---|---|
+| Focused current-tree audit (Python: tracked test declarations vs inventory `(path,name)` pairs; exact anchored selector and package-path checks; ownership category/helper row counts) | Passed: 44 files/286 declarations; exact set equality; zero missing/extra/duplicate pairs or selector/path mismatches; ownership counts 224/43/8/4/7 as documented. |
+| Focused helper ownership source review (`grep` of helper declarations and parent `exec.Command`/fixture references) | Passed for all 7 explicit parent-only helpers; their parent test/profile owns the results. |
+| Current tracked harness inventory (`git ls-files` over scripts, Compose, Dockerfiles, fixtures, `.env.example` and `.github/**`) and workflow source review | Passed: all current tracked inputs are named in the round-34 inventory section; `.github/workflows/tests.yml` is a partial push-on-`init` ARM64 baseline, not the complete planned workflow. |
+| `sh -n scripts/integration.sh scripts/step12-primitives.sh` | Passed; unchanged scripts, rechecked for this round. |
+| `git diff --check` | Passed after round-34 inventory, handoff and progress edits. |
+| `golangci-lint run ./...` | Passed on Darwin/arm64; 0 issues. |
+| `go vet ./...` | Passed on Darwin/arm64; no findings. |
+| `go test -race ./...` | Passed on Darwin/arm64; all 15 package results were cached. Common gate result, not fresh race execution evidence. |
+| Host and Linux/arm64+integration `go test -list`/`-json` evidence | Reused prior successful discoveries/selection evidence because Go sources, build tags and runtime environment did not change. List-only evidence is not test-body execution; precise prior skip reasons remain controlling. |
+| Full Linux tagged/privileged suite; remaining real-service/image/primitive/opt-in profiles; cold/warm resource matrix and complete hosted workflow feasibility | Not run/measured this round. Existing unrun/excluded states are unchanged; no gate/profile waived. Full workflow duration, repeated hosted variance and disk peak remain unknown and belong to 3.1/3.2. |
+| `README.md` / tracked examples review | README reviewed; no user-facing change. No tracked `examples/` directory. |
+
+**Disposition:** **in progress**, not passed. The current declaration catalog,
+selector spelling/path and helper ownership have been mechanically reconciled;
+this closes those inventory consistency checks but not the assertion-to-clause
+crosswalk. Remaining work is to source-audit the declarations still represented
+only by broad family labels, narrow each supported assertion or mark its specific
+gap/unresolved owner, and check the remaining script/Compose/manual predicates
+and profile guards against their invocation and explicit execution disposition.
+The known 1.1-owned requirement/evidence reconciliation is feasible within the
+user's through-round-35 authorization. No selector membership or successor
+implementation is required. 1.2 remains gated.
+
+**Orchestration round:** 34
+**Round progress:** Added a current-tree declaration/selector/helper/harness
+audit; exact 286-row path/name and selector checks passed, all seven helper
+declarations remain parent-owned, and current tracked CI/harness inputs are
+accounted for. Existing unrun and excluded states remain unchanged.
+**Next round:** Continue source-level assertion-to-clause mapping for the
+remaining broad-family declaration rows and reconcile script/Compose/manual
+predicates plus profile guards and their precise evidence status. This is
+feasible in the explicitly authorized final round 35; do not design selectors
+or promote a profile.
+**Next eligible:** 1.1, same-ID round 35; 1.2 remains gated.
+
+### Round-34 orchestration history
+
+- **Round 34:** Durable progress: exact current-tree audit matched 44 tracked
+  test files and all 286 `(path,name)` declaration pairs; all 286 selector
+  names/package paths matched; seven helper declarations were verified as
+  parent-only; current scripts, Compose, Docker, fixtures, `.env.example` and
+  `.github/workflows/tests.yml` were inventoried. Candidate-owner categories and
+  partial-workflow boundary were recorded without changing test execution or
+  profile states. Focused source/tree audits, shell syntax, diff check and common
+  gates passed (race results cached). Checkpoint: continue assertion-to-clause
+  reconciliation for remaining broad-family declaration rows and close the
+  script/fixture/profile-disposition cross-check. Outcome: **in progress**;
+  1.2 remains gated. **Next eligible: 1.1, same-ID round 35.**
+
+## Round-35 source reconciliation, verification and disposition
+
+The inventory now narrows the broad `REC1–5; STO6; OBS1; CFG1–5` label for all
+51 `cmd/ncsync` declarations that used it. The source-checked table records the
+observable assertion and relevant clause(s), preserving nested-case and
+parent-helper ownership. A second audit compared current script and Compose
+predicates, Go environment guards, `.env.example`, and the hosted workflow with
+the precise profile invocation and state. In particular, the stage-5.3 directory
+run remains distinct from its three excluded dedicated-root profiles; the
+`storage-modes` dedicated stage-4.6 tail remains incidental and uncredited; the
+publisher full-intent test remains without in-scope execution evidence; and
+manual/device claims remain unverified.
+
+**Clarified gate evaluation:** the 44-file/286-declaration inventory,
+selector-name/path consistency, seven parent-only helpers, tracked scripts/
+fixtures/Compose/workflow inventory, profile dispositions, prior discovery and
+skip reasons, representative measurement record, and candidate/unresolved
+ownership are evidenced. The clause crosswalk covers operational requirements
+and every current STO/CAP/REC/DATA/DEL/RES/CFG/OBS clause; each row records
+source evidence and its limitation. The new 51-declaration batch improves
+declaration-to-clause traceability, but the other package rows still use grouped
+family labels and the declaration/assertion-to-clause union has not been audited
+source-by-source. Thus the clarified 1.1 matrix/ownership gate is **not
+complete**. This is not blocked by absent final selectors or by the later
+complete hosted-workflow proof: those are not 1.1 prerequisites. Nor is the
+partial runner result treated as a fit pass; complete-workflow duration,
+repeated hosted variance and disk high-water remain unknown, while the
+provisional assessment and its risks are explicit. No coverage is waived and no
+unrun or excluded state is promoted.
+
+This round exhausts the user's explicit through-round-35 authorization. Status
+is **blocked**, not passed: the precise remaining 1.1 deliverable is a
+source-audited declaration/assertion-to-clause reconciliation for the grouped
+family rows outside the 51-entry batch, marking unsupported claims as gaps and
+preserving the recorded profile dispositions. Further same-ID work requires
+explicit new user authorization. 1.2 remains gated.
+
+Environment: Darwin/arm64, Go 1.27.4. No Go source, shell script, test behavior,
+selector or runtime profile changed. No runtime profile was run this round.
+
+| Command / evidence | Result |
+|---|---|
+| Focused source-reference audit for the new declaration crosswalk | Passed: all 51 cited `cmd/ncsync` declarations resolve uniquely to tracked test source. An initial ad-hoc inventory-row parser undercounted rows because it filtered on command formatting; the corrected column parser passed the exact tracked multiset audit below. |
+| Corrected exact tracked declaration audit | Passed: 44 tracked `*_test.go` files, 286 source declarations and 286 inventory `(path,name)` rows; exact set equality, no duplicate/missing/extra entries. |
+| Script/profile source review | Passed as an inventory audit: current stage selectors, environment variables, Compose readiness/ports, test parent/helper guards, resource-mode settings, cleanup predicates, manual controls and workflow commands match the stated owners/dispositions. Source review does not execute the profiles. |
+| `sh -n scripts/integration.sh scripts/step12-primitives.sh` | Passed after documentation edits. |
+| `git diff --check` | Passed after final inventory, handoff and progress edits. |
+| `golangci-lint run ./...` | Passed on Darwin/arm64; 0 issues. |
+| `go vet ./...` | Passed on Darwin/arm64; no findings. |
+| `go test -race ./...` | Passed on Darwin/arm64; all 15 package results were cached. Required common gate result, not fresh race execution. |
+| Darwin and Linux/arm64+integration `go test -list`/`-json` discovery | Reused prior successful evidence; Go sources, build tags and selectors are unchanged. List-only discovery does not prove bodies or nested assertions ran. |
+| README / tracked examples review | README command/configuration/deployment/integration guidance and `.env.example` reviewed; no user-facing behavior changed. `git ls-files 'examples/**'` returned no tracked examples. |
+| Linux tagged/privileged bodies, remaining real-service/image/primitive/opt-in profiles, repeated cold/warm resource matrix and complete hosted workflow | Not run/measured this round. Existing execution, exclusion and unrun states are unchanged; do not claim these profiles passed. |
+
+**Orchestration round:** 35
+**Round progress:** Source-mapped 51 broad-family `cmd/ncsync` declarations and
+checked the current script/Compose/manual/profile predicates against exact
+invocations and recorded dispositions. The focused source audit, corrected exact
+declaration audit, shell syntax, diff check, lint and vet passed; race gate passed
+with cached results. No runtime profile was run or credited.
+**Next round:** None authorized. A new explicit user authorization is required
+to continue 1.1; then reconcile the remaining grouped-family declarations against
+source and preserve any uncovered assertion as an explicit evidence gap.
+**Next eligible:** none; 1.2 remains gated.
+
+### Round-35 orchestration history
+
+- **Round 35:** Final round of the user's explicit 1.1 authorization through
+  round 35; no gates or coverage were waived. Durable progress: source-checked
+  the 51 declarations with the broad CLI/config family label, reconciled current
+  script/Compose/manual/profile guards and exact profile disposition, and
+  evaluated every clarified 1.1 gate without requiring final selectors or later
+  full-workflow proof. Focused 51-reference and corrected 44-file/286-declaration
+  audits, shell syntax, diff check, lint and vet passed; race passed with all
+  outputs cached. No runtime profile was run; unrun/excluded states remain
+  unchanged. The remaining requirement/ownership matrix is incomplete because
+  other declarations still use grouped family labels. Outcome: **blocked**
+  pending explicit new same-ID authorization; 1.2 remains gated.
+  **Next eligible: none.**
+
+## Round-36 source-crosswalk reconciliation and verification
+
+The user explicitly authorized three additional ID 1.1 rounds through round 38
+because requirement/evidence consolidation remains incomplete. This is an
+ID-specific budget reset only; no required gate, profile or coverage is waived.
+
+This round reconciled the already source-reviewed round-5–12 and round-35
+crosswalk tables instead of copying their declaration rows. The first-cell audit
+found 295 references and 282 distinct names in rounds 5–12; round 35's 51 names
+overlap by 47 and add four, yielding all 286 tracked declarations. Each reference
+matched a tracked declaration and the package scope stated for its batch. This
+is exact name/package coverage, not proof that every recorded assertion mapping
+is correct. The inventory now points the batch tables to the current clause
+matrix in rounds 26–33 and preserves the test-parent, nested assertion, fake/
+injected versus real-service, Linux directory versus dedicated-mount, and
+profile execution/exclusion/unrun boundaries.
+
+Source review of three scheduler cases found overbroad older round-5 clause
+labels. `TestSchedulerYieldsStorageSessionFailureToSupervisor` preserves an
+error classification/cause, not storage identity binding; the fatal-blocked
+case observes in-memory state transitions, not identity persistence; and the
+shutdown case checks cancellation/admission, not durable checkpoint preservation.
+The DATA1 labels were removed from the first two, and REC3/DATA3 durability
+credit was removed from the third. Existing detailed tables were reconciled;
+no test, requirement or runtime evidence changed. Other package assertion
+descriptions still require bounded source-to-mapping review.
+
+Environment: Darwin/arm64, Go 1.27.4. No Go source, selector or test behavior
+changed; no runtime profile was run this round.
+
+| Command / evidence | Result |
+|---|---|
+| Focused Python audit of round-5–12 and round-35 crosswalk first cells against tracked Go declarations and batch package scope | Passed: 44 tracked test files / 286 declarations; 295 references / 282 unique names in rounds 5–12; 51 round-35 references, 47 overlapping and four additional; exact 286-name union and no package-scope mismatch. Name equality is not assertion correctness. |
+| Source review of `cmd/ncsync/loop_test.go` lines 27–37, 304–366, 368–401 against three round-5 mappings | Passed; the three narrowed mappings and exact boundary are recorded in the inventory. |
+| `sh -n scripts/integration.sh scripts/step12-primitives.sh` | Passed; scripts unchanged. |
+| `git diff --check` | Passed after final handoff/progress edits. |
+| `golangci-lint run ./...` | Passed on Darwin/arm64; 0 issues. |
+| `go vet ./...` | Passed on Darwin/arm64; no findings. |
+| `go test -race ./...` | Passed on Darwin/arm64; all package results cached. This is the required common-gate result, not fresh race evidence. |
+| Darwin and Linux/arm64+integration list-only discovery | Reused prior successful evidence: Go source, tags and selectors did not change. Discovery is not body execution. |
+| README / tracked examples review | Reused round-35 review; no user-facing behavior changed and no tracked `examples/` directory exists. |
+| Remaining Linux tagged/privileged bodies, service/image/primitive/stress profiles, repeated resource matrix and complete hosted workflow | Not run/measured this round; existing execution/exclusion/unrun states remain unchanged. No gate or profile is waived. |
+
+**Outcome:** **in progress**, not passed. Continue by source-auditing the round-6
+audit, diagnostics and maintenance assertion descriptions against their current
+clause citations; preserve unsupported requirements as explicit gaps and keep
+profile dispositions unchanged. This is feasible within the explicit 1.1
+authorization through round 38; no selector design or successor work is
+authorized. **Next eligible: 1.1, same-ID round 37; 1.2 remains gated.**
+
+### Round-36 orchestration history
+
+- **Round 36:** The user authorized three more rounds for 1.1 through round 38
+  because requirement/evidence consolidation remains incomplete; this reset is
+  recorded here and no gate is waived. Durable progress: reconciled source-
+  reviewed crosswalk names/package scopes across rounds 5–12 and 35 against all
+  286 tracked declarations; mapped those batches to the current clause-matrix
+  sections; and narrowed three source-overbroad scheduler claims. The focused
+  audit, shell syntax, diff check, lint and vet passed; race results were cached.
+  No profile was run or promoted. Checkpoint: source-audit the round-6
+  `internal/audit`, `internal/diagnostics` and `internal/maintenance` mappings
+  against current source and clauses, and preserve explicit gaps. Outcome:
+  **in progress**; 1.2 remains gated. **Next eligible: 1.1, same-ID round 37.**
+
+## Round-37 source audit, verification and disposition
+
+The user explicitly authorized three additional rounds for ID 1.1 through round
+38 because requirement/evidence consolidation remains incomplete. This reset
+applies only to 1.1; no gate, profile or coverage is waived.
+
+This round source-audited all 20 declarations in the round-6
+`internal/audit`, `internal/diagnostics` and `internal/maintenance` tables.
+Three mappings were narrowed in the inventory: the directory audit fixture does
+not prove STO4's non-owner permission/reader behavior; the non-root maintenance
+fixture owns its root and does not exercise DATA3 crash recovery or DATA6 corrupt
+state; and the status-counter case does not assert OBS2 transition aggregation.
+Those unsupported claims are now explicit evidence gaps. Other round-6 rows were
+checked against their test bodies and retain their fake repository/source,
+synthetic clock, test-storage and guarded-fixture boundaries. No test, product
+behavior or final leaf assignment changed.
+
+Environment: Darwin/arm64, Go 1.27.4. No Linux container profile or other runtime
+profile was run this round. Prior Linux/arm64+integration round-6 execution
+remains historical evidence only; no profile is promoted by this source review.
+
+| Command / evidence | Result |
+|---|---|
+| `go test -count=1 ./internal/audit ./internal/diagnostics ./internal/maintenance` | Passed on Darwin/arm64; package times 0.487s, 0.394s and 0.369s. Linux-only fixtures are excluded by host selection. |
+| Focused round-6 crosswalk reference audit | First parser attempt failed because it expected source paths in each table row; the table scopes files in its heading and rows do not repeat paths. Corrected audit matched all 20 named declarations uniquely to the six scoped source files and verified all three correction records. |
+| `sh -n scripts/integration.sh scripts/step12-primitives.sh` | Passed; scripts unchanged. |
+| `git diff --check` | Passed after final inventory, handoff and progress edits. |
+| `golangci-lint run ./...` | Passed on Darwin/arm64; 0 issues. |
+| `go vet ./...` | Passed on Darwin/arm64; no findings. |
+| `go test -race ./...` | Passed on Darwin/arm64; all 15 package results were cached. Required common-gate result, not fresh race execution. |
+| Exact 44-file/286-declaration inventory audit and Darwin/Linux tagged list-only discovery | Reused prior successful evidence; tracked Go tests, tags and selectors are unchanged. Exact declaration equality and discovery do not establish assertion correctness or body execution. |
+| README / tracked examples review | Reused prior review; no user-facing behavior changed and `git ls-files README.md 'examples/**'` lists only `README.md`. |
+| Linux tagged/privileged bodies beyond prior round-6 evidence, service/image/primitive/stress profiles, repeated resource matrix and complete hosted workflow | Not run/measured this round; existing execution/exclusion/unrun state remains unchanged. No gate/profile is waived. |
+
+**Disposition:** **in progress**, not passed. Round-6 assertions now have
+source-reviewed boundaries and three overclaims have been removed, but the
+assertion-boundary audit remains incomplete for other package tables. A concrete
+same-ID continuation remains feasible under the explicit authorization: source-
+audit the round-7 DAV mappings, prioritizing clause overclaims and preserving
+fake/local-HTTP and profile evidence limits. The complete requirement/evidence
+matrix is still not closed; 1.2 remains gated.
+
+**Orchestration round:** 37
+**Round progress:** Source-audited all 20 round-6 declarations; narrowed
+unsupported STO4, DATA3/DATA6 and OBS2 credit and recorded the gaps. Focused
+Darwin package tests, corrected source-reference audit, shell syntax, diff
+check, lint and vet passed; race outputs were cached. No runtime profile was
+run or promoted.
+**Next round:** Source-audit round-7 DAV mappings for concrete clause
+overclaims, preserving local/fake-source boundaries and unrun profile status;
+feasible within the explicit 1.1 authorization through round 38.
+**Next eligible:** 1.1, same-ID round 38; 1.2 remains gated.
+
+### Round-37 orchestration history
+
+- **Round 37:** The user authorized three additional 1.1 rounds through round
+  38 because requirement/evidence consolidation remains incomplete; no gate or
+  coverage was waived. Durable progress: source-audited the 20 round-6 audit,
+  diagnostics and maintenance declarations, removing unsupported STO4 on the
+  audit fixture, DATA3/DATA6 on the non-crash maintenance fixture, and OBS2 on a
+  counter-only status assertion. Focused Darwin package tests, corrected
+  20-reference audit, shell syntax, diff check, lint and vet passed; race outputs
+  were cached. No runtime profile was run or promoted. Checkpoint: source-audit
+  round-7 DAV mappings and retain explicit evidence gaps. Outcome: **in
+  progress**; 1.2 remains gated. **Next eligible: 1.1, same-ID round 38.**
+
+## Round-38 DAV review, gate assessment and disposition
+
+This is the final round covered by the user's explicit three-round extension
+through round 38. No gate, profile or coverage was waived.
+
+### DAV source review
+
+The round-7 table already had source-reviewed assertions for all 24 declarations
+in `internal/dav/{download,list,recovery}_test.go`. This round reused the
+accurate narrow mappings and corrected the concrete clause overclaims:
+
+| Declaration(s) | Correction and evidence boundary |
+|---|---|
+| `TestOpenDownloadHeadersAndMetadata`; `TestOpenDownloadRejectsMalformedMetadata` | Retained DATA4 request/response metadata and range/representation validation only; removed REC3 credit because these cases do not establish connection, duration, input-size or cancellation bounds. |
+| `TestRootIdentityOmitsCredentialsAndQuery`; `TestBaseQueryRemainsOnRequestsButNotInRootIdentity` | Removed DATA1/OBS3 credit for string omissions that do not validate durable identity binding, credential-rotation stability or log redaction. The request/query and identity-string observations remain recorded. |
+| `TestListToStreamsLegalHrefNamesDecodedOnce` | Removed DEL1 credit: legal href decoding does not validate a complete listing or absence evidence. Retained only the narrow DAV-name decoding observation under RES1, without claiming destination-filesystem portability. |
+| `TestListToMarksCallbackWritesProvisionalUntilComplete` | Removed DEL1 compliance credit: it demonstrates callback observations can precede a later error, but does not assert consumer-side provisional handling or repository absence policy. |
+| `TestDAVCredentialSourceRefreshesPerRequest` | Removed direct REC1 credit: the injected callback rotates between requests, but the test does not exercise supported secret-file refresh or service recovery. |
+| `TestDAVAuthenticationDoesNotExposePasswordSourceError`; `TestDAVTransportErrorOmitsURLCredentials` | Removed OBS3 credit: both assert returned error text, not emitted/retained log behavior. Secret-free error observations remain useful, but log-redaction and host-retention requirements are gaps here. |
+
+Other DAV rows were checked against the cited bodies and retained only with
+their stated limits: local `httptest` servers, injected callbacks/fake DNS,
+or pure inputs; no live Nextcloud, production secret-file rotation,
+controller-owned retry timing, complete checkpoint/resume, or resource-envelope
+claim is inferred. The broad DAV labels in the declaration ledger remain
+candidate-family shorthand, explicitly superseded by the detailed source-reviewed
+table; this round did not mechanically rewrite unrelated crosswalks.
+
+### Clarified 1.1 gate assessment
+
+| Gate / deliverable | Evidence available and disposition |
+|---|---|
+| Current tracked tests, selectors, helpers, shell/Compose/workflow inputs and profiles inventoried | Existing tracked-source audit covers 44 files / 286 declarations. Selection, scripts, fixtures, helper ownership and profile dispositions are inventoried; 286-name equality alone does not prove each assertion mapping. **Inventory/discovery evidence recorded; assertion traceability incomplete.** |
+| Every operational and STO/CAP/REC/DATA/DEL/RES/CFG/OBS requirement mapped to observable scenarios, named tests or explicit gaps, meaningful nested/fixture distinctions, and candidate/unresolved leaf ownership | Clause matrices and named examples exist, but the source-to-assertion review is not exhaustive across the remaining package tables. Round 38 corrects the DAV rows; unresolved/overbroad mappings elsewhere remain. **Not met; confirmed 1.1 blocker.** Candidate/unresolved ownership is allowed; final selectors/ownership are not required. |
+| Linux/platform/profile, exclusions, duplicate candidates, exact invocations and unrun status | Existing inventory distinguishes directory from dedicated/root-mount exclusions, shared in-scope assertions, profile commands, helpers and execution/exclusion/unrun states. No unrun or excluded profile is promoted. **Recorded; this round ran no opt-in or real-service profile.** |
+| Representative timing/resource evidence and provisional runner feasibility | Prior host, local Linux/arm64 Docker and partial hosted observations are retained with environments and limitations. The selected runner budget and risks are recorded; missing cold/warm samples, disk peak and complete-workflow/repeat evidence remain explicit. These unknown future full-workflow proofs belong to 3.1/3.2 and are not independently treated as a reason to require a full hosted run in 1.1. **Provisional assessment recorded; no fit claimed.** |
+| No behavior changes, and README/examples impact reviewed | Documentation-only consolidation; README/examples were reviewed and no user-facing change was found. There is no tracked `examples/` directory. **Satisfied.** |
+
+The outstanding source-to-requirement assertion matrix is a genuine 1.1
+deliverable gap. It is not a demand to run every unrun profile, rewrite every
+crosswalk mechanically, implement selectors, or prove the future full hosted
+workflow. The explicitly authorized rounds through 38 are exhausted, so no
+feasible same-ID continuation is currently authorized. A new explicit user
+authorization is the prerequisite to resume. 1.2 remains gated.
+
+Environment: Darwin/arm64, Go 1.27.4; Docker Desktop Linux `aarch64`. The
+focused container used `--platform linux/arm64 --cpus=4 --memory=8g`. No Go
+source, test behavior, selector or runtime profile outside the focused DAV
+package checks changed.
+
+| Command / evidence | Result |
+|---|---|
+| `go test -count=1 ./internal/dav` | Passed on Darwin/arm64; package time 1.690s. |
+| `docker run --rm --platform linux/arm64 --cpus=4 --memory=8g -v "$PWD:/src" -w /src golang:1.27 go test -tags=integration -count=1 ./internal/dav` | Passed; Linux/arm64+integration package time 1.423s. First-use module downloads occurred. Focused package evidence only, not the complete tagged/privileged suite. |
+| Focused Python source/reference audit | Initial parser attempt failed because it did not account for the ledger's package/source formatting; corrected parser passed: 44 tracked files / 286 declarations exactly matched the 286 inventory rows, and all 24 DAV declarations matched 24 unique detailed rows. |
+| `sh -n scripts/integration.sh scripts/step12-primitives.sh` | Passed. |
+| `git diff --check` | Passed after round-38 edits. |
+| `golangci-lint run ./...` | Passed on Darwin/arm64; 0 issues. |
+| `go vet ./...` | Passed on Darwin/arm64; no findings. |
+| `go test -race ./...` | Passed; all 15 package results were cached. Required common-gate result, not fresh race execution. |
+| Darwin / Linux/arm64+integration list-only discovery | Reused prior successful evidence because Go sources, tags and selectors are unchanged; list-only and not body execution. |
+| Real-service, image, step12, remaining opt-in/privileged profiles, repeated cold/warm matrix and full hosted workflow | Not run/measured this round. Prior disposition and limitations are retained; no profile is claimed passed or waived. |
+| README / tracked examples review | Reused prior review; no user-facing behavior changed and no tracked `examples/` directory exists. |
+
+**Outcome:** **blocked**, not passed. The DAV overclaims are corrected and the
+clarified gates are explicitly assessed, but the requirement-to-assertion
+matrix remains incomplete for other source tables. The authorization through
+round 38 is exhausted; a new explicit same-ID authorization is required.
+**Next eligible: none.** 1.2 remains gated.
+
+### Round-38 orchestration history
+
+- **Round 38:** Used the explicitly authorized final additional round; no gate
+  or coverage was waived. Durable progress: source-audited all 24 DAV
+  declarations, removed unsupported REC3, DATA1/OBS3, DEL1, REC1 and OBS3
+  credits, and added explicit current-tree 1.1 gate assessment. Focused Darwin
+  and Linux/arm64+integration DAV tests, corrected 286-declaration/24-DAV-row
+  audit, shell syntax, diff check, lint and vet passed; race outputs were
+  cached. No runtime profile was run or promoted. Checkpoint: other package
+  source-to-assertion mappings remain incomplete; no round 39 is authorized.
+  Outcome: **blocked** pending new explicit user authorization; 1.2 remains
+  gated. **Next eligible: none.**

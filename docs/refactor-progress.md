@@ -5,14 +5,48 @@ Active plan: [test suite refactoring](refactor.md). Historical work remains in
 
 ## Short summary
 
-- Active ID: **1.1**, round 19 (**in progress**); see the
+- Active ID: **1.1**, round 38 (**blocked**); see the
   [step 1.1 handoff](test-refactor-step-1.1.md).
-- Next eligible: **1.1, same-ID round 20**. The user explicitly authorized a
-  reset of four additional rounds (20 total) for 1.1 because inventory and
-  evidence remain incomplete; this applies only to 1.1 and waives no gate. The
-  user decided local Docker results are provisional and hosted-runner feasibility
-  remains unverified; do not claim hosted measurements or waive gates. 1.2
-  remains gated. The user selected local Mac M4 Pro
+- **Next eligible: none.** The user-authorized extension through round 38 is
+  exhausted; a new explicit authorization is required to resume 1.1. Round 38
+  source-audited all 24 round-7 DAV declarations and removed concrete REC3,
+  DATA1/OBS3, DEL1, REC1 and OBS3 overclaims while preserving local/fake
+  boundaries and profile dispositions. Focused Darwin and Linux/arm64+integration
+  DAV tests, corrected 286-declaration/24-DAV-row audit, shell syntax, diff
+  check, lint and vet passed; race outputs were cached. No runtime profile was
+  run or promoted. The clarified requirement-to-assertion matrix remains
+  incomplete across other source tables, so 1.1 is blocked and 1.2 remains
+  gated.
+  Round 36 reconciled existing source-reviewed tables for rounds 5–12 and 35
+  against current tracked package paths and all 286 declaration names (282
+  unique in rounds 5–12; round 35 adds four). This is name/scope evidence, not
+  assertion correctness. Round 36 also narrowed three overbroad scheduler
+  claims; round 37 continued the source-to-mapping audit as described above.
+  The only hosted workflow
+  is a partial baseline (one 5:46 pass); complete-workflow duration, repeated
+  hosted variance and disk peak remain unknown. The local 111.472s arithmetic
+  remains a screening sum, not runner-fit evidence. The clarification assigns
+  candidate/unresolved ownership and provisional feasibility to 1.1; 1.2
+  designs selectors and 3.1/3.2 prove the full suite and hosted workflow. This
+  does not waive final coverage or the 10-minute maximum. 1.2 remains gated.
+  Round 29 source-checked nested publisher/push ownership and added explicit
+  profile dispositions. Round 28 added operational/nested assertion ownership
+  and repeated the in-scope cache and full-maintenance profiles locally on
+  Linux/arm64 Docker with 4 CPUs/8 GiB (17.014s and 43.147s; cgroup peaks
+  1,468,577,344 and 1,460,150,272 bytes). These are not hosted-runner or disk
+  fit measurements. Round 27 added clause and shell/Compose/workflow/manual
+  evidence and passed stage-4.4 locally (7.206s) with independent cleanup
+  inspection.
+  Round 26 reconciled hosted default-selection skips, parent-only helpers,
+  exclusions and duplicate candidates. Round 25 inspected completed hosted PR #1 run
+  47630540001 on exact commit `22a4837`: the default native Linux/arm64 race
+  suite passed in 4:49.49 (957,500 KiB max RSS), and corrected step12 volume/
+  bind create/reopen plus separate read-only readers passed. The cleanup trap
+  exited successfully; there was no independent hosted residue listing. The
+  partial hosted baseline job took 5:46, below the selected 10-minute maximum,
+   but does not establish full suite/profile fit. This is the historical round-25
+   evidence, not the current status. No gate is waived.
+  The user selected local Mac M4 Pro
   Docker for ARM64 measurements with an 8-GiB memory cap and 4-CPU run limit;
   these are not actual GitHub-hosted measurements. Round 11 mapped all 25
   `internal/publisher` declarations; focused Darwin and Linux/arm64+integration
@@ -98,7 +132,7 @@ Active plan: [test suite refactoring](refactor.md). Historical work remains in
 
 | ID | Status | Handoff | Next |
 | --- | --- | --- | --- |
-| 1.1 | in progress | `docs/test-refactor-step-1.1.md` | 1.1, same-ID round 20; continue exact clause/assertion reconciliation and feasible in-scope profile/resource evidence; hosted-runner feasibility unverified; 1.2 gated |
+| 1.1 | blocked | `docs/test-refactor-step-1.1.md` | none; round-38 authorization exhausted and requirement-to-assertion matrix remains incomplete; new explicit same-ID authorization required; 1.2 gated |
 | 1.2 | pending | `docs/test-refactor-step-1.2.md` | 2.1 |
 | 2.1 | pending | `docs/test-refactor-step-2.1.md` | 2.2 |
 | 2.2 | pending | `docs/test-refactor-step-2.2.md` | 2.3 |

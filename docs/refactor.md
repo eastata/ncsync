@@ -47,7 +47,8 @@ Current observations, not a complete test inventory:
 - `docs/integration.md` describes real-Nextcloud evidence and cleanup.
   `docs/requirements.md` defines REC, DATA, STO, DEL, RES, CAP, CFG and OBS
   contracts, not proof they already pass. `docs/hardware.md` limits delivery
-  to `linux/arm64`. There is no checked-in `.github/workflows` CI.
+  to `linux/arm64`. The checked-in Actions workflow is a partial baseline,
+  not the full PR suite planned in 3.2.
 - Existing agent rules require lint, vet and race tests for every delivered
   change, including this plan. These remain effective until explicitly changed
   by a later card; planned commands below are not yet available.
@@ -98,21 +99,33 @@ each intended case/profile freshly, reports duration and exact skips.
 ## 3. Evidence and reliability coverage
 
 The inventory in 1.1 must map every existing test, opt-in profile, selector,
-fixture and shell assertion to an in-scope leaf or explicit exclusion, exact
+fixture and shell assertion to candidate in-scope leaf ownership, an explicit
+unresolved ownership decision for 1.2, or an exclusion, with its current exact
 invocation and requirements or distinct evidence, including helpers and
-non-runnable manual evidence. Map
+non-runnable manual evidence. A candidate or unresolved assignment is not a
+working selector or proof of disjointness. Map
 `stage-4.4`, `stage-4.6`, `stage-5.1`, `stage-5.2`, `stage-5.3`,
 `storage-modes`, `step12-primitives`, 4-GiB transfer, full maintenance,
 cache-scaling, Linux tagged and privileged tests, marking excluded dedicated
 real-root-mount profiles and their otherwise relevant assertions. Include runtime/platform
 requirements, estimates and observed cold/warm timing, skips and duplicate
 assertion candidates. Do not assume a filename describes its actual group.
-Assess CI disk, memory, privilege, duration and arm64 runner availability before
-making the full-suite contract. An unavailable mandatory fixture is a blocker,
-not an excuse to exclude or mark it passed.
+In 1.1 assess CI disk, memory, privilege, duration and arm64 runner availability
+using current commands and representative measurements; identify unknowns,
+risks and missing fixtures explicitly. This is a provisional feasibility
+assessment, not proof that the future suite fits. The final full-suite and
+hosted-workflow proofs belong to 3.1 and 3.2. A demonstrably unavailable
+mandatory fixture or incompatible budget remains a blocker, not an excuse to
+exclude or mark it passed.
 
 Build and maintain a requirement → implementation → scenario → existing/new
-test → leaf → evidence/limitation matrix. Review every current requirement,
+test → leaf → evidence/limitation matrix. In 1.1 record current evidence and
+candidate or unresolved leaf ownership; 1.2 decides the selector contract, and
+2.4 completes the current-tree gap and proposed-test review. For 1.1, identify
+each current requirement and its observable scenarios, named existing evidence
+or explicit gap, and meaningful nested/fixture distinctions under their parent;
+do not require final selector design or a separate row for every incidental
+subtest. Review every current requirement,
 including the operational requirements and all STO, CAP, REC, DATA, DEL, RES,
 CFG and OBS clauses; do not limit the review to the examples below. For each
 clause, identify relevant current code, externally observable guarantees and
@@ -152,8 +165,8 @@ preserve its mode-independent assertions and distinct resource workloads in scop
 
 The inventory is a living ledger, not a one-time snapshot. Before each card,
 compare the current requirements, implementation, test files and selectors to
-the recorded baseline and predecessor handoff. Assign newly added tests and
-profiles to exactly one leaf and map them to the current requirements and
+the recorded baseline and predecessor handoff. From 1.2 onward assign newly
+added tests and profiles to exactly one planned leaf and map them to the current requirements and
 evidence; identify changed or deleted tests and document the impact. Update
 the ledger and discovery audit within the selected card's scope. If an
 intervening change invalidates a passed predecessor, affects a different card,
@@ -180,7 +193,8 @@ Each card names its focused gate. Every delivered change also follows the
 then-current `docs/agent-rules.md` and `docs/coding-standards.md`; report exact
 commands/results and any unavailable check. Avoid rerunning a gate already
 passed on the identical tree and environment in the same session; a test
-selection audit must demonstrate no case/profile runs twice in `test-full`.
+selection audit in 3.1 must demonstrate no case/profile runs twice in `test-full`;
+earlier cards audit their own implemented scope against the 1.2 contract.
 Run relevant focused checks first so likely failures appear before expensive
 checks. No failed, skipped required or unavailable gate may be reported passed.
 
@@ -214,6 +228,30 @@ executes a successor, delegates, commits or pushes.
 | 3.2 | 3.1 | PR CI workflow | 3.3 |
 | 3.3 | 3.2 | Documentation and agent workflow closeout | none |
 
+### Dependency and proof boundaries
+
+Each gate uses only its card's deliverables and passed predecessors, not a
+successor's future implementation. The required progression is:
+
+- **1.1 → 1.2:** Current-source inventory, per-requirement evidence/gaps,
+  candidate or explicitly unresolved ownership, current selectors and
+  representative baseline observations feed selector design. Actual full-suite
+  execution and final leaf ownership are not prerequisites of 1.1.
+- **1.2 → 2.1–2.3:** A reproducible design/discovery audit and provisional,
+  evidence-based budgets specify intended leaves, fixtures and failure behavior;
+  no finished leaf, generic full-suite runner or future CI workflow is required.
+  Each implementation card tests only its own implemented scope and contracts.
+- **2.3 → 2.4 → 2.5/2.6:** Image/fixture APIs are independently executable
+  before aggregate orchestration. The gap review assigns proposed coverage;
+  subsequent cards implement and verify their respective cases. Full-suite
+  exactly-once proof is not a prerequisite of those scoped tests.
+- **2.6 → 3.1 → 3.2 → 3.3:** 3.1 integrates the existing leaves and proves the
+  complete Linux suite and resource envelope; 3.2 proves the full hosted workflow,
+  including the total 5–10 minute target and 10-minute maximum; 3.3 audits the
+  resulting documentation and evidence. An unknown future measurement is not
+  a present pass, and an observed incompatible budget or unavailable required
+  fixture blocks the card where it is found.
+
 ### 1.1 — Inventory and baseline
 
 Inspect all tracked tests, helpers, build tags, shell scripts, fixtures and CI
@@ -223,13 +261,17 @@ record precise skips and reason, runtime platform and resource needs. Identify
 true redundant runs separately from independent fault/mode/profile evidence.
 Classify dedicated real-root-mount cases as excluded, preserving their history
 and identifying in-scope coverage for shared assertions. Record required Linux
-privileges, Docker Desktop-specific tests, Go race
-support, CI resource budgets and runner feasibility. Export the case-level
-mapping, timing baseline and unresolved requirements for 1.2. Do not change test
+privileges, Docker Desktop-specific tests, Go race support, CI resource budgets
+and a provisional runner-feasibility assessment. Export the case-level mapping,
+candidate or explicitly unresolved leaf ownership, observed timing baseline,
+unrun profiles, risks and unresolved requirements for 1.2. Do not change test
 behavior. Gate: verify inventory against tracked `*_test.go`, shell entry points
 and `go test -list`/`-json` with relevant tags/environment; report unexecuted
-profiles explicitly. If CI feasibility or product gaps prevent the requested
-contract, block rather than arbitrarily remove coverage.
+profiles explicitly. Assess available representative cold/warm measurements
+and record missing samples and their impact; do not require a future complete
+selector or a full hosted run. If evidence establishes that CI feasibility or
+product gaps prevent the requested contract, block rather than arbitrarily
+remove coverage. An unknown full-workflow result stays open for 3.1/3.2.
 
 ### 1.2 — Selectors and design
 
@@ -240,11 +282,15 @@ are assigned and unassigned/duplicate/empty
 groups fail; distinguish platform-conditional/manual evidence. Choose
 concrete commands, Linux execution model, fixture ownership, failure and skip
 semantics, race settings, single image identity and per-case reset model. Set
-measured time budgets and concurrency limits from evidence, not guesses. Plan
+provisional time budgets and concurrency limits using 1.1 evidence, with
+explicit unknowns; revise them from actual measurements in 3.1/3.2. Plan
 deduplication with a per-case evidence ledger. Export the contract and migrate
 order; do not yet change test execution. Gate: check the proposed selection
-against the inventory with a reproducible dry-run/discovery audit, including
-the exact failure behavior for missing privileges and fixture variables.
+against the inventory with a reproducible design-time dry-run/discovery audit
+of existing declarations and proposed assignments, including specified failure
+behavior for missing privileges and fixture variables. It need not execute
+unimplemented leaves or the future full-suite runner; actual negative-path
+behavior is tested when its implementation exists.
 
 ### 2.1 — Fast and functional leaves
 
@@ -254,8 +300,9 @@ Reduce redundant setup and duplicate cases only with recorded equivalent
 evidence; preserve race coverage and behavioral assertions. Ensure local
 targeted commands work independently and discover new/unassigned tests.
 Gate: execute both leaves on the supported local host and Linux target,
-audit their union/disjointness against 1.2 and record timings; run focused
-runner self-tests for failure, selection and skip reporting.
+audit their union/disjointness within their scoped membership against 1.2 and
+record timings; run focused self-tests for their implemented failure, selection
+and skip reporting. Do not require 3.1's aggregate runner or full-suite proof.
 
 ### 2.2 — Reliability and Linux fixtures
 
@@ -311,7 +358,8 @@ Remove or replace only legacy cases/helpers whose obsolete or equivalent
 evidence was established under §3; update the ledger and selectors together.
 Do not remove independent evidence or modify product behavior to force a pass.
 Gate: run changed cases and affected leaf selections; verify new and retained
-tests are discovered exactly once, required behaviors remain covered, and each
+tests in this card's scope are discovered exactly once, required behaviors remain
+covered, and each
 removal has a recorded rationale and replacement where applicable.
 
 ### 2.6 — Integration and reliability coverage gaps
@@ -322,13 +370,14 @@ distinct in-scope Linux, storage-mode and real-service evidence. Include new tes
 added during the cycle, update selectors and the matrix, and remove only
 legacy cases/helpers meeting §3's evidence standard. Do not claim simulated
 faults prove physical-device behavior or silently fix product defects. Gate:
-run the affected required Linux/arm64 and real-service cases, verify
+run the affected required Linux/arm64 and real-service cases, verify scoped
 discovery and leaf assignment, and audit each removal against its retained
 evidence. Record environmental limits and block on missing required fixtures.
 
 ### 3.1 — Full suite and efficiency proof
 
-Implement leaf/aggregate entry points from §2 with fail-fast ordering,
+Integrate the leaves implemented in earlier cards and implement remaining
+leaf/aggregate entry points from §2 with fail-fast ordering,
 dependency-aware bounded parallelism only where safe, and machine-readable
 per-case/profile results. `test-full` invokes each leaf once; image and stack
 reuse must not cause duplicate cases. Cover in-scope opt-in profiles, report the
@@ -337,10 +386,14 @@ with instrumentation independent of names/cache;
 exercise new/unassigned, duplicate, empty, failed and skipped scenarios.
 Measure baseline vs final cold/warm wall time, setup/build counts and stage
 durations under comparable resources; explain regressions and improvements.
+Measure CPU, memory and disk high-water marks and required privileges against
+the selected runner budget. Each full invocation must satisfy the exactly-once
+contract; independent cold/warm measurements are separate invocations.
 Gate: reconcile the current inventory and matrix, then one fresh full
 Linux/arm64 run with evidence of every expected case/profile, including tests
-added during the cycle, exactly once and cleanup; repeat only focused runner
-tests for negative paths.
+added during the cycle, exactly once and cleanup; exercise negative paths with
+focused runner tests. If the resource budget is incompatible with required
+coverage, block for a decision instead of removing coverage.
 Do not claim macOS/device evidence from Linux.
 
 ### 3.2 — GitHub Actions
@@ -359,7 +412,10 @@ dependency/build caches only; always execute tests. Preserve useful timing and
 failure reports even on failure, never upload credentials. Gate: validate workflow
 syntax/triggers, local equivalent commands, selection/result reporting and
 failure propagation; require an actual PR Actions run when available, otherwise
-record it as an explicit blocker rather than claim CI passed.
+record it as an explicit blocker rather than claim CI passed. Verify the total
+workflow duration including setup, lint, vet and the full suite, plus hosted
+resource and disk fit, against the selected 5–10 minute target and 10-minute
+maximum. A partial baseline is not a pass.
 
 ### 3.3 — Documentation and closeout
 
