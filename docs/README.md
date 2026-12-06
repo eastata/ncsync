@@ -13,6 +13,7 @@ documents needed for the task:
 | Containers, builds, storage or performance | [Target hardware](hardware.md), [requirements](requirements.md) |
 | Navigating or changing existing behavior | [Current architecture](architecture.md) and the linked code |
 | Unfamiliar project terminology | [Vocabulary](vocabulary.md) |
+| Execute the test-suite refactoring | [Active plan](refactor.md) and [progress](refactor-progress.md) |
 
 Requirements and standards are the desired direction; the architecture describes
 the implementation currently in this working tree, including known limitations.

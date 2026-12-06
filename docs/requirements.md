@@ -500,6 +500,22 @@ Do not present a design target as demonstrated support.
 
 ## Release evidence
 
+### Test scope for dedicated storage
+
+Dedicated mode currently remains implemented and its product contracts above
+remain unchanged; its future decommissioning is planned, not implemented.
+For the active test-suite refactoring, scenarios that require a real filesystem
+root mount specifically for dedicated (full-access disk) mode are not required
+test or CI gates. Record those cases and profiles as excluded by this policy,
+not passed, and do not claim their real-mount behavior was verified.
+
+Keep applicable deterministic dedicated-mode checks that do not require a real
+root mount. Preserve required directory-mode, non-root permission, storage
+confinement, recovery, data-integrity, real-service and resource evidence.
+When an excluded dedicated fixture also exercises mode-independent behavior,
+retain that behavior in an appropriate directory-mode or other in-scope test;
+record its evidence boundary rather than assuming equivalence.
+
 For a release, record the tested requirements, commands, environments and results,
 along with any unverified behavior. Distinguish deterministic fault injection,
 isolated real-Nextcloud integration and Linux tests from physical-device evidence.

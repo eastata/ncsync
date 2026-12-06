@@ -36,7 +36,10 @@ the current implementation already satisfies them.
 - Run `go vet ./...`, `golangci-lint run ./...` and `go test -race ./...` after
   every delivered change, including documentation. Run targeted integration or
   platform checks when the change warrants them. Report unavailable tools,
-  failures and unrun checks accurately; do not silently skip them.
+  failures and unrun checks accurately; do not silently skip them. Run focused,
+  likely-to-fail checks first, and do not repeat an identical successful check
+  on the same tree and environment in one session. A focused check does not
+  replace a required common gate.
 - Maintain a Docker Compose stack in the project **for development and
   integration testing only**, runnable on macOS with Docker Desktop. It should
   provide an isolated, reproducible Nextcloud test environment and ncsync,

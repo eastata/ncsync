@@ -1,13 +1,16 @@
 ---
 name: refactor-orchestrator
-description: Historical orchestration workflow for the completed and archived refactoring-2 plan.
+description: Orchestrate the active test suite refactoring plan one verified step at a time.
 ---
 
 # Refactoring orchestrator
 
-**Archived:** Refactoring 2 is complete and has no eligible steps. If invoked,
-report completion and stop; do not execute the historical workflow below. The
-records are in `docs/archive/refactoring-2/`.
+The active test suite plan is `docs/refactor.md`; its durable progress is
+`docs/refactor-progress.md`. Refactoring 2 is complete and remains archived in
+`docs/archive/refactoring-2/`; never treat its steps as active.
+Verify recorded gate evidence rather than rerunning the worker's checks; stop if
+required evidence is missing or inconsistent. The planned test commands are not
+available until their implementing cards pass.
 
 Use only when the user explicitly asks to orchestrate the refactoring plan.
 That request authorizes this session to invoke successive eligible IDs; it does
@@ -18,7 +21,7 @@ not implement steps, repair prerequisites, rewrite gate results, commit or push.
 ## Select from durable state
 
 1. Follow `AGENTS.md` and inspect `git status`; preserve existing changes.
-   Read section 4 and the execution map in `docs/refactor.md`, and the short
+   Read section 4 and the execution map in section 5 of `docs/refactor.md`, and the short
    summary and ID table in `docs/refactor-progress.md`. Do not load the entire
    plan or implementation into the orchestrator. Use current files, not an old
    chat or a cached next-ID assertion, as the source of truth.
@@ -65,6 +68,12 @@ changed files or evidence only as needed to resolve discrepancies. Compare the
 worker's structured report with durable records, required card gates and the
 pre-round state. Never trust the report alone or turn an unavailable/failed gate
 into a pass.
+
+`Next eligible` identifies the next invocation: the current ID and next round
+for `IN_PROGRESS`, the ordered successor for `PASSED` (or `none` at the end),
+and `none` for `BLOCKED`. A separately identified gated plan successor is not a
+next invocation. Require the report, progress summary and ID row, and handoff
+to agree; stop for review rather than silently repairing a contradiction.
 
 - **PASSED:** Advance only if report, handoff and progress all agree on the ID
   and passed status, the handoff records successful required checks and evidence,

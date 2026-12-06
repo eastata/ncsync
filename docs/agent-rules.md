@@ -11,9 +11,12 @@
    even for internal changes; do not add irrelevant churn. Clearly distinguish
    requirements from implemented behavior.
 4. Run the linter and tests after **any** delivered change, including docs:
-   `golangci-lint run ./...`, `go vet ./...`, and `go test -race ./...`. Run
-   relevant integration and platform checks as appropriate. If a check fails or
-   cannot run, report the command and reason; never claim it passed.
+    `golangci-lint run ./...`, `go vet ./...`, and `go test -race ./...`. Run
+    relevant integration and platform checks as appropriate. If a check fails or
+    cannot run, report the command and reason; never claim it passed. Run the
+    most relevant, likely-to-fail focused check first. Reuse a successful
+    identical check on the same tree and environment within the session rather
+    than run it twice; focused checks do not replace required common gates.
 5. Do not expose credentials or destructive commands in examples or output.
    Use isolated test data, preserve user data and state, and explain any
    meaningful verification limitations in the final report.

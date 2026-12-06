@@ -12,6 +12,11 @@ exists, and removes only resources/files created by that invocation.
 Requirements: Docker Desktop with Compose v2, `curl`, `openssl`, `tar`, and
 outbound access for the pinned container images and notify_push archive.
 
+The commands below describe the current implementation. The active test-suite
+plan excludes dedicated-mode scenarios requiring a real filesystem root mount
+from required gates; it has not yet rewritten these scripts. Directory-mode and
+other in-scope evidence remain required. Excluded runs are not claimed as passed.
+
 ```sh
 ./scripts/integration.sh stage-4.4
 ./scripts/integration.sh stage-4.6
