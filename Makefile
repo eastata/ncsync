@@ -22,5 +22,3 @@ vet: check-toolchain
 test: check-toolchain
 	go test -race ./...
 
-integration-smoke:
-	./scripts/integration.sh smoke

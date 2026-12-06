@@ -89,7 +89,7 @@ func (s guardedStorage) Remove(name string) error { return s.guard.Remove(name) 
 
 func (s guardedStorage) SyncDirectory(name string) error { return s.guard.SyncDirectory(name) }
 
-// Policy reserves capacity for index growth, recovery and migration before
+// Policy reserves capacity for index growth and recovery before
 // replacement bytes or staging inodes are admitted. Values are explicit because
 // the proposed 1-GiB/16-inode index floor still requires target-device validation.
 type Policy struct {
@@ -120,7 +120,7 @@ type Manager struct {
 }
 
 // NewManager validates/creates the private staging namespace under a retained
-// storage guard for either validated storage mode. The guard and repository
+// storage guard for the validated directory root. The guard and repository
 // remain owned by the caller.
 func NewManager(guard *volume.Guard, repository *state.Repository, admission *resource.Admission, policy Policy) (*Manager, error) {
 	if guard == nil || repository == nil || admission == nil {

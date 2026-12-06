@@ -29,10 +29,6 @@ func dialDirectoryStatusEndpoint(context.Context, config.Generation) (net.Conn, 
 	return nil, ErrUnsupported
 }
 
-func listenStatusSocket(path string) (net.Listener, error) {
-	return net.Listen("unix", path)
-}
-
 func (*Guard) Revalidate() error { return ErrUnsupported }
 
 func (*Guard) EnrolledMirror() (MirrorDescriptor, error) { return MirrorDescriptor{}, ErrUnsupported }
@@ -91,19 +87,11 @@ func (*Guard) RemoveDirectory(string) error { return ErrUnsupported }
 
 func (*Guard) SyncDirectory(string) error { return ErrUnsupported }
 
-func checkVolume(config.Generation) error {
-	return ErrUnsupported
-}
-
 func checkDirectoryVolume(config.Generation) error {
 	return ErrUnsupported
 }
 
 func RunDirectoryLockProbeHelper(string) error {
-	return ErrUnsupported
-}
-
-func enrollVolume(config.Generation) error {
 	return ErrUnsupported
 }
 

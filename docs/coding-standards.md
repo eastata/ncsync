@@ -47,9 +47,6 @@ the current implementation already satisfies them.
   to exercise real end-to-end behavior without production secrets. Test relevant
   interruption/restart and cleanup scenarios. The development stack and smoke
   command are documented in [integration testing](integration.md).
-- Test Linux images for the scoped target architecture and relevant runtime
-  assumptions. macOS Docker integration is not device-specific evidence; record
-  device behavior as unverified when it has not been tested.
 
 ## Documentation
 

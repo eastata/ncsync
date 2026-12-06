@@ -1,16 +1,12 @@
 // Package volume proves the configured service volume before enrollment or
 // persistent-state access. Platform implementations fail closed when they
-// cannot provide the required mount and relative-access guarantees.
+// cannot provide the required root and relative-access guarantees.
 package volume
 
 import (
 	"context"
-	"crypto/sha256"
-	"encoding/hex"
 	"errors"
-	"fmt"
 	"net"
-	"path/filepath"
 
 	"ncsync/internal/config"
 )
@@ -34,9 +30,6 @@ type MirrorDescriptor struct {
 	SourceURL     string
 	Account       string
 	RemoteRoot    string
-	MountRoot     string
-	Filesystem    string
-	MountSource   string
 }
 
 // Capacity is an advisory snapshot from the verified service volume. Quotas,
@@ -62,49 +55,16 @@ type DirectoryEntry struct {
 }
 
 // Check verifies the configured storage and durable enrollment descriptor
-// without creating artifacts or modifying persistent data. Directory mode
-// opens the existing permanent lock and never creates it.
+// without creating artifacts or modifying persistent data. It opens the existing
+// permanent lock and never creates it.
 func Check(generation config.Generation) error {
-	if generation.Storage().Mode == config.StorageModeDirectory {
-		return checkDirectoryVolume(generation)
-	}
-	if err := requireDedicatedMode(generation); err != nil {
-		return err
-	}
-	return checkVolume(generation)
+	return checkDirectoryVolume(generation)
 }
 
 // Enroll explicitly binds an empty mirror/control namespace to the configured
 // remote source and selected storage identity.
 func Enroll(generation config.Generation) error {
-	if generation.Storage().Mode == config.StorageModeDirectory {
-		return enrollDirectoryStorage(generation)
-	}
-	if err := requireDedicatedMode(generation); err != nil {
-		return err
-	}
-	return enrollVolume(generation)
-}
-
-func requireDedicatedMode(generation config.Generation) error {
-	if generation.Storage().Mode != config.StorageModeDedicated {
-		return fmt.Errorf("%w: operation requires dedicated storage mode", ErrUnsupportedMode)
-	}
-	return nil
-}
-
-// StatusSocketPath returns the bounded local status endpoint associated with
-// this configured service volume. It contains no source URL, account or secret.
-func StatusSocketPath(generation config.Generation) (string, error) {
-	if err := requireDedicatedMode(generation); err != nil {
-		return "", err
-	}
-	volume := generation.Volume()
-	if volume.Root == "" || volume.Identity == "" {
-		return "", fmt.Errorf("status endpoint requires a configured volume identity")
-	}
-	key := sha256.Sum256([]byte(filepath.Clean(volume.Root) + "\x00" + volume.Identity))
-	return filepath.Join("/run/lock/ncsync", "status-"+hex.EncodeToString(key[:16])+".sock"), nil
+	return enrollDirectoryStorage(generation)
 }
 
 // ListenDirectoryStatusEndpoint binds a private status socket beneath the
@@ -118,10 +78,4 @@ func ListenDirectoryStatusEndpoint(guard *Guard) (net.Listener, func() error, er
 // status socket without acquiring its writer lock or creating persistent state.
 func DialDirectoryStatusEndpoint(ctx context.Context, generation config.Generation) (net.Conn, error) {
 	return dialDirectoryStatusEndpoint(ctx, generation)
-}
-
-// ListenStatusSocket creates a protected filesystem-path endpoint under a
-// process-serialized owner-only umask.
-func ListenStatusSocket(path string) (net.Listener, error) {
-	return listenStatusSocket(path)
 }

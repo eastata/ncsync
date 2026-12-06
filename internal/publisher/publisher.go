@@ -27,7 +27,6 @@ import (
 const (
 	retiredDirectory = "control/retired"
 	intentVersion    = 2
-	legacyVersion    = 1
 	intentFile       = 1
 	intentDirectory  = 2
 	intentDelete     = 3
@@ -653,7 +652,7 @@ func (p *Publisher) applyIntent(ctx context.Context, intent state.Intent) error 
 	if err := ctx.Err(); err != nil {
 		return err
 	}
-	if !supportedIntentVersion(intent.Version) || intent.State < statePrepared || intent.State > statePublished || validatePath(intent.Path) != nil {
+	if intent.Version != intentVersion || intent.State < statePrepared || intent.State > statePublished || validatePath(intent.Path) != nil {
 		return errors.New("publication intent has an unsupported version, state or path")
 	}
 	old, err := decodeOld(intent)
@@ -1348,7 +1347,7 @@ func decodeNew(intent state.Intent) (objectIdentity, newIdentity, error) {
 	}
 	switch intent.Kind {
 	case intentFile:
-		if metadata.Kind != state.EntryFile || !validStagingRef(metadata.Ref) || metadata.Size < 0 || len(intent.NewDigest) != sha256.Size || metadata.Adopt && (intent.Version != intentVersion || intent.OldIdentity != "" || len(intent.OldDigest) != 0) {
+		if metadata.Kind != state.EntryFile || !validStagingRef(metadata.Ref) || metadata.Size < 0 || len(intent.NewDigest) != sha256.Size || metadata.Adopt && (intent.OldIdentity != "" || len(intent.OldDigest) != 0) {
 			return objectIdentity{}, newIdentity{}, errors.New("intent staged-file identity is invalid")
 		}
 	case intentDirectory:
@@ -1359,10 +1358,6 @@ func decodeNew(intent state.Intent) (objectIdentity, newIdentity, error) {
 		return objectIdentity{}, newIdentity{}, errors.New("intent operation kind is unsupported")
 	}
 	return objectIdentity{Kind: metadata.Kind, Ref: metadata.Ref}, metadata, nil
-}
-
-func supportedIntentVersion(version int) bool {
-	return version == legacyVersion || version == intentVersion
 }
 
 func encodeIdentity(value any) (string, error) {

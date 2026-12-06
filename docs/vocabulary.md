@@ -29,16 +29,14 @@ the actual contracts and limitations.
 
 | Term | Meaning |
 | --- | --- |
-| Allocated tree / storage root | Existing persistent directory allocated to one service writer, containing published `mirror/` and private `control/`. Dedicated mode requires a verified filesystem-root mount; directory mode also permits a subdirectory in a persistent allocation. |
-| Service volume | The dedicated filesystem when mount-specific; use allocated tree for mode-neutral storage. |
-| Dedicated / directory mode | Implemented Linux contracts: independently verified filesystem-root mount and filesystem-wide cooperative exclusion / logical directory identity and private same-root advisory exclusion. Directory mode has lower environmental assurance. |
+| Allocated tree / storage root | Existing persistent directory allocated to one service writer, containing published `mirror/` and private `control/`. It may be a subdirectory in a persistent allocation. |
+| Directory mode | The supported Linux storage contract: logical directory identity and private same-root advisory exclusion. |
 | Mirror / control | Published content namespace / private directory holding descriptor, index, staging and recovery artifacts, both inside the allocated tree. |
-| Enrollment / mirror descriptor | Explicit source/storage binding / durable record including random mirror ID. Target identity is mode-tagged, with mount fields only for dedicated. A descriptor does not attest to physical backing or detect cloning. |
-| Mount identity | Independently supplied token for the intended mounted filesystem, retained for dedicated mode; not a directory-mode field or physical-device attestation. |
+| Enrollment / mirror descriptor | Explicit source/storage binding / durable record including random mirror ID. A descriptor does not attest to physical backing or detect cloning. |
 | Storage session / guard | Target lifecycle owner of validated root handles, writer exclusion, enrolled identity and assurance / the existing confined-operation boundary in `internal/volume`. Revoked sessions are closed and replaced, never re-enabled. |
-| Writer exclusion / single writer | Cooperative advisory locking, filesystem-wide for dedicated and permanent private `.ncsync.lock` for directory mode / deployment premise that only ncsync writes its allocated tree. Readers are permitted. |
+| Writer exclusion / single writer | Cooperative advisory locking with a permanent private `.ncsync.lock` / deployment premise that only ncsync writes its allocated tree. Readers are permitted. |
 | Overlap | Same or ancestor/descendant writable allocations, including aliases. Directory mode catches same-root aliases but does not promise every hidden overlap; non-overlap remains an operator precondition. |
-| Storage assurance | Target bounded status distinguishing `dedicated_mount_verified` from `directory_identity_only`, independent of readiness, freshness and source content assurance. Directory cannot detect indistinguishable clones or hidden backing changes. |
+| Storage assurance | Bounded status reporting `directory_identity_only`, independent of readiness, freshness and source content assurance. Directory storage cannot detect indistinguishable clones or hidden backing changes. |
 | Ownership | Evidence authorizing ncsync to mutate an entry or artifact under its enrolled identity. A matching filename or remote ETag alone is insufficient. |
 | Confinement / no-follow | Access relative to verified directory handles without following symlinks out of the owned namespace. |
 | State repository / work index | The transactional on-disk metadata and indexed work queries, with bounded caching. |
@@ -47,7 +45,7 @@ the actual contracts and limitations.
 | Atomic visibility / durability barrier | Visibility of an ordinary file rename as old or new / ordered data and directory syncs needed for crash persistence. Neither implies an atomic tree snapshot. |
 | Absence candidate / deletion hold | Persisted missing-entry evidence / a waiting period before owned removal. Bulk-loss holds extend confirmation for large disappearances. |
 | Retirement / reclamation | Moving an owned old object into private recovery space / bounded removal when recovery no longer needs it. Retirement is not historical backup. |
-| Replay / rebuild / migration | Recovery of unfinished intents / reconstruction of untrusted index metadata under verified identity / a restartable schema transition. |
+| Replay / rebuild | Recovery of unfinished intents / reconstruction of untrusted index metadata under verified identity. |
 | Local scrub / remote byte audit | Independent rotating checks of local bytes against stored digests / unconditional source reads that can detect changes hidden by unchanged metadata. |
 | Persistent cursor | Durable progress through bounded audit or maintenance work, allowing continuation after restart. |
 

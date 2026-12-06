@@ -10,17 +10,10 @@ documents needed for the task:
 | Product behavior, resilience, resources | [Goal and requirements](requirements.md) |
 | Run the isolated real-Nextcloud stack | [Integration testing](integration.md) |
 | Investigate behavior or a failure | [Current architecture](architecture.md), relevant code and tests |
-| Containers, builds, storage or performance | [Target hardware](hardware.md), [requirements](requirements.md) |
+| Containers, builds, storage or performance | [Requirements](requirements.md) |
 | Navigating or changing existing behavior | [Current architecture](architecture.md) and the linked code |
 | Unfamiliar project terminology | [Vocabulary](vocabulary.md) |
 
 Requirements and standards are the desired direction; the architecture describes
 the implementation currently in this working tree, including known limitations.
 Read the source and tests for details before modifying a subsystem.
-
-Completed refactorings' historical plans, reviews and evidence are in
-[archive/refactoring-1](archive/refactoring-1/README.md) and
-[archive/refactoring-2](archive/refactoring-2/README.md). The
-[test-suite refactoring](archive/test-suite-refactoring/README.md) was
-interrupted, not completed. These archives are not current instructions or a
-substitute for the current documentation and source.

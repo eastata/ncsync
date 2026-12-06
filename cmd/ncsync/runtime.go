@@ -228,13 +228,11 @@ func openEngineWithReplay(
 		// First use after explicit enrollment may create an index only when the
 		// guarded control namespace contains no existing state artifacts. The
 		// creator itself refuses corrupt, partial, or mismatched state.
+		openErr := err
 		instance.repository, err = state.CreateRepository(guard, 0, repositoryOptions)
 		if err != nil {
-			return fail(fmt.Errorf("open or safely initialize state repository: %w", err))
+			return fail(fmt.Errorf("open or safely initialize state repository: %w", errors.Join(openErr, err)))
 		}
-	}
-	if err := instance.repository.Migrate(ctx); err != nil {
-		return fail(fmt.Errorf("migrate guarded state repository: %w", err))
 	}
 	cutoff := processStarted.Add(-abandonedScanAge).UnixNano()
 	if cutoff < 0 {
@@ -393,7 +391,7 @@ func (e *engine) serve(ctx context.Context) (commandResult, error) {
 		return commandResult{}, fmt.Errorf("read initial durable status: %w", err)
 	}
 	e.status.Replace(initialStatus)
-	stopStatus, err := startStatusEndpoint(e.generation, e.guard, e.status)
+	stopStatus, err := startStatusEndpoint(e.guard, e.status)
 	if err != nil {
 		return commandResult{}, fmt.Errorf("start local status endpoint: %w", err)
 	}
@@ -577,8 +575,6 @@ func controllerStatus(next controller.State, err error) (progress, readiness, re
 
 func storageAssurance(mode config.StorageMode) string {
 	switch mode {
-	case config.StorageModeDedicated:
-		return "dedicated_mount_verified"
 	case config.StorageModeDirectory:
 		return "directory_identity_only"
 	default:
@@ -804,83 +800,12 @@ func (s *runtimeStatusStore) Snapshot() statusSnapshot {
 	return snapshot
 }
 
-func startStatusEndpoint(generation config.Generation, guard *volume.Guard, status *runtimeStatusStore) (func() error, error) {
-	if generation.Storage().Mode == config.StorageModeDirectory {
-		listener, cleanup, err := volume.ListenDirectoryStatusEndpoint(guard)
-		if err != nil {
-			return nil, err
-		}
-		return serveStatusEndpoint(listener, cleanup, status)
-	}
-	path, err := volume.StatusSocketPath(generation)
+func startStatusEndpoint(guard *volume.Guard, status *runtimeStatusStore) (func() error, error) {
+	listener, cleanup, err := volume.ListenDirectoryStatusEndpoint(guard)
 	if err != nil {
 		return nil, err
 	}
-	return startStatusEndpointAt(path, status)
-}
-
-func startStatusEndpointAt(path string, status *runtimeStatusStore) (func() error, error) {
-	if info, err := os.Lstat(path); err == nil {
-		stat, ok := info.Sys().(*syscall.Stat_t)
-		if !ok || info.Mode()&os.ModeSocket == 0 || stat.Uid != uint32(os.Geteuid()) || stat.Nlink != 1 || info.Mode().Perm()&0o077 != 0 {
-			return nil, errors.New("status endpoint path is occupied by a non-private service-owned socket")
-		}
-		connection, dialErr := net.DialTimeout("unix", path, 200*time.Millisecond)
-		if dialErr == nil {
-			_ = connection.Close()
-			return nil, errors.New("status endpoint is already active")
-		}
-		if err := removeStatusSocketPath(path, stat); err != nil {
-			return nil, fmt.Errorf("remove stale local status socket: %w", err)
-		}
-	} else if !errors.Is(err, os.ErrNotExist) {
-		return nil, fmt.Errorf("inspect local status socket: %w", err)
-	}
-	listener, err := volume.ListenStatusSocket(path)
-	if err != nil {
-		return nil, fmt.Errorf("bind local status socket: %w", err)
-	}
-	if err := os.Chmod(path, 0o600); err != nil {
-		return nil, errors.Join(fmt.Errorf("protect local status socket: %w", err), listener.Close())
-	}
-	info, err := os.Lstat(path)
-	if err != nil {
-		return nil, errors.Join(fmt.Errorf("inspect local status socket: %w", err), listener.Close())
-	} else if stat, ok := info.Sys().(*syscall.Stat_t); !ok || info.Mode()&os.ModeSocket == 0 ||
-		stat.Uid != uint32(os.Geteuid()) || stat.Nlink != 1 || info.Mode().Perm()&0o077 != 0 {
-		return nil, errors.Join(fmt.Errorf("local status socket is not private and service-owned: mode=%v uid/link=%v", info.Mode(), info.Sys()), listener.Close())
-	}
-	boundStat, ok := info.Sys().(*syscall.Stat_t)
-	if !ok {
-		return nil, errors.Join(errors.New("cannot record local status socket identity"), listener.Close())
-	}
-	if unixListener, ok := listener.(*net.UnixListener); ok {
-		unixListener.SetUnlinkOnClose(false)
-	}
-	cleanup := func() error {
-		return removeStatusSocketPath(path, boundStat)
-	}
 	return serveStatusEndpoint(listener, cleanup, status)
-}
-
-func removeStatusSocketPath(path string, expected *syscall.Stat_t) error {
-	info, err := os.Lstat(path)
-	if errors.Is(err, os.ErrNotExist) {
-		return nil
-	}
-	if err != nil {
-		return err
-	}
-	current, ok := info.Sys().(*syscall.Stat_t)
-	if !ok || expected == nil || info.Mode()&os.ModeSocket == 0 ||
-		current.Uid != uint32(os.Geteuid()) || current.Nlink != 1 ||
-		current.Dev != expected.Dev || current.Ino != expected.Ino {
-		return errors.New("local status socket changed before cleanup")
-	}
-	if err := os.Remove(path); err != nil && !errors.Is(err, os.ErrNotExist) {
-		return err
-	}
-	return nil
 }
 
 func serveStatusEndpoint(listener net.Listener, cleanup func() error, status *runtimeStatusStore) (func() error, error) {
@@ -943,20 +868,13 @@ func readRuntimeStatus(ctx context.Context, generation config.Generation) (resul
 		return commandResult{}, err
 	}
 	coverage := reconciliationCoverage(hasWork, confirmations, excluded, "ready")
-	var localAudit, remoteAudit state.AuditProgress
-	schema, err := repository.SchemaVersion(ctx)
+	localAudit, err := repository.GetAuditProgress(ctx, state.AuditLocal)
 	if err != nil {
 		return commandResult{}, err
 	}
-	if schema >= 6 {
-		localAudit, err = repository.GetAuditProgress(ctx, state.AuditLocal)
-		if err != nil {
-			return commandResult{}, err
-		}
-		remoteAudit, err = repository.GetAuditProgress(ctx, state.AuditRemote)
-		if err != nil {
-			return commandResult{}, err
-		}
+	remoteAudit, err := repository.GetAuditProgress(ctx, state.AuditRemote)
+	if err != nil {
+		return commandResult{}, err
 	}
 	localCoverage := auditCoverage(localAudit, time.Now())
 	remoteCoverage := auditCoverage(remoteAudit, time.Now())
@@ -974,21 +892,8 @@ func readRuntimeStatus(ctx context.Context, generation config.Generation) (resul
 }
 
 func queryStatusEndpoint(parent context.Context, generation config.Generation) (snapshot statusSnapshot, retErr error) {
-	if generation.Storage().Mode == config.StorageModeDirectory {
-		return queryStatusWithDial(parent, func(ctx context.Context) (net.Conn, error) {
-			return volume.DialDirectoryStatusEndpoint(ctx, generation)
-		})
-	}
-	path, err := volume.StatusSocketPath(generation)
-	if err != nil {
-		return statusSnapshot{}, err
-	}
-	return queryStatusPath(parent, path)
-}
-
-func queryStatusPath(parent context.Context, path string) (snapshot statusSnapshot, retErr error) {
 	return queryStatusWithDial(parent, func(ctx context.Context) (net.Conn, error) {
-		return (&net.Dialer{Timeout: 500 * time.Millisecond}).DialContext(ctx, "unix", path)
+		return volume.DialDirectoryStatusEndpoint(ctx, generation)
 	})
 }
 

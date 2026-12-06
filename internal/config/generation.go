@@ -44,27 +44,15 @@ type Source struct {
 	SecretFile string
 }
 
-// Volume describes the intended service filesystem. Step 2.2 proves that the
-// identity is actually mounted before any operation that can mutate it.
-type Volume struct {
-	Root     string
-	Identity string
-}
-
 // StorageMode identifies the explicitly selected backing storage policy.
 type StorageMode string
 
-const (
-	StorageModeDedicated StorageMode = "dedicated"
-	StorageModeDirectory StorageMode = "directory"
-)
+const StorageModeDirectory StorageMode = "directory"
 
-// StorageSettings select the storage root and, for dedicated mode only, its
-// independently provisioned mount identity.
+// StorageSettings select the storage root.
 type StorageSettings struct {
-	Mode          StorageMode
-	Root          string
-	MountIdentity string
+	Mode StorageMode
+	Root string
 }
 
 // Policy contains decisions that can affect mirror ownership or deletion.
@@ -98,7 +86,6 @@ type Generation struct {
 	schemaVersion            int
 	source                   Source
 	storage                  StorageSettings
-	storageMountIdentitySet  bool
 	policy                   Policy
 	memory                   MemoryProfile
 	resources                ResourceSettings
@@ -109,11 +96,6 @@ func (g Generation) SchemaVersion() int       { return g.schemaVersion }
 func (g Generation) Source() Source           { return g.source }
 func (g Generation) Storage() StorageSettings { return g.storage }
 
-// Volume is retained as an internal adapter for the dedicated-only guard
-// implementation until its mode-aware session API is introduced.
-func (g Generation) Volume() Volume {
-	return Volume{Root: g.storage.Root, Identity: g.storage.MountIdentity}
-}
 func (g Generation) Policy() Policy              { return g.policy }
 func (g Generation) Memory() MemoryProfile       { return g.memory }
 func (g Generation) Resources() ResourceSettings { return g.resources }
@@ -163,9 +145,8 @@ type fileSource struct {
 }
 
 type fileStorage struct {
-	Mode          *string `json:"mode"`
-	Root          *string `json:"root"`
-	MountIdentity *string `json:"mount_identity"`
+	Mode *string `json:"mode"`
+	Root *string `json:"root"`
 }
 
 type filePolicy struct {
@@ -261,10 +242,6 @@ func loadGeneration(configPath string, environ []string) (Generation, error) {
 				g.storage.Mode = StorageMode(*file.Storage.Mode)
 			}
 			applyString(&g.storage.Root, file.Storage.Root)
-			if file.Storage.MountIdentity != nil {
-				g.storage.MountIdentity = *file.Storage.MountIdentity
-				g.storageMountIdentitySet = true
-			}
 		}
 		if file.Policy != nil && file.Policy.DeleteRemote != nil {
 			g.policy.DeleteRemote = *file.Policy.DeleteRemote
@@ -348,18 +325,13 @@ var environmentOverrides = map[string]func(*Generation, string) error{
 	"NC_SECRET_FILE": func(g *Generation, value string) error { g.source.SecretFile = value; return nil },
 	"NC_STORAGE_MODE": func(g *Generation, value string) error {
 		mode := StorageMode(value)
-		if mode != StorageModeDedicated && mode != StorageModeDirectory {
-			return errors.New("NC_STORAGE_MODE must be dedicated or directory")
+		if mode != StorageModeDirectory {
+			return errors.New("NC_STORAGE_MODE must be directory")
 		}
 		g.storage.Mode = mode
 		return nil
 	},
 	"NC_STORAGE_ROOT": func(g *Generation, value string) error { g.storage.Root = value; return nil },
-	"NC_STORAGE_MOUNT_IDENTITY": func(g *Generation, value string) error {
-		g.storage.MountIdentity = value
-		g.storageMountIdentitySet = true
-		return nil
-	},
 	"NC_DELETE_REMOTE": func(g *Generation, value string) error {
 		parsed, err := strconv.ParseBool(value)
 		if err != nil {
@@ -492,8 +464,8 @@ func validateGeneration(g *Generation) error {
 	if strings.TrimSpace(g.source.SecretFile) == "" || !filepath.IsAbs(g.source.SecretFile) {
 		errs = append(errs, errors.New("source.secret_file must be an absolute path"))
 	}
-	if g.storage.Mode != StorageModeDedicated && g.storage.Mode != StorageModeDirectory {
-		errs = append(errs, errors.New("storage.mode is required and must be dedicated or directory"))
+	if g.storage.Mode != StorageModeDirectory {
+		errs = append(errs, errors.New("storage.mode is required and must be directory"))
 	}
 	if strings.TrimSpace(g.storage.Root) == "" || !filepath.IsAbs(g.storage.Root) {
 		errs = append(errs, errors.New("storage.root must be an existing absolute directory other than /"))
@@ -503,16 +475,6 @@ func validateGeneration(g *Generation) error {
 			errs = append(errs, errors.New("storage.root must be an existing absolute directory other than /"))
 		} else if info, err := os.Stat(g.storage.Root); err != nil || !info.IsDir() {
 			errs = append(errs, errors.New("storage.root must be an existing absolute directory other than /"))
-		}
-	}
-	switch g.storage.Mode {
-	case StorageModeDedicated:
-		if strings.TrimSpace(g.storage.MountIdentity) == "" {
-			errs = append(errs, errors.New("storage.mount_identity is required for dedicated mode and must be independently provisioned"))
-		}
-	case StorageModeDirectory:
-		if g.storageMountIdentitySet {
-			errs = append(errs, errors.New("storage.mount_identity is not valid for directory mode"))
 		}
 	}
 	if g.memory.BudgetBytes < minimumMemoryBudget {
@@ -614,7 +576,7 @@ var schemaKeys = map[string]map[string]string{
 		"url": "", "account": "", "root": "", "secret_file": "",
 	},
 	"storage": {
-		"mode": "", "root": "", "mount_identity": "",
+		"mode": "", "root": "",
 	},
 	"policy": {
 		"delete_remote": "",
@@ -646,9 +608,6 @@ func scanJSONObject(decoder *json.Decoder, schema string) error {
 			var known bool
 			childSchema, known = schemaKeys[schema][key]
 			if !known {
-				if schema == "root" && key == "volume" {
-					return errors.New("legacy volume field is unsupported; use storage")
-				}
 				return errors.New("configuration contains an unknown field")
 			}
 		}

@@ -12,7 +12,6 @@ import (
 	"io"
 	"os"
 	"path/filepath"
-	"strconv"
 	"strings"
 	"sync"
 
@@ -21,15 +20,12 @@ import (
 )
 
 const (
-	lockDirectory      = "/run/lock/ncsync"
-	maxMountInfoBytes  = 16 << 20
 	maxDescriptorBytes = 16 << 10
 	descriptorFile     = "mirror.json"
 	descriptorVersion  = 1
 	descriptorSchema   = 2
 	descriptorPolicy   = 1
 	openResolveBeneath = unix.RESOLVE_BENEATH | unix.RESOLVE_NO_SYMLINKS | unix.RESOLVE_NO_XDEV
-	statxMountAndType  = unix.STATX_MNT_ID | unix.STATX_TYPE
 	privateControlMode = 0o700
 	publicMirrorMode   = 0o755
 	privateFileMode    = 0o600
@@ -44,9 +40,6 @@ type descriptor struct {
 	SourceURL     string `json:"source_url"`
 	Account       string `json:"account"`
 	RemoteRoot    string `json:"remote_root"`
-	MountRoot     string `json:"mount_root"`
-	Filesystem    string `json:"filesystem"`
-	MountSource   string `json:"mount_source"`
 }
 
 type Guard struct {
@@ -56,24 +49,15 @@ type Guard struct {
 	rootPath            string
 	rootIdentity        ObjectID
 	lockIdentity        ObjectID
-	expected            string
 	generation          config.Generation
-	mount               mountInfo
-	policy              rootSessionPolicy
 	sessionValidated    bool
 	writerExclusionHeld bool
 	revoked             error
 	files               map[*File]struct{}
 }
 
-// rootSessionPolicy is the narrow boundary between a retained root handle and
-// the mode-specific proof that it still names the enrolled storage root.
-type rootSessionPolicy interface {
-	revalidateRoot(*Guard) error
-}
-
-// File is a root-confined file handle. Each operation revalidates the mounted
-// volume; detected uncertainty revokes this handle and the parent guard.
+// File is a root-confined file handle. Each operation revalidates the root;
+// detected uncertainty revokes this handle and the parent guard.
 type File struct {
 	mu     sync.Mutex
 	guard  *Guard
@@ -82,7 +66,7 @@ type File struct {
 	closed bool
 }
 
-// Close releases the retained root and filesystem-wide writer lock handles.
+// Close releases the retained root and writer lock handles.
 func (g *Guard) Close() error {
 	if g == nil {
 		return nil
@@ -119,16 +103,6 @@ func (g *Guard) Close() error {
 	return errors.Join(errs...)
 }
 
-func checkVolume(generation config.Generation) error {
-	rootFD, mounted, err := openVerifiedRoot(generation)
-	if err != nil {
-		return err
-	}
-	guard := newDedicatedGuard(rootFD, generation, mounted)
-	err = guard.checkDescriptor(generation)
-	return errors.Join(err, guard.Close())
-}
-
 func checkDirectoryVolume(generation config.Generation) error {
 	guard, err := openDirectorySessionExisting(generation)
 	if err != nil {
@@ -138,314 +112,17 @@ func checkDirectoryVolume(generation config.Generation) error {
 	return errors.Join(checkErr, guard.Close())
 }
 
-func enrollVolume(generation config.Generation) error {
-	return enrollWithLockDirectory(generation, lockDirectory)
-}
-
 // Open proves the configured root, descriptor and exclusive writer lock before
 // returning a guarded session to its caller.
 func Open(generation config.Generation) (*Guard, error) {
-	if generation.Storage().Mode == config.StorageModeDirectory {
-		guard, err := openDirectorySessionExisting(generation)
-		if err != nil {
-			return nil, err
-		}
-		if err := guard.checkDescriptor(generation); err != nil {
-			return nil, errors.Join(err, guard.Close())
-		}
-		return guard, nil
-	}
-	return openWithLockDirectory(generation, lockDirectory)
-}
-
-func openWithLockDirectory(generation config.Generation, directory string) (*Guard, error) {
-	rootFD, mounted, err := openVerifiedRoot(generation)
+	guard, err := openDirectorySessionExisting(generation)
 	if err != nil {
 		return nil, err
-	}
-	guard := newDedicatedGuard(rootFD, generation, mounted)
-	guard.lockFD, err = acquireVolumeLock(directory, mounted.major, mounted.minor)
-	if err != nil {
-		return nil, errors.Join(err, guard.Close())
-	}
-	guard.writerExclusionHeld = true
-	if err := guard.Revalidate(); err != nil {
-		return nil, errors.Join(err, guard.Close())
 	}
 	if err := guard.checkDescriptor(generation); err != nil {
 		return nil, errors.Join(err, guard.Close())
 	}
 	return guard, nil
-}
-
-func enrollWithLockDirectory(generation config.Generation, directory string) error {
-	rootFD, mounted, err := openVerifiedRoot(generation)
-	if err != nil {
-		return err
-	}
-	guard := newDedicatedGuard(rootFD, generation, mounted)
-	guard.lockFD, err = acquireVolumeLock(directory, mounted.major, mounted.minor)
-	if err != nil {
-		return errors.Join(err, guard.Close())
-	}
-	guard.writerExclusionHeld = true
-	if err := guard.Revalidate(); err != nil {
-		return errors.Join(err, guard.Close())
-	}
-	return errors.Join(guard.enroll(generation), guard.Close())
-}
-
-func newDedicatedGuard(rootFD *os.File, generation config.Generation, mounted mountInfo) *Guard {
-	storage := generation.Storage()
-	return &Guard{
-		rootFD:           rootFD,
-		rootPath:         storage.Root,
-		expected:         storage.MountIdentity,
-		generation:       generation,
-		mount:            mounted,
-		policy:           dedicatedMountPolicy{},
-		sessionValidated: true,
-	}
-}
-
-func openVerifiedRoot(generation config.Generation) (*os.File, mountInfo, error) {
-	if err := requireDedicatedMode(generation); err != nil {
-		return nil, mountInfo{}, err
-	}
-	volumeConfig := generation.Volume()
-	root := filepath.Clean(volumeConfig.Root)
-	if root == "." || root == "/" || !filepath.IsAbs(root) || strings.TrimSpace(volumeConfig.Identity) == "" {
-		return nil, mountInfo{}, fmt.Errorf("%w: configured root or expected identity is invalid", ErrIdentity)
-	}
-	mounts, err := readMountInfo()
-	if err != nil {
-		return nil, mountInfo{}, fmt.Errorf("%w: Linux mount table cannot be verified: %v", ErrUnsupported, err)
-	}
-	mounted, err := expectedMount(mounts, root, volumeConfig.Identity)
-	if err != nil {
-		return nil, mountInfo{}, err
-	}
-	if mounted.root != "/" {
-		return nil, mountInfo{}, fmt.Errorf("%w: service volume must be mounted at the filesystem root", ErrIdentity)
-	}
-	for _, candidate := range mounts {
-		if strings.HasPrefix(candidate.point, root+string(filepath.Separator)) {
-			return nil, mountInfo{}, fmt.Errorf("%w: nested mount below service-volume root", ErrIdentity)
-		}
-	}
-
-	fd, err := openRootDirectory(root)
-	if err != nil {
-		return nil, mountInfo{}, err
-	}
-	if err := verifyRootStat(fd, mounted); err != nil {
-		return nil, mountInfo{}, errors.Join(err, fd.Close())
-	}
-	return fd, mounted, nil
-}
-
-func openRootDirectory(root string) (*os.File, error) {
-	how := &unix.OpenHow{
-		Flags:   uint64(unix.O_RDONLY | unix.O_DIRECTORY | unix.O_CLOEXEC),
-		Resolve: unix.RESOLVE_NO_SYMLINKS,
-	}
-	fd, err := unix.Openat2(unix.AT_FDCWD, root, how)
-	if err != nil {
-		if errors.Is(err, unix.ENOSYS) || errors.Is(err, unix.EINVAL) || errors.Is(err, unix.E2BIG) {
-			return nil, fmt.Errorf("%w: Linux openat2 is required", ErrUnsupported)
-		}
-		return nil, fmt.Errorf("%w: cannot open configured mount root", ErrIdentity)
-	}
-	return os.NewFile(uintptr(fd), "ncsync-volume-root"), nil
-}
-
-func readMountInfo() ([]mountInfo, error) {
-	f, err := os.Open("/proc/self/mountinfo")
-	if err != nil {
-		return nil, fmt.Errorf("open /proc/self/mountinfo: %w", err)
-	}
-	data, readErr := io.ReadAll(io.LimitReader(f, maxMountInfoBytes+1))
-	closeErr := f.Close()
-	if err := errors.Join(readErr, closeErr); err != nil {
-		return nil, err
-	}
-	if len(data) > maxMountInfoBytes {
-		return nil, errors.New("mount table exceeds the supported size")
-	}
-	var mounts []mountInfo
-	for _, line := range strings.Split(strings.TrimSuffix(string(data), "\n"), "\n") {
-		if line == "" {
-			continue
-		}
-		mounted, err := parseMountInfoLine(line)
-		if err != nil {
-			return nil, errors.New("mount table contains an invalid entry")
-		}
-		mounts = append(mounts, mounted)
-	}
-	return mounts, nil
-}
-
-func parseMountInfoLine(line string) (mountInfo, error) {
-	fields := strings.Fields(line)
-	separator := -1
-	for i := 6; i < len(fields); i++ {
-		if fields[i] == "-" {
-			separator = i
-			break
-		}
-	}
-	if len(fields) < 10 || separator < 6 || separator+3 >= len(fields) {
-		return mountInfo{}, errors.New("invalid mountinfo field count")
-	}
-	id, err := strconv.ParseUint(fields[0], 10, 64)
-	if err != nil {
-		return mountInfo{}, err
-	}
-	device := strings.Split(fields[2], ":")
-	if len(device) != 2 {
-		return mountInfo{}, errors.New("invalid mount device")
-	}
-	major, err := strconv.ParseUint(device[0], 10, 32)
-	if err != nil {
-		return mountInfo{}, err
-	}
-	minor, err := strconv.ParseUint(device[1], 10, 32)
-	if err != nil {
-		return mountInfo{}, err
-	}
-	root, err := unescapeMountField(fields[3])
-	if err != nil {
-		return mountInfo{}, err
-	}
-	point, err := unescapeMountField(fields[4])
-	if err != nil {
-		return mountInfo{}, err
-	}
-	source, err := unescapeMountField(fields[separator+2])
-	if err != nil {
-		return mountInfo{}, err
-	}
-	return mountInfo{
-		id:     id,
-		major:  uint32(major),
-		minor:  uint32(minor),
-		root:   root,
-		point:  point,
-		fstype: fields[separator+1],
-		source: source,
-	}, nil
-}
-
-func unescapeMountField(value string) (string, error) {
-	var decoded strings.Builder
-	decoded.Grow(len(value))
-	for i := 0; i < len(value); i++ {
-		if value[i] != '\\' {
-			decoded.WriteByte(value[i])
-			continue
-		}
-		if i+3 >= len(value) {
-			return "", errors.New("truncated mountinfo escape")
-		}
-		var b byte
-		for _, digit := range value[i+1 : i+4] {
-			if digit < '0' || digit > '7' {
-				return "", errors.New("invalid mountinfo escape")
-			}
-			b = b*8 + byte(digit-'0')
-		}
-		decoded.WriteByte(b)
-		i += 3
-	}
-	return decoded.String(), nil
-}
-
-func expectedMount(mounts []mountInfo, root, expectedSource string) (mountInfo, error) {
-	identity, err := parseExpectedIdentity(expectedSource)
-	if err != nil {
-		return mountInfo{}, fmt.Errorf("%w: expected mount identity is invalid", ErrIdentity)
-	}
-	var match mountInfo
-	count := 0
-	for _, mounted := range mounts {
-		if mounted.point == root {
-			match = mounted
-			count++
-		}
-	}
-	if count != 1 {
-		return mountInfo{}, fmt.Errorf("%w: configured path is not one unambiguous mount point", ErrIdentity)
-	}
-	if match.major != identity.major || match.minor != identity.minor || match.root != identity.root || match.fstype != identity.fstype || match.source != identity.source {
-		return mountInfo{}, fmt.Errorf("%w: mounted device, root, filesystem, or source differs from the independently provisioned identity", ErrIdentity)
-	}
-	return match, nil
-}
-
-// MountIdentity encodes a /proc/self/mountinfo line for an independently
-// verified supervisor identity. Mount IDs are intentionally excluded because
-// they change when the same filesystem is remounted.
-func MountIdentity(mountInfoLine string) (string, error) {
-	mounted, err := parseMountInfoLine(mountInfoLine)
-	if err != nil {
-		return "", fmt.Errorf("parse mount identity input: %w", err)
-	}
-	return formatExpectedIdentity(expectedIdentity{major: mounted.major, minor: mounted.minor, root: mounted.root, fstype: mounted.fstype, source: mounted.source}), nil
-}
-
-func formatExpectedIdentity(identity expectedIdentity) string {
-	encode := base64.RawURLEncoding.EncodeToString
-	return fmt.Sprintf("linux-mount-v1:%d:%d:%s:%s:%s", identity.major, identity.minor, encode([]byte(identity.root)), encode([]byte(identity.fstype)), encode([]byte(identity.source)))
-}
-
-func parseExpectedIdentity(value string) (expectedIdentity, error) {
-	if len(value) > 16<<10 {
-		return expectedIdentity{}, errors.New("mount identity exceeds the supported size")
-	}
-	fields := strings.SplitN(value, ":", 6)
-	if len(fields) != 6 || fields[0] != "linux-mount-v1" {
-		return expectedIdentity{}, errors.New("unsupported mount identity format")
-	}
-	major, err := strconv.ParseUint(fields[1], 10, 32)
-	if err != nil {
-		return expectedIdentity{}, err
-	}
-	minor, err := strconv.ParseUint(fields[2], 10, 32)
-	if err != nil {
-		return expectedIdentity{}, err
-	}
-	decode := base64.RawURLEncoding.DecodeString
-	root, err := decode(fields[3])
-	if err != nil {
-		return expectedIdentity{}, err
-	}
-	fstype, err := decode(fields[4])
-	if err != nil || len(fstype) == 0 || bytes.IndexByte(fstype, 0) >= 0 {
-		return expectedIdentity{}, errors.New("mount identity has no filesystem type")
-	}
-	source, err := decode(fields[5])
-	if err != nil || len(source) == 0 || bytes.IndexByte(source, 0) >= 0 || len(root) == 0 || root[0] != '/' || bytes.IndexByte(root, 0) >= 0 {
-		return expectedIdentity{}, errors.New("mount identity has no source")
-	}
-	return expectedIdentity{major: uint32(major), minor: uint32(minor), root: string(root), fstype: string(fstype), source: string(source)}, nil
-}
-
-func verifyRootStat(rootFD *os.File, mounted mountInfo) error {
-	var stat unix.Statx_t
-	if err := unix.Statx(int(rootFD.Fd()), "", unix.AT_EMPTY_PATH|unix.AT_STATX_SYNC_AS_STAT, statxMountAndType, &stat); err != nil {
-		if errors.Is(err, unix.ENOSYS) || errors.Is(err, unix.EINVAL) {
-			return fmt.Errorf("%w: statx mount identity is required", ErrUnsupported)
-		}
-		return fmt.Errorf("%w: cannot verify opened mount root", ErrIdentity)
-	}
-	if stat.Mask&unix.STATX_MNT_ID == 0 {
-		return fmt.Errorf("%w: statx mount ID is required", ErrUnsupported)
-	}
-	if uint64(stat.Mnt_id) != mounted.id || stat.Dev_major != mounted.major || stat.Dev_minor != mounted.minor || stat.Mode&unix.S_IFMT != unix.S_IFDIR {
-		return fmt.Errorf("%w: opened root handle differs from the mount table", ErrIdentity)
-	}
-	return nil
 }
 
 func (g *Guard) Revalidate() error {
@@ -566,11 +243,7 @@ func (g *Guard) validateSessionLocked(requireWriter bool) error {
 	if requireWriter && (!g.writerExclusionHeld || g.lockFD == nil) {
 		return fmt.Errorf("%w: operation requires held writer exclusion", ErrLocked)
 	}
-	if g.policy == nil {
-		g.revoked = fmt.Errorf("%w: storage session has no root validation policy", ErrUnsupported)
-		return g.revoked
-	}
-	if err := g.policy.revalidateRoot(g); err != nil {
+	if err := g.revalidateRoot(); err != nil {
 		g.revoked = err
 		return err
 	}
@@ -600,7 +273,7 @@ func (g *Guard) EnrolledMirror() (MirrorDescriptor, error) {
 	if err := errors.Join(readErr, closeErr); err != nil {
 		return MirrorDescriptor{}, fmt.Errorf("read enrolled mirror descriptor: %w", err)
 	}
-	if !descriptorMatches(stored, g.generation, g.mount) {
+	if !descriptorMatches(stored, g.generation) {
 		return MirrorDescriptor{}, fmt.Errorf("%w: mirror descriptor changed or differs from the verified enrollment", ErrIdentity)
 	}
 	if err := g.validateSessionLocked(true); err != nil {
@@ -610,12 +283,11 @@ func (g *Guard) EnrolledMirror() (MirrorDescriptor, error) {
 		Version: stored.Version, SchemaVersion: stored.SchemaVersion, PolicyVersion: stored.PolicyVersion,
 		Mode:     config.StorageMode(stored.Mode),
 		MirrorID: stored.MirrorID, SourceURL: stored.SourceURL, Account: stored.Account,
-		RemoteRoot: stored.RemoteRoot, MountRoot: stored.MountRoot, Filesystem: stored.Filesystem,
-		MountSource: stored.MountSource,
+		RemoteRoot: stored.RemoteRoot,
 	}, nil
 }
 
-// OpenFile opens a path relative to the retained mount root. It rejects
+// OpenFile opens a path relative to the retained storage root. It rejects
 // symlinks and mount crossings and never retries through a pathname fallback.
 func (g *Guard) OpenFile(name string, flags int, mode os.FileMode) (*File, error) {
 	if err := validateRelativePath(name); err != nil {
@@ -866,45 +538,6 @@ func validateRelativePath(name string) error {
 	return nil
 }
 
-func acquireVolumeLock(directory string, major, minor uint32) (result *os.File, retErr error) {
-	how := &unix.OpenHow{
-		Flags:   uint64(unix.O_RDONLY | unix.O_DIRECTORY | unix.O_CLOEXEC),
-		Resolve: unix.RESOLVE_NO_SYMLINKS,
-	}
-	dirFD, err := unix.Openat2(unix.AT_FDCWD, directory, how)
-	if err != nil {
-		if errors.Is(err, unix.ENOSYS) || errors.Is(err, unix.EINVAL) {
-			return nil, fmt.Errorf("%w: a protected runtime lock directory and openat2 are required", ErrUnsupported)
-		}
-		return nil, fmt.Errorf("%w: protected runtime lock directory is unavailable", ErrUnsupported)
-	}
-	defer func() { retErr = errors.Join(retErr, unix.Close(dirFD)) }()
-	var dirStat unix.Stat_t
-	if err := unix.Fstat(dirFD, &dirStat); err != nil || dirStat.Mode&unix.S_IFMT != unix.S_IFDIR || dirStat.Uid != uint32(os.Geteuid()) || dirStat.Mode&0o077 != 0 {
-		return nil, fmt.Errorf("%w: runtime lock directory must be owned by the service and mode 0700", ErrUnsupported)
-	}
-	name := fmt.Sprintf("fs-%d-%d.lock", major, minor)
-	fd, err := unix.Openat(dirFD, name, unix.O_CREAT|unix.O_RDWR|unix.O_CLOEXEC|unix.O_NOFOLLOW|unix.O_NONBLOCK, privateFileMode)
-	if err != nil {
-		return nil, fmt.Errorf("open filesystem-wide writer lock: %w", err)
-	}
-	lock := os.NewFile(uintptr(fd), name)
-	var fileStat unix.Stat_t
-	if err := unix.Fstat(fd, &fileStat); err != nil || fileStat.Mode&unix.S_IFMT != unix.S_IFREG || fileStat.Uid != uint32(os.Geteuid()) || fileStat.Nlink != 1 || fileStat.Mode&0o077 != 0 {
-		return nil, errors.Join(fmt.Errorf("%w: runtime writer lock is not a private regular file", ErrUnsupported), lock.Close())
-	}
-	if err := unix.Fsync(dirFD); err != nil {
-		return nil, errors.Join(fmt.Errorf("sync runtime lock directory: %w", err), lock.Close())
-	}
-	if err := unix.Flock(fd, unix.LOCK_EX|unix.LOCK_NB); err != nil {
-		if errors.Is(err, unix.EWOULDBLOCK) || errors.Is(err, unix.EAGAIN) {
-			return nil, errors.Join(ErrLocked, lock.Close())
-		}
-		return nil, errors.Join(fmt.Errorf("lock service filesystem: %w", err), lock.Close())
-	}
-	return lock, nil
-}
-
 func (g *Guard) checkDescriptor(generation config.Generation) (retErr error) {
 	if err := g.Revalidate(); err != nil {
 		return err
@@ -938,7 +571,7 @@ func (g *Guard) checkDescriptor(generation config.Generation) (retErr error) {
 	if err != nil {
 		return err
 	}
-	if !descriptorMatches(d, generation, g.mount) {
+	if !descriptorMatches(d, generation) {
 		return fmt.Errorf("%w: descriptor source, account, root, or volume binding differs", ErrIdentity)
 	}
 	return g.Revalidate()
@@ -970,7 +603,7 @@ func (g *Guard) enrollWithProbe(
 	}()
 	if controlExists {
 		if existing, readErr := readDescriptor(controlFD); readErr == nil {
-			if !descriptorMatches(existing, generation, g.mount) {
+			if !descriptorMatches(existing, generation) {
 				return fmt.Errorf("%w: existing enrollment belongs to a different source or volume", ErrIdentity)
 			}
 			var mirrorExists bool
@@ -1034,12 +667,10 @@ func (g *Guard) enrollWithProbe(
 	if err := g.Revalidate(); err != nil {
 		return err
 	}
-	if generation.Storage().Mode == config.StorageModeDirectory {
-		if err := probe(g.rootPath, int(controlFD.Fd())); err != nil {
-			return err
-		}
+	if err := probe(g.rootPath, int(controlFD.Fd())); err != nil {
+		return err
 	}
-	d, err := newDescriptor(generation, g.mount)
+	d, err := newDescriptor(generation)
 	if err != nil {
 		return err
 	}
@@ -1142,7 +773,7 @@ func directoryEmpty(directory *os.File) (bool, error) {
 	return len(names) == 0, nil
 }
 
-func newDescriptor(generation config.Generation, mounted mountInfo) (descriptor, error) {
+func newDescriptor(generation config.Generation) (descriptor, error) {
 	var randomID [16]byte
 	if _, err := rand.Read(randomID[:]); err != nil {
 		return descriptor{}, fmt.Errorf("create random mirror identity: %w", err)
@@ -1159,17 +790,13 @@ func newDescriptor(generation config.Generation, mounted mountInfo) (descriptor,
 		Account:       source.Account,
 		RemoteRoot:    source.Root,
 	}
-	if storage.Mode == config.StorageModeDedicated {
-		d.MountRoot = mounted.root
-		d.Filesystem = mounted.fstype
-		d.MountSource = mounted.source
-	} else if storage.Mode != config.StorageModeDirectory {
+	if storage.Mode != config.StorageModeDirectory {
 		return descriptor{}, fmt.Errorf("%w: unsupported storage mode for enrollment", ErrUnsupportedMode)
 	}
 	return d, nil
 }
 
-func descriptorMatches(d descriptor, generation config.Generation, mounted mountInfo) bool {
+func descriptorMatches(d descriptor, generation config.Generation) bool {
 	source := generation.Source()
 	storage := generation.Storage()
 	if d.Version != descriptorVersion || d.SchemaVersion != descriptorSchema || d.PolicyVersion != descriptorPolicy ||
@@ -1177,14 +804,7 @@ func descriptorMatches(d descriptor, generation config.Generation, mounted mount
 		d.SourceURL != source.URL || d.Account != source.Account || d.RemoteRoot != source.Root {
 		return false
 	}
-	switch storage.Mode {
-	case config.StorageModeDedicated:
-		return d.MountRoot == mounted.root && d.Filesystem == mounted.fstype && d.MountSource == mounted.source
-	case config.StorageModeDirectory:
-		return d.MountRoot == "" && d.Filesystem == "" && d.MountSource == ""
-	default:
-		return false
-	}
+	return storage.Mode == config.StorageModeDirectory
 }
 
 func validMirrorID(value string) bool {

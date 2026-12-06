@@ -14,8 +14,6 @@ import (
 
 const directoryLockName = ".ncsync.lock"
 
-type directoryRootPolicy struct{}
-
 // openDirectorySessionForEnrollment is the only directory-session entry point
 // allowed to create the permanent root lock.
 func openDirectorySessionForEnrollment(generation config.Generation) (*Guard, error) {
@@ -59,7 +57,6 @@ func openDirectorySession(generation config.Generation, createLock bool) (*Guard
 		rootPath:         rootPath,
 		rootIdentity:     rootIdentity,
 		generation:       generation,
-		policy:           directoryRootPolicy{},
 		sessionValidated: true,
 	}
 	guard.lockFD, err = openDirectoryLock(int(rootFD.Fd()), createLock)
@@ -189,7 +186,7 @@ func identityFromFD(fd int) (ObjectID, error) {
 	return ObjectID{Device: uint64(stat.Dev), Inode: stat.Ino}, nil
 }
 
-func (directoryRootPolicy) revalidateRoot(g *Guard) error {
+func (g *Guard) revalidateRoot() error {
 	fresh, err := openDirectoryRoot(g.rootPath)
 	if err != nil {
 		return err

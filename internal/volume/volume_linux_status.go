@@ -94,14 +94,6 @@ func listenDirectoryStatusEndpoint(guard *Guard) (net.Listener, func() error, er
 	return listener, cleanup, nil
 }
 
-func listenStatusSocket(path string) (net.Listener, error) {
-	statusUmaskMu.Lock()
-	defer statusUmaskMu.Unlock()
-	oldMask := unix.Umask(0o077)
-	defer unix.Umask(oldMask)
-	return net.Listen("unix", path)
-}
-
 func removeStaleStatusSocket(controlFD int, address string) error {
 	var existing unix.Stat_t
 	if err := unix.Fstatat(controlFD, statusSocketName, &existing, unix.AT_SYMLINK_NOFOLLOW); err != nil {
@@ -191,7 +183,7 @@ func dialDirectoryStatusEndpoint(ctx context.Context, generation config.Generati
 	if err != nil {
 		return nil, fmt.Errorf("verify directory status enrollment: %w", err)
 	}
-	if !descriptorMatches(descriptor, generation, mountInfo{}) {
+	if !descriptorMatches(descriptor, generation) {
 		return nil, fmt.Errorf("%w: directory status enrollment differs from configuration", ErrIdentity)
 	}
 	if err := verifyStatusSocket(controlFD, statusSocketName); err != nil {

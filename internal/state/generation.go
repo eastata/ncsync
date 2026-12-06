@@ -11,21 +11,12 @@ import (
 	"io/fs"
 	"os"
 	"strings"
-	"time"
 
-	"ncsync/internal/config"
 	"ncsync/internal/volume"
 )
 
 const (
-	legacyGeneration     = "index.sqlite"
-	v2Generation         = "index-v2.sqlite"
-	v3Generation         = "index-v3.sqlite"
-	v4Generation         = "index-v4.sqlite"
-	v5Generation         = "index-v5.sqlite"
-	v6Generation         = "index-v6.sqlite"
-	v7Generation         = "index-v7.sqlite"
-	v8Generation         = "index-v8.sqlite"
+	indexGeneration      = "index.sqlite"
 	rebuildGeneration    = "index-rebuild.sqlite"
 	rebuildAlternate     = "index-rebuild-next.sqlite"
 	activeFile           = "control/index.active"
@@ -43,11 +34,10 @@ type activeRecord struct {
 }
 
 type maintenanceRecord struct {
-	Version   int    `json:"version"`
-	Operation string `json:"operation"`
-	From      string `json:"from"`
-	To        string `json:"to"`
-	MirrorID  string `json:"mirror_id"`
+	Version  int    `json:"version"`
+	From     string `json:"from"`
+	To       string `json:"to"`
+	MirrorID string `json:"mirror_id"`
 }
 
 // ObservationPage is a bounded, source-derived page for rebuilding an index.
@@ -63,7 +53,7 @@ type CompactionResult struct {
 }
 
 func sqliteDatabaseNames() []string {
-	return []string{sqliteDatabaseName, "ncsync-index-v2.sqlite", "ncsync-index-v3.sqlite", "ncsync-index-v4.sqlite", "ncsync-index-v5.sqlite", "ncsync-index-v6.sqlite", "ncsync-index-v7.sqlite", "ncsync-index-v8.sqlite", "ncsync-index-rebuild.sqlite", "ncsync-index-rebuild-next.sqlite"}
+	return []string{sqliteDatabaseName, "ncsync-index-rebuild.sqlite", "ncsync-index-rebuild-next.sqlite"}
 }
 
 func validSQLiteName(name string) bool {
@@ -76,7 +66,7 @@ func validSQLiteName(name string) bool {
 }
 
 func validGenerationName(name string) bool {
-	return name == legacyGeneration || name == v2Generation || name == v3Generation || name == v4Generation || name == v5Generation || name == v6Generation || name == v7Generation || name == v8Generation || name == rebuildGeneration || name == rebuildAlternate
+	return name == indexGeneration || name == rebuildGeneration || name == rebuildAlternate
 }
 
 func activeGeneration(storage storageAccess) (string, error) {
@@ -85,10 +75,10 @@ func activeGeneration(storage storageAccess) (string, error) {
 		return "", fmt.Errorf("read active state generation: %w", err)
 	}
 	if !exists {
-		return legacyGeneration, nil
+		return indexGeneration, nil
 	}
 	var record activeRecord
-	if err := decodeStrict(data, &record); err != nil || record.Version != 1 || !validGenerationName(record.Generation) || record.Generation == legacyGeneration {
+	if err := decodeStrict(data, &record); err != nil || record.Version != 1 || !validGenerationName(record.Generation) || record.Generation == indexGeneration {
 		return "", errors.Join(errors.New("active state generation pointer is invalid; refusing to guess"), err)
 	}
 	return record.Generation, nil
@@ -103,7 +93,7 @@ func readMaintenance(storage storageAccess) (maintenanceRecord, bool, error) {
 	if err := decodeStrict(data, &record); err != nil {
 		return maintenanceRecord{}, true, errors.Join(errors.New("state maintenance record is invalid"), err)
 	}
-	if record.Version != 1 || (record.Operation != "migration" && record.Operation != "rebuild") || !validGenerationName(record.From) || !validGenerationName(record.To) || record.From == record.To || record.MirrorID == "" {
+	if record.Version != 1 || !validGenerationName(record.From) || !validGenerationName(record.To) || record.From == record.To || record.MirrorID == "" {
 		return maintenanceRecord{}, true, errors.New("state maintenance record has unsupported identity or generation fields")
 	}
 	return record, true, nil
@@ -186,7 +176,7 @@ func writeMaintenance(storage storageAccess, record maintenanceRecord) error {
 }
 
 func writeActiveGeneration(storage storageAccess, name string) error {
-	if !validGenerationName(name) || name == legacyGeneration {
+	if !validGenerationName(name) || name == indexGeneration {
 		return errors.New("cannot publish unsupported state generation")
 	}
 	data, err := json.Marshal(activeRecord{Version: 1, Generation: name})
@@ -220,9 +210,6 @@ func removeControlFile(storage storageAccess, name string) error {
 
 func removeGeneration(storage storageAccess, name string) error {
 	base := strings.TrimPrefix(name, "index")
-	if name == legacyGeneration {
-		base = ".sqlite"
-	}
 	for _, suffix := range []string{"", "-journal", "-wal", "-shm"} {
 		if err := removeControlFile(storage, "control/index"+base+suffix); err != nil && !errors.Is(err, fs.ErrNotExist) {
 			return fmt.Errorf("remove inactive state generation artifact: %w", err)
@@ -268,35 +255,6 @@ func generationInfo(storage storageAccess, name string) (fs.FileInfo, error) {
 		return nil, errors.New("state generation is not a private regular file")
 	}
 	return info, nil
-}
-
-func ensureNoStateArtifacts(storage storageAccess) error {
-	for _, name := range []string{activeFile, activeTempFile, maintenanceFile, maintenanceTemp} {
-		_, exists, err := readControlFile(storage, name, 1024)
-		if err != nil {
-			return err
-		}
-		if exists {
-			return fmt.Errorf("state artifact %q already exists; refusing first-index initialization", name)
-		}
-	}
-	for _, name := range []string{legacyGeneration, v2Generation, v3Generation, v4Generation, v5Generation, v6Generation, v7Generation, v8Generation, rebuildGeneration, rebuildAlternate} {
-		base := "control/" + name
-		for _, artifact := range []string{base, base + "-journal", base + "-wal", base + "-shm"} {
-			file, err := storage.openFile(artifact, os.O_RDONLY, 0)
-			if errors.Is(err, fs.ErrNotExist) {
-				continue
-			}
-			if err != nil {
-				return err
-			}
-			if err := file.Close(); err != nil {
-				return err
-			}
-			return fmt.Errorf("state artifact %q already exists; refusing first-index initialization", artifact)
-		}
-	}
-	return nil
 }
 
 func prepareMaintenance(storage storageAccess, identity Identity) error {
@@ -361,11 +319,6 @@ func finishPublishedMaintenance(repository *Repository) error {
 	if err := quickCheck(repository.db); err != nil {
 		return fmt.Errorf("validate published SQLite generation: %w", err)
 	}
-	if record.Operation == "migration" {
-		if err := removeGeneration(repository.access, record.From); err != nil {
-			return err
-		}
-	}
 	return removeControlFile(repository.access, maintenanceFile)
 }
 
@@ -380,730 +333,6 @@ func checkGenerationReserve(storage storageAccess) error {
 	return nil
 }
 
-// Migrate upgrades older schemas by building and validating each candidate beside
-// the active file. The active pointer changes only after a candidate and its
-// namespace have been synced; callers must quiesce repository operations.
-func (r *Repository) Migrate(ctx context.Context) error {
-	if err := r.ensureOpen(); err != nil {
-		return err
-	}
-	if err := prepareMaintenance(r.access, r.identity); err != nil {
-		return fmt.Errorf("recover interrupted migration before retry: %w", err)
-	}
-	version, err := schemaVersion(ctx, r.db)
-	if err != nil {
-		return err
-	}
-	if version == repositorySchemaVersion {
-		return nil
-	}
-	if version == 2 {
-		if err := r.migrateV2ToV3(ctx); err != nil {
-			return err
-		}
-		return r.Migrate(ctx)
-	}
-	if version == 3 {
-		if err := r.migrateV3ToV4(ctx); err != nil {
-			return err
-		}
-		return r.Migrate(ctx)
-	}
-	if version == 4 {
-		if err := r.migrateV4ToV5(ctx); err != nil {
-			return err
-		}
-		return r.Migrate(ctx)
-	}
-	if version == 5 {
-		if err := r.migrateV5ToV6(ctx); err != nil {
-			return err
-		}
-		return r.Migrate(ctx)
-	}
-	if version == 6 {
-		if err := r.migrateV6ToV7(ctx); err != nil {
-			return err
-		}
-		return r.Migrate(ctx)
-	}
-	if version == 7 {
-		if err := r.migrateV7ToV8(ctx); err != nil {
-			return err
-		}
-		return r.Migrate(ctx)
-	}
-	if version != 1 || r.name != legacyGeneration {
-		return fmt.Errorf("no supported migration from state schema %d generation %q", version, r.name)
-	}
-	if err := checkGenerationReserve(r.access); err != nil {
-		return err
-	}
-	exists, err := generationExists(r.access, v2Generation)
-	if err != nil {
-		return err
-	}
-	if exists {
-		return errors.New("unowned v2 generation artifact exists; preserving it and blocking migration")
-	}
-	record := maintenanceRecord{Version: 1, Operation: "migration", From: r.name, To: v2Generation, MirrorID: r.identity.MirrorID}
-	if err := writeMaintenance(r.access, record); err != nil {
-		return err
-	}
-
-	if err := r.access.revalidate(); err != nil {
-		return err
-	}
-	statement := "VACUUM INTO 'ncsync-index-v2.sqlite'"
-	if _, err := r.db.ExecContext(ctx, statement); err != nil {
-		return fmt.Errorf("copy schema v1 into a private migration generation: %w", errors.Join(err, r.storage.drainErrors()))
-	}
-	candidate, err := openRepositoryAt(r.access, r.identity, r.options, v2Generation)
-	if err != nil {
-		return fmt.Errorf("open migration candidate: %w", err)
-	}
-	var migrationErr error
-	if _, err := candidate.db.ExecContext(ctx, "PRAGMA auto_vacuum=INCREMENTAL"); err != nil {
-		migrationErr = fmt.Errorf("enable incremental page reclamation in candidate: %w", err)
-	}
-	if migrationErr == nil {
-		if _, err := candidate.db.ExecContext(ctx, "VACUUM"); err != nil {
-			migrationErr = fmt.Errorf("compact migrated generation: %w", err)
-		}
-	}
-	if migrationErr == nil {
-		if _, err := candidate.db.ExecContext(ctx, "PRAGMA user_version=2"); err != nil {
-			migrationErr = fmt.Errorf("mark migrated state schema version: %w", err)
-		}
-	}
-	if migrationErr == nil {
-		version, err := schemaVersion(ctx, candidate.db)
-		if err != nil || version != 2 {
-			migrationErr = errors.Join(fmt.Errorf("migration candidate schema version is %d; want 2", version), err)
-		}
-	}
-	if migrationErr == nil {
-		if err := checkGenerationSize(candidate.db); err != nil {
-			migrationErr = fmt.Errorf("migrated generation exceeds its configured envelope: %w", err)
-		}
-	}
-	if migrationErr == nil {
-		if err := quickCheck(candidate.db); err != nil {
-			migrationErr = fmt.Errorf("check migrated generation: %w", err)
-		}
-	}
-	if closeErr := candidate.Close(); closeErr != nil {
-		migrationErr = errors.Join(migrationErr, closeErr)
-	}
-	if migrationErr != nil {
-		return migrationErr
-	}
-	if err := r.access.revalidate(); err != nil {
-		return err
-	}
-	if err := r.access.syncDirectory("control"); err != nil {
-		return fmt.Errorf("sync migrated generation namespace: %w", err)
-	}
-	if err := writeActiveGeneration(r.access, v2Generation); err != nil {
-		active, activeErr := activeGeneration(r.access)
-		if active == v2Generation || activeErr != nil {
-			return errors.Join(err, r.Close())
-		}
-		return err
-	}
-	if err := r.reopenActive(v2Generation); err != nil {
-		return err
-	}
-	return r.Migrate(ctx)
-}
-
-// migrateV2ToV3 adds source size-certainty and checksum metadata in a private
-// side-by-side generation. Existing zero-size observations are conservatively
-// marked unknown because schema v2 did not distinguish missing length from an
-// actual empty file.
-func (r *Repository) migrateV2ToV3(ctx context.Context) error {
-	if err := checkGenerationReserve(r.access); err != nil {
-		return err
-	}
-	exists, err := generationExists(r.access, v3Generation)
-	if err != nil {
-		return err
-	}
-	if exists {
-		return errors.New("unowned v3 generation artifact exists; preserving it and blocking migration")
-	}
-	record := maintenanceRecord{Version: 1, Operation: "migration", From: r.name, To: v3Generation, MirrorID: r.identity.MirrorID}
-	if err := writeMaintenance(r.access, record); err != nil {
-		return err
-	}
-	if err := r.access.revalidate(); err != nil {
-		return err
-	}
-	if _, err := r.db.ExecContext(ctx, "VACUUM INTO 'ncsync-index-v3.sqlite'"); err != nil {
-		return fmt.Errorf("copy schema v2 into a private transfer-metadata generation: %w", errors.Join(err, r.storage.drainErrors()))
-	}
-	candidate, err := openRepositoryAt(r.access, r.identity, r.options, v3Generation)
-	if err != nil {
-		return fmt.Errorf("open transfer-metadata migration candidate: %w", err)
-	}
-	var migrationErr error
-	statements := make([]string, 0, 7)
-	for _, column := range []struct{ table, name, ddl string }{
-		{"entries", "remote_size_known", `ALTER TABLE entries ADD COLUMN remote_size_known INTEGER NOT NULL DEFAULT 1 CHECK(remote_size_known IN (0,1))`},
-		{"entries", "remote_checksum", `ALTER TABLE entries ADD COLUMN remote_checksum TEXT NOT NULL DEFAULT ''`},
-		{"scan_observations", "remote_size_known", `ALTER TABLE scan_observations ADD COLUMN remote_size_known INTEGER NOT NULL DEFAULT 1 CHECK(remote_size_known IN (0,1))`},
-		{"scan_observations", "remote_checksum", `ALTER TABLE scan_observations ADD COLUMN remote_checksum TEXT NOT NULL DEFAULT ''`},
-	} {
-		exists, err := hasColumn(ctx, candidate.db, column.table, column.name)
-		if err != nil {
-			migrationErr = err
-			break
-		}
-		if !exists {
-			statements = append(statements, column.ddl)
-		}
-	}
-	if migrationErr == nil {
-		statements = append(statements, `UPDATE entries SET remote_size_known=0 WHERE remote_size=0`,
-			`UPDATE scan_observations SET remote_size_known=0 WHERE remote_size=0`, "PRAGMA user_version=3")
-	}
-	for _, statement := range statements {
-		if _, err := candidate.db.ExecContext(ctx, statement); err != nil {
-			migrationErr = fmt.Errorf("upgrade transfer metadata schema: %w", errors.Join(err, candidate.storage.drainErrors()))
-			break
-		}
-	}
-	if migrationErr == nil {
-		version, err := schemaVersion(ctx, candidate.db)
-		if err != nil || version != 3 {
-			migrationErr = errors.Join(fmt.Errorf("migration candidate schema version is %d; want 3", version), err)
-		}
-	}
-	if migrationErr == nil {
-		if _, err := candidate.db.ExecContext(ctx, `SELECT path,kind,remote_id,validator,remote_size,remote_size_known,remote_checksum,modified_ns,observed_ns,owned,digest FROM entries LIMIT 0`); err != nil {
-			migrationErr = fmt.Errorf("verify migrated transfer metadata columns: %w", errors.Join(err, candidate.storage.drainErrors()))
-		}
-	}
-	if migrationErr == nil {
-		if err := checkGenerationSize(candidate.db); err != nil {
-			migrationErr = fmt.Errorf("transfer-metadata generation exceeds its configured envelope: %w", err)
-		}
-	}
-	if migrationErr == nil {
-		if err := quickCheck(candidate.db); err != nil {
-			migrationErr = fmt.Errorf("check transfer-metadata generation: %w", err)
-		}
-	}
-	if closeErr := candidate.Close(); closeErr != nil {
-		migrationErr = errors.Join(migrationErr, closeErr)
-	}
-	if migrationErr != nil {
-		return migrationErr
-	}
-	if err := r.access.revalidate(); err != nil {
-		return err
-	}
-	if err := r.access.syncDirectory("control"); err != nil {
-		return fmt.Errorf("sync transfer-metadata generation namespace: %w", err)
-	}
-	if err := writeActiveGeneration(r.access, v3Generation); err != nil {
-		active, activeErr := activeGeneration(r.access)
-		if active == v3Generation || activeErr != nil {
-			return errors.Join(err, r.Close())
-		}
-		return err
-	}
-	return r.reopenActive(v3Generation)
-}
-
-// migrateV3ToV4 persists the delayed/bulk deletion hold fields and the current
-// enable/generation state in a validated side-by-side repository generation.
-func (r *Repository) migrateV3ToV4(ctx context.Context) error {
-	if err := checkGenerationReserve(r.access); err != nil {
-		return err
-	}
-	exists, err := generationExists(r.access, v4Generation)
-	if err != nil {
-		return err
-	}
-	if exists {
-		return errors.New("unowned v4 generation artifact exists; preserving it and blocking migration")
-	}
-	record := maintenanceRecord{Version: 1, Operation: "migration", From: r.name, To: v4Generation, MirrorID: r.identity.MirrorID}
-	if err := writeMaintenance(r.access, record); err != nil {
-		return err
-	}
-	if err := r.access.revalidate(); err != nil {
-		return err
-	}
-	if _, err := r.db.ExecContext(ctx, "VACUUM INTO 'ncsync-index-v4.sqlite'"); err != nil {
-		return fmt.Errorf("copy schema v3 into a deletion-policy generation: %w", errors.Join(err, r.storage.drainErrors()))
-	}
-	candidate, err := openRepositoryAt(r.access, r.identity, r.options, v4Generation)
-	if err != nil {
-		return fmt.Errorf("open deletion-policy migration candidate: %w", err)
-	}
-	var migrationErr error
-	bulkColumn, err := hasColumn(ctx, candidate.db, "absence_candidates", "bulk_hold")
-	if err != nil {
-		migrationErr = err
-	} else if !bulkColumn {
-		if _, err := candidate.db.ExecContext(ctx, `ALTER TABLE absence_candidates ADD COLUMN bulk_hold INTEGER NOT NULL DEFAULT 0 CHECK(bulk_hold IN (0,1))`); err != nil {
-			migrationErr = fmt.Errorf("add bulk-loss hold metadata: %w", errors.Join(err, candidate.storage.drainErrors()))
-		}
-	}
-	if migrationErr == nil {
-		deadlineColumn, err := hasColumn(ctx, candidate.db, "absence_candidates", "delete_after_ns")
-		if err != nil {
-			migrationErr = err
-		} else if !deadlineColumn {
-			if _, err := candidate.db.ExecContext(ctx, `ALTER TABLE absence_candidates ADD COLUMN delete_after_ns INTEGER NOT NULL DEFAULT 0`); err != nil {
-				migrationErr = fmt.Errorf("add absence deadline metadata: %w", errors.Join(err, candidate.storage.drainErrors()))
-			}
-		}
-	}
-	if migrationErr == nil {
-		var generation int64
-		if err := candidate.db.QueryRowContext(ctx, `SELECT policy_generation FROM repository_identity WHERE singleton=1`).Scan(&generation); err != nil {
-			migrationErr = fmt.Errorf("read migrated policy generation: %w", err)
-		} else {
-			var exists int
-			if err := candidate.db.QueryRowContext(ctx, `SELECT count(*) FROM sqlite_schema WHERE type='table' AND name='absence_policy'`).Scan(&exists); err != nil {
-				migrationErr = fmt.Errorf("inspect absence policy table: %w", err)
-			} else if exists == 0 {
-				if _, err := candidate.db.ExecContext(ctx, `CREATE TABLE absence_policy (singleton INTEGER PRIMARY KEY CHECK(singleton=1), enabled INTEGER NOT NULL CHECK(enabled IN (0,1)), generation INTEGER NOT NULL CHECK(generation>=0))`); err != nil {
-					migrationErr = fmt.Errorf("create persisted absence policy: %w", errors.Join(err, candidate.storage.drainErrors()))
-				} else if _, err := candidate.db.ExecContext(ctx, `INSERT INTO absence_policy(singleton,enabled,generation) VALUES(1,0,?)`, generation); err != nil {
-					migrationErr = fmt.Errorf("initialize migrated absence policy: %w", errors.Join(err, candidate.storage.drainErrors()))
-				}
-			}
-		}
-	}
-	if migrationErr == nil {
-		if _, err := candidate.db.ExecContext(ctx, `UPDATE absence_candidates SET delete_after_ns=first_seen_ns+?`, int64(24*time.Hour)); err != nil {
-			migrationErr = fmt.Errorf("initialize migrated absence deadlines: %w", errors.Join(err, candidate.storage.drainErrors()))
-		}
-	}
-	if migrationErr == nil {
-		if _, err := candidate.db.ExecContext(ctx, "PRAGMA user_version=4"); err != nil {
-			migrationErr = fmt.Errorf("mark deletion-policy schema version: %w", err)
-		}
-	}
-	if migrationErr == nil {
-		version, err := schemaVersion(ctx, candidate.db)
-		if err != nil || version != 4 {
-			migrationErr = errors.Join(fmt.Errorf("migration candidate schema version is %d; want 4", version), err)
-		}
-	}
-	if migrationErr == nil {
-		connection, err := candidate.db.Conn(ctx)
-		if err != nil {
-			migrationErr = err
-		} else {
-			migrationErr = checkSchema(ctx, connection, 4)
-			migrationErr = errors.Join(migrationErr, connection.Close())
-		}
-	}
-	if migrationErr == nil {
-		if err := checkGenerationSize(candidate.db); err != nil {
-			migrationErr = fmt.Errorf("deletion-policy generation exceeds its configured envelope: %w", err)
-		}
-	}
-	if migrationErr == nil {
-		if err := quickCheck(candidate.db); err != nil {
-			migrationErr = fmt.Errorf("check deletion-policy generation: %w", err)
-		}
-	}
-	if closeErr := candidate.Close(); closeErr != nil {
-		migrationErr = errors.Join(migrationErr, closeErr)
-	}
-	if migrationErr != nil {
-		return migrationErr
-	}
-	if err := r.access.revalidate(); err != nil {
-		return err
-	}
-	if err := r.access.syncDirectory("control"); err != nil {
-		return fmt.Errorf("sync deletion-policy generation namespace: %w", err)
-	}
-	if err := writeActiveGeneration(r.access, v4Generation); err != nil {
-		active, activeErr := activeGeneration(r.access)
-		if active == v4Generation || activeErr != nil {
-			return errors.Join(err, r.Close())
-		}
-		return err
-	}
-	return r.reopenActive(v4Generation)
-}
-
-// migrateV4ToV5 persists Nextcloud encryption exclusions with each complete
-// observation. Excluded work stays durable and prevents the affected scope from
-// being reported complete until a later listing shows that it is accessible.
-func (r *Repository) migrateV4ToV5(ctx context.Context) error {
-	if err := checkGenerationReserve(r.access); err != nil {
-		return err
-	}
-	exists, err := generationExists(r.access, v5Generation)
-	if err != nil {
-		return err
-	}
-	if exists {
-		return errors.New("unowned v5 generation artifact exists; preserving it and blocking migration")
-	}
-	record := maintenanceRecord{Version: 1, Operation: "migration", From: r.name, To: v5Generation, MirrorID: r.identity.MirrorID}
-	if err := writeMaintenance(r.access, record); err != nil {
-		return err
-	}
-	if err := r.access.revalidate(); err != nil {
-		return err
-	}
-	if _, err := r.db.ExecContext(ctx, "VACUUM INTO 'ncsync-index-v5.sqlite'"); err != nil {
-		return fmt.Errorf("copy schema v4 into an encryption-coverage generation: %w", errors.Join(err, r.storage.drainErrors()))
-	}
-	candidate, err := openRepositoryAt(r.access, r.identity, r.options, v5Generation)
-	if err != nil {
-		return fmt.Errorf("open encryption-coverage migration candidate: %w", err)
-	}
-	var migrationErr error
-	for _, column := range []struct{ table, name string }{{"entries", "encrypted"}, {"scan_observations", "encrypted"}} {
-		exists, err := hasColumn(ctx, candidate.db, column.table, column.name)
-		if err != nil {
-			migrationErr = err
-			break
-		}
-		if exists {
-			continue
-		}
-		statement := fmt.Sprintf("ALTER TABLE %s ADD COLUMN encrypted INTEGER NOT NULL DEFAULT 0 CHECK(encrypted IN (0,1))", column.table)
-		if _, err := candidate.db.ExecContext(ctx, statement); err != nil {
-			migrationErr = fmt.Errorf("add encrypted coverage metadata: %w", errors.Join(err, candidate.storage.drainErrors()))
-			break
-		}
-	}
-	if migrationErr == nil {
-		if _, err := candidate.db.ExecContext(ctx, "PRAGMA user_version=5"); err != nil {
-			migrationErr = fmt.Errorf("mark encryption-coverage schema version: %w", err)
-		}
-	}
-	if migrationErr == nil {
-		version, err := schemaVersion(ctx, candidate.db)
-		if err != nil || version != 5 {
-			migrationErr = errors.Join(fmt.Errorf("migration candidate schema version is %d; want 5", version), err)
-		}
-	}
-	if migrationErr == nil {
-		connection, err := candidate.db.Conn(ctx)
-		if err != nil {
-			migrationErr = err
-		} else {
-			migrationErr = checkSchema(ctx, connection, 5)
-			migrationErr = errors.Join(migrationErr, connection.Close())
-		}
-	}
-	if migrationErr == nil {
-		migrationErr = checkGenerationSize(candidate.db)
-	}
-	if migrationErr == nil {
-		migrationErr = quickCheck(candidate.db)
-	}
-	if closeErr := candidate.Close(); closeErr != nil {
-		migrationErr = errors.Join(migrationErr, closeErr)
-	}
-	if migrationErr != nil {
-		return migrationErr
-	}
-	if err := r.access.revalidate(); err != nil {
-		return err
-	}
-	if err := r.access.syncDirectory("control"); err != nil {
-		return fmt.Errorf("sync encryption-coverage generation namespace: %w", err)
-	}
-	if err := writeActiveGeneration(r.access, v5Generation); err != nil {
-		active, activeErr := activeGeneration(r.access)
-		if active == v5Generation || activeErr != nil {
-			return errors.Join(err, r.Close())
-		}
-		return err
-	}
-	return r.reopenActive(v5Generation)
-}
-
-// migrateV5ToV6 adds independent durable local-scrub and remote-audit cursors
-// in a validated side-by-side generation. Existing content ownership and
-// publication evidence are copied unchanged.
-func (r *Repository) migrateV5ToV6(ctx context.Context) error {
-	if err := checkGenerationReserve(r.access); err != nil {
-		return err
-	}
-	exists, err := generationExists(r.access, v6Generation)
-	if err != nil {
-		return err
-	}
-	if exists {
-		return errors.New("unowned v6 generation artifact exists; preserving it and blocking migration")
-	}
-	record := maintenanceRecord{Version: 1, Operation: "migration", From: r.name, To: v6Generation, MirrorID: r.identity.MirrorID}
-	if err := writeMaintenance(r.access, record); err != nil {
-		return err
-	}
-	if err := r.access.revalidate(); err != nil {
-		return err
-	}
-	if _, err := r.db.ExecContext(ctx, "VACUUM INTO 'ncsync-index-v6.sqlite'"); err != nil {
-		return fmt.Errorf("copy schema v5 into an independent-audit generation: %w", errors.Join(err, r.storage.drainErrors()))
-	}
-	candidate, err := openRepositoryAt(r.access, r.identity, r.options, v6Generation)
-	if err != nil {
-		return fmt.Errorf("open independent-audit migration candidate: %w", err)
-	}
-	var migrationErr error
-	statements := []string{
-		`CREATE TABLE IF NOT EXISTS audit_progress (kind INTEGER PRIMARY KEY CHECK(kind IN (1,2)), cursor TEXT NOT NULL, cursor_valid INTEGER NOT NULL CHECK(cursor_valid IN (0,1)), cycle_started_ns INTEGER NOT NULL, cycle_seen INTEGER NOT NULL CHECK(cycle_seen>=0), cycle_missed INTEGER NOT NULL CHECK(cycle_missed>=0), last_complete_ns INTEGER NOT NULL, last_missed INTEGER NOT NULL CHECK(last_missed>=0))`,
-		`INSERT OR IGNORE INTO audit_progress(kind,cursor,cursor_valid,cycle_started_ns,cycle_seen,cycle_missed,last_complete_ns,last_missed) VALUES(1,'',0,0,0,0,0,0),(2,'',0,0,0,0,0,0)`,
-		`CREATE TABLE IF NOT EXISTS audit_repairs (path TEXT PRIMARY KEY, detected_ns INTEGER NOT NULL CHECK(detected_ns>=0)) WITHOUT ROWID`,
-		`PRAGMA user_version=6`,
-	}
-	for _, statement := range statements {
-		if _, err := candidate.db.ExecContext(ctx, statement); err != nil {
-			migrationErr = fmt.Errorf("add durable independent-audit state: %w", errors.Join(err, candidate.storage.drainErrors()))
-			break
-		}
-	}
-	if migrationErr == nil {
-		connection, err := candidate.db.Conn(ctx)
-		if err != nil {
-			migrationErr = err
-		} else {
-			migrationErr = checkSchema(ctx, connection, 6)
-			migrationErr = errors.Join(migrationErr, connection.Close())
-		}
-	}
-	if migrationErr == nil {
-		migrationErr = checkGenerationSize(candidate.db)
-	}
-	if migrationErr == nil {
-		migrationErr = quickCheck(candidate.db)
-	}
-	if closeErr := candidate.Close(); closeErr != nil {
-		migrationErr = errors.Join(migrationErr, closeErr)
-	}
-	if migrationErr != nil {
-		return migrationErr
-	}
-	if err := r.access.revalidate(); err != nil {
-		return err
-	}
-	if err := r.access.syncDirectory("control"); err != nil {
-		return fmt.Errorf("sync independent-audit generation namespace: %w", err)
-	}
-	if err := writeActiveGeneration(r.access, v6Generation); err != nil {
-		active, activeErr := activeGeneration(r.access)
-		if active == v6Generation || activeErr != nil {
-			return errors.Join(err, r.Close())
-		}
-		return err
-	}
-	return r.reopenActive(v6Generation)
-}
-
-// migrateV6ToV7 adds a durable last-progress age to transfer checkpoints. Old
-// checkpoints receive a fresh grace period because their age cannot be proven.
-func (r *Repository) migrateV6ToV7(ctx context.Context) error {
-	if err := checkGenerationReserve(r.access); err != nil {
-		return err
-	}
-	exists, err := generationExists(r.access, v7Generation)
-	if err != nil {
-		return err
-	}
-	if exists {
-		return errors.New("unowned v7 generation artifact exists; preserving it and blocking migration")
-	}
-	record := maintenanceRecord{Version: 1, Operation: "migration", From: r.name, To: v7Generation, MirrorID: r.identity.MirrorID}
-	if err := writeMaintenance(r.access, record); err != nil {
-		return err
-	}
-	if err := r.access.revalidate(); err != nil {
-		return err
-	}
-	if _, err := r.db.ExecContext(ctx, "VACUUM INTO 'ncsync-index-v7.sqlite'"); err != nil {
-		return fmt.Errorf("copy schema v6 into a checkpoint-reclamation generation: %w", errors.Join(err, r.storage.drainErrors()))
-	}
-	candidate, err := openRepositoryAt(r.access, r.identity, r.options, v7Generation)
-	if err != nil {
-		return fmt.Errorf("open checkpoint-reclamation migration candidate: %w", err)
-	}
-	var migrationErr error
-	hasProgress, err := hasColumn(ctx, candidate.db, "checkpoints", "last_progress_ns")
-	if err != nil {
-		migrationErr = err
-	} else if !hasProgress {
-		if _, err := candidate.db.ExecContext(ctx, `ALTER TABLE checkpoints ADD COLUMN last_progress_ns INTEGER NOT NULL DEFAULT 0 CHECK(last_progress_ns>=0)`); err != nil {
-			migrationErr = fmt.Errorf("add durable checkpoint progress timestamp: %w", errors.Join(err, candidate.storage.drainErrors()))
-		}
-	}
-	if migrationErr == nil {
-		// Use a migration-time grace period for historical checkpoints. A zero
-		// timestamp is never interpreted as proof that recoverable work is old.
-		if _, err := candidate.db.ExecContext(ctx, `UPDATE checkpoints SET last_progress_ns=? WHERE last_progress_ns=0`, time.Now().UnixNano()); err != nil {
-			migrationErr = fmt.Errorf("initialize checkpoint reclamation grace period: %w", errors.Join(err, candidate.storage.drainErrors()))
-		}
-	}
-	if migrationErr == nil {
-		if _, err := candidate.db.ExecContext(ctx, "PRAGMA user_version=7"); err != nil {
-			migrationErr = fmt.Errorf("mark checkpoint-reclamation schema version: %w", err)
-		}
-	}
-	if migrationErr == nil {
-		connection, err := candidate.db.Conn(ctx)
-		if err != nil {
-			migrationErr = err
-		} else {
-			migrationErr = checkSchema(ctx, connection, repositorySchemaVersion)
-			migrationErr = errors.Join(migrationErr, connection.Close())
-		}
-	}
-	if migrationErr == nil {
-		migrationErr = checkGenerationSize(candidate.db)
-	}
-	if migrationErr == nil {
-		migrationErr = quickCheck(candidate.db)
-	}
-	if closeErr := candidate.Close(); closeErr != nil {
-		migrationErr = errors.Join(migrationErr, closeErr)
-	}
-	if migrationErr != nil {
-		return migrationErr
-	}
-	if err := r.access.revalidate(); err != nil {
-		return err
-	}
-	if err := r.access.syncDirectory("control"); err != nil {
-		return fmt.Errorf("sync checkpoint-reclamation generation namespace: %w", err)
-	}
-	if err := writeActiveGeneration(r.access, v7Generation); err != nil {
-		active, activeErr := activeGeneration(r.access)
-		if active == v7Generation || activeErr != nil {
-			return errors.Join(err, r.Close())
-		}
-		return err
-	}
-	return r.reopenActive(v7Generation)
-}
-
-// migrateV7ToV8 binds the previously dedicated-only repository identity to an
-// explicit storage mode. Existing schema-7 indexes predate directory mode, so
-// only a validated dedicated identity may inherit the mode during this upgrade.
-func (r *Repository) migrateV7ToV8(ctx context.Context) error {
-	if r.identity.Mode != config.StorageModeDedicated {
-		return errors.New("schema-7 repository cannot be migrated as directory mode")
-	}
-	if err := checkGenerationReserve(r.access); err != nil {
-		return err
-	}
-	exists, err := generationExists(r.access, v8Generation)
-	if err != nil {
-		return err
-	}
-	if exists {
-		return errors.New("unowned v8 generation artifact exists; preserving it and blocking migration")
-	}
-	record := maintenanceRecord{Version: 1, Operation: "migration", From: r.name, To: v8Generation, MirrorID: r.identity.MirrorID}
-	if err := writeMaintenance(r.access, record); err != nil {
-		return err
-	}
-	if err := r.access.revalidate(); err != nil {
-		return err
-	}
-	if _, err := r.db.ExecContext(ctx, "VACUUM INTO 'ncsync-index-v8.sqlite'"); err != nil {
-		return fmt.Errorf("copy schema v7 into a mode-tagged identity generation: %w", errors.Join(err, r.storage.drainErrors()))
-	}
-	candidate, err := openRepositoryAt(r.access, r.identity, r.options, v8Generation)
-	if err != nil {
-		return fmt.Errorf("open mode-tagged identity migration candidate: %w", err)
-	}
-	var migrationErr error
-	hasMode, err := hasColumn(ctx, candidate.db, "repository_identity", "storage_mode")
-	if err != nil {
-		migrationErr = err
-	} else if !hasMode {
-		if _, err := candidate.db.ExecContext(ctx, `ALTER TABLE repository_identity ADD COLUMN storage_mode TEXT NOT NULL DEFAULT 'dedicated' CHECK(storage_mode IN ('dedicated','directory'))`); err != nil {
-			migrationErr = fmt.Errorf("add mode-tagged repository identity: %w", errors.Join(err, candidate.storage.drainErrors()))
-		}
-	}
-	if migrationErr == nil {
-		var mode config.StorageMode
-		if err := candidate.db.QueryRowContext(ctx, `SELECT storage_mode FROM repository_identity WHERE singleton=1`).Scan(&mode); err != nil {
-			migrationErr = fmt.Errorf("read migrated repository storage mode: %w", err)
-		} else if mode != config.StorageModeDedicated {
-			migrationErr = errors.New("schema-7 repository identity is not dedicated; preserving the migration source")
-		}
-	}
-	if migrationErr == nil {
-		if _, err := candidate.db.ExecContext(ctx, fmt.Sprintf("PRAGMA user_version=%d", modeTaggedIdentitySchemaVersion)); err != nil {
-			migrationErr = fmt.Errorf("mark mode-tagged identity schema version: %w", err)
-		}
-	}
-	if migrationErr == nil {
-		connection, err := candidate.db.Conn(ctx)
-		if err != nil {
-			migrationErr = err
-		} else {
-			migrationErr = checkSchema(ctx, connection, repositorySchemaVersion)
-			migrationErr = errors.Join(migrationErr, connection.Close())
-		}
-	}
-	if migrationErr == nil {
-		migrationErr = checkGenerationSize(candidate.db)
-	}
-	if migrationErr == nil {
-		migrationErr = quickCheck(candidate.db)
-	}
-	if closeErr := candidate.Close(); closeErr != nil {
-		migrationErr = errors.Join(migrationErr, closeErr)
-	}
-	if migrationErr != nil {
-		return migrationErr
-	}
-	if err := r.access.revalidate(); err != nil {
-		return err
-	}
-	if err := r.access.syncDirectory("control"); err != nil {
-		return fmt.Errorf("sync mode-tagged identity generation namespace: %w", err)
-	}
-	if err := writeActiveGeneration(r.access, v8Generation); err != nil {
-		active, activeErr := activeGeneration(r.access)
-		if active == v8Generation || activeErr != nil {
-			return errors.Join(err, r.Close())
-		}
-		return err
-	}
-	return r.reopenActive(v8Generation)
-}
-
-func hasColumn(ctx context.Context, db *sql.DB, table, column string) (found bool, retErr error) {
-	if table != "entries" && table != "scan_observations" && table != "absence_candidates" && table != "checkpoints" && table != "repository_identity" {
-		return false, errors.New("unsupported state table in schema migration")
-	}
-	rows, err := db.QueryContext(ctx, "PRAGMA table_info("+table+")")
-	if err != nil {
-		return false, fmt.Errorf("inspect %s schema columns: %w", table, err)
-	}
-	defer func() { retErr = errors.Join(retErr, rows.Close()) }()
-	for rows.Next() {
-		var index, notNull, primaryKey int
-		var name, dataType string
-		var defaultValue any
-		if err := rows.Scan(&index, &name, &dataType, &notNull, &defaultValue, &primaryKey); err != nil {
-			return false, fmt.Errorf("read %s schema columns: %w", table, err)
-		}
-		if name == column {
-			return true, rows.Err()
-		}
-	}
-	return false, rows.Err()
-}
-
 // Compact reclaims at most maxPages SQLite pages using incremental auto-vacuum.
 // It is restartable between batches and never creates a second whole-index copy.
 func (r *Repository) Compact(ctx context.Context, maxPages int) (CompactionResult, error) {
@@ -1112,13 +341,6 @@ func (r *Repository) Compact(ctx context.Context, maxPages int) (CompactionResul
 	}
 	if maxPages < 1 || maxPages > 4096 {
 		return CompactionResult{}, errors.New("incremental compaction batch must be between 1 and 4096 pages")
-	}
-	version, err := schemaVersion(ctx, r.db)
-	if err != nil {
-		return CompactionResult{}, err
-	}
-	if version != repositorySchemaVersion {
-		return CompactionResult{}, fmt.Errorf("incremental compaction requires schema %d; migrate schema %d first", repositorySchemaVersion, version)
 	}
 	var mode int
 	if err := r.db.QueryRowContext(ctx, "PRAGMA auto_vacuum").Scan(&mode); err != nil {
@@ -1144,7 +366,7 @@ func (r *Repository) Compact(ctx context.Context, maxPages int) (CompactionResul
 	return result, r.storage.drainErrors()
 }
 
-// RebuildRepository constructs a clean v2 index from complete bounded source
+// RebuildRepository constructs a clean index from complete bounded source
 // observations under the independently verified descriptor. The caller must
 // quiesce and close other repository handles for this mirror. Rebuilt rows never
 // inherit ownership, digests, absence candidates, checkpoints, work completion,
@@ -1225,7 +447,7 @@ func rebuildRepository(ctx context.Context, storage storageAccess, identity Iden
 	if options.CacheKiB < 1 || int64(options.CacheKiB) > maxCacheKiB {
 		return errors.New("SQLite cache target must be between 1 KiB and the supported integer limit")
 	}
-	record := maintenanceRecord{Version: 1, Operation: "rebuild", From: from, To: to, MirrorID: identity.MirrorID}
+	record := maintenanceRecord{Version: 1, From: from, To: to, MirrorID: identity.MirrorID}
 	if err := writeMaintenance(storage, record); err != nil {
 		return err
 	}
@@ -1313,33 +535,6 @@ func (r *Repository) ensureOpen() error {
 		return errors.New("state repository is closed")
 	}
 	return nil
-}
-
-func (r *Repository) reopenActive(name string) error {
-	next, err := openRepositoryAt(r.access, r.identity, r.options, name)
-	if err != nil {
-		return errors.Join(fmt.Errorf("open newly published state generation: %w", err), r.Close())
-	}
-	r.mu.Lock()
-	if r.closed {
-		r.mu.Unlock()
-		return errors.Join(errors.New("state repository closed during generation switch"), next.Close())
-	}
-	oldDB, oldFS := r.db, r.fs
-	r.db, r.fs, r.storage, r.name = next.db, next.fs, next.storage, next.name
-	next.db, next.fs = nil, nil
-	next.closed = true
-	r.mu.Unlock()
-	closeErr := errors.Join(oldDB.Close(), oldFS.Close())
-	return errors.Join(closeErr, finishPublishedMaintenance(r))
-}
-
-func schemaVersion(ctx context.Context, db *sql.DB) (int, error) {
-	var version int
-	if err := db.QueryRowContext(ctx, "PRAGMA user_version").Scan(&version); err != nil {
-		return 0, err
-	}
-	return version, nil
 }
 
 func checkGenerationSize(db *sql.DB) error {
