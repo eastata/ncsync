@@ -8,6 +8,8 @@ SERVICE_GID=10000
 SUFFIX="$(date +%s)-$$"
 VOLUME="ncsync-step12-volume-$SUFFIX"
 NESTED_VOLUME="ncsync-step12-nested-$SUFFIX"
+DOCKER_OS=
+HOST_SHARE_LIMITS=0
 VOLUME_CREATED=0
 NESTED_VOLUME_CREATED=0
 BIND_ROOT=
@@ -29,7 +31,18 @@ cleanup() {
 		docker volume rm "$VOLUME" >/dev/null || result=1
 	fi
 	if [ -n "$BIND_ROOT" ]; then
-		rm -rf "$BIND_ROOT" || result=1
+		# The fixture is created by mktemp under this script's unique path,
+		# while the directory itself stays owned by the host runner. Remove its
+		# contents through a root container scoped to that exact bind; the host
+		# runner may not have permission to remove container-owned entries.
+		if docker run --rm --user 0 \
+			--mount "type=bind,src=$BIND_ROOT,dst=/fixture" \
+			--entrypoint sh "$IMAGE" -c \
+			'find /fixture -mindepth 1 -maxdepth 1 -exec rm -rf -- {} +'; then
+			rmdir "$BIND_ROOT" || result=1
+		else
+			result=1
+		fi
 	fi
 	exit "$result"
 }
@@ -45,12 +58,16 @@ docker volume create --label com.ncsync.refactor-step=1.2 "$VOLUME" >/dev/null
 VOLUME_CREATED=1
 docker volume create --label com.ncsync.refactor-step=1.2 "$NESTED_VOLUME" >/dev/null
 NESTED_VOLUME_CREATED=1
-BIND_ROOT=$(mktemp -d "${TMPDIR:-/tmp}/ncsync-step12-bind.XXXXXX")
 
 docker version --format 'Docker client={{.Client.Version}} server={{.Server.Version}}'
+DOCKER_OS=$(docker info --format '{{.OperatingSystem}}')
 docker info --format 'Docker OS={{.OperatingSystem}} architecture={{.Architecture}}'
+case "$DOCKER_OS" in
+	*Docker\ Desktop*) HOST_SHARE_LIMITS=1 ;;
+esac
 docker run --rm --entrypoint uname "$IMAGE" -a
-printf 'Fixture runtime: UID:GID %s:%s; --cap-drop=ALL; no-new-privileges; default seccomp; no /run/lock/ncsync mount.\n' "$SERVICE_UID" "$SERVICE_GID"
+BIND_ROOT=$(mktemp -d "${TMPDIR:-/tmp}/ncsync-step12-bind.XXXXXX")
+printf 'Fixture runtime: UID:GID %s:%s; --cap-drop=ALL; no-new-privileges; default seccomp; no /run/lock/ncsync mount; Docker Desktop host-share allowance=%s.\n' "$SERVICE_UID" "$SERVICE_GID" "$HOST_SHARE_LIMITS"
 
 docker run --rm --user 0 \
 	--mount "type=volume,src=$VOLUME,dst=/fixture" \
@@ -71,6 +88,11 @@ docker run --rm --user 0 \
 		set -eu
 		mkdir -p /fixture/ncsync/deep/control/nested-mount /fixture/ncsync/other
 		chmod 0700 /fixture/ncsync/deep/control
+		# The mktemp parent is commonly sticky (/tmp). Keep the bind root owned
+		# by the host runner so it can rmdir it after cleanup; the sticky,
+		# world-writable mode lets SERVICE_UID traverse it without taking
+		# ownership away from the runner.
+		chmod 1777 /fixture
 		chown -R 10000:10000 /fixture/ncsync
 	'
 
@@ -95,7 +117,11 @@ run_volume_probe() {
 
 run_bind_probe() {
 	phase=$1
-	printf '\nDisposable Docker Desktop host bind subdirectory — phase=%s\n' "$phase"
+	if [ "$HOST_SHARE_LIMITS" -eq 1 ]; then
+		printf '\nDisposable Docker Desktop host bind subdirectory — phase=%s\n' "$phase"
+	else
+		printf '\nDisposable Docker host bind subdirectory — phase=%s\n' "$phase"
+	fi
 	docker run --rm --user "$SERVICE_UID:$SERVICE_GID" \
 		--cap-drop=ALL --security-opt no-new-privileges \
 		--tmpfs /tmp:rw,exec,nosuid,nodev,mode=1777,size=512m \
@@ -108,7 +134,7 @@ run_bind_probe() {
 		-e NCSYNC_STEP12_ALIAS=/alias \
 		-e NCSYNC_STEP12_DISTINCT=/bind/ncsync/other \
 		-e NCSYNC_STEP12_PHASE="$phase" \
-		-e NCSYNC_STEP12_HOST_SHARE_LIMITS=1 \
+		-e NCSYNC_STEP12_HOST_SHARE_LIMITS="$HOST_SHARE_LIMITS" \
 		-e GOCACHE=/tmp/go-cache -e GOMODCACHE=/tmp/go-mod \
 		"$IMAGE" go test -count=1 -run '^TestStep12DirectoryPrimitives$' -v ./internal/volume
 }
