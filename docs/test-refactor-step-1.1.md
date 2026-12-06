@@ -809,7 +809,7 @@ is waived.
    results are provisional; hosted-runner feasibility remains unverified. Do
    not make hosted claims, waive gates or start 1.2 before 1.1 passes.
 
-**Checkpoint:** 1.1 is **in progress**, not passed. In round 18, the user
+**Checkpoint:** 1.1 is **in progress**, not passed. The user
 authorized four additional rounds (20 total for 1.1 only) because inventory and
 evidence remain incomplete; the user decided local Docker results are
 provisional and hosted-runner feasibility is unverified. No gate was waived.
@@ -817,11 +817,11 @@ The in-scope directory production-image path passed locally through interruption
 container recreation and resume; the script's dedicated stage-4.6 smoke also
 passed but remains excluded from required gates. Exact 44-file/286-declaration
 and host/Linux discovery evidence remains reusable because Go sources and
-selectors did not change. First run `./scripts/step12-primitives.sh` and record
-volume, host-bind and reader assertions separately; then continue the
-clause/profile mapping and remaining in-scope service/resource checks. Obtain
-hosted-runner feasibility evidence if available.
-**Next eligible:** 1.1, same-ID round 19; 1.2 remains gated.
+selectors did not change. Round 19 passed `./scripts/step12-primitives.sh`;
+volume, host-bind and reader assertions are recorded separately below. Continue
+the clause/profile mapping and remaining in-scope service/resource checks.
+Obtain hosted-runner feasibility evidence if available.
+**Next eligible:** 1.1, same-ID round 20; 1.2 remains gated.
 
 ## Orchestration history
 
