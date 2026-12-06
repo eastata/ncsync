@@ -3,36 +3,38 @@
 The root `docker-compose.yml` is for development/integration only, not for
 production data or credentials.
 
-## Real-service gates
+## Compose functional suite
 
-Requirements: Docker Desktop with Compose v2, `curl`, `openssl`, `tar`, and
-outbound access for the pinned container images and notify_push archive.
+Requirements: Linux ARM64 or macOS ARM64 with Docker Desktop, Compose v2,
+`openssl`, and outbound access for the container images and Go dependencies.
+The only Nextcloud server used by these tests is the disposable Compose
+container; no external Nextcloud server or production credentials are needed.
 
-The integration runner is currently unavailable; this working tree therefore
-has no runnable functional test commands. Do not treat the Compose
-configuration or fixture files as a passing functional suite.
+Run the complete currently implemented functional suite:
+
+```sh
+scripts/integration.sh
+```
+
+The runner creates a unique Compose project, disposable credentials and named
+volumes, builds ncsync, and removes its own project resources on exit. It uses
+the isolated Caddy CA for TLS and sets a four-worker ceiling because automatic
+worker sizing currently can exceed the reconciler's limit on large hosts.
 
 ## Test categories and execution order
 
-Run relevant Go unit tests without Docker for isolated changes. For changes
-that span components and require functional coverage, run the relevant unit
-tests first so inexpensive failures are found before starting containers. Then
-run the functional suite in this order, reusing one stack and its disposable
-test data for the whole run:
+Run relevant Go unit tests without Docker first. The functional suite uses one
+stack in this order:
 
-1. Start the isolated Compose stack once and wait for service readiness.
-2. Run each distinct end-to-end workflow once (the push and polling workflows
-   use `integration/fixtures/push.txt` and `integration/fixtures/polling.txt`).
-3. Run restart/interruption and recovery scenarios
-   (`integration/fixtures/restart.txt`) after normal workflows.
-4. Run the resource-profile acceptance scenarios below, reusing the stack but
-   isolating each service allocation and resetting fixtures/state between
-   comparative runs.
-5. Tear down the stack and disposable test data once, after all scenarios.
+1. Start Nextcloud, its dependencies and the TLS proxy; enroll an empty volume.
+2. Upload and synchronize a fixture, then compare the published bytes.
+3. Update the remote fixture, restart ncsync for subsequent one-shot passes,
+   and check the new bytes and offline status.
+4. Tear down the disposable project.
 
-Keep this as the canonical functional test order when a runner is added; do not
-repeat a workflow in multiple scripts or suites without a distinct coverage
-need. At present, steps 1–5 are a required ordering policy, not runnable tests.
+This does not yet exercise push, interrupted transfers, outages, or the
+resource-profile and soak scenarios below. Add each future workflow once here
+and to the runner; do not treat these planned scenarios as passing tests.
 
 ### Resource-profile acceptance scenarios (planned)
 
@@ -63,7 +65,7 @@ profile, tracking resource growth, backlog and reclamation.
 These are required future scenarios, not implemented test commands or passing
 results. The current parser does not accept unlimited memory: omitting
 `NC_MEMORY_BUDGET` still selects 1 GiB. Do not silently substitute that default
-or an arbitrary large fixed budget for the max profile. The functional runner
+or an arbitrary large fixed budget for the max profile. The profile scenarios
 and uncapped memory planning must be implemented before all three can pass.
 
 The storage regression tests run directly on Linux with
@@ -72,6 +74,6 @@ require no Compose stack, device mounts or elevated capabilities. They cover
 enrollment, writer exclusion, scan commit, staged publication/reopen/replay,
 read-only offline status, lost state and root replacement. They do not contact
 Nextcloud or simulate a physical power loss, and should be run as relevant
-package tests rather than counted as a real-service functional gate.
+package tests rather than counted as the Compose functional gate.
 
 The Compose configuration includes a Toxiproxy API on `127.0.0.1:18474`.

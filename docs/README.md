@@ -8,7 +8,7 @@ documents needed for the task:
 | --- | --- |
 | Any change | [Agent rules](agent-rules.md), [coding standards](coding-standards.md) |
 | Product behavior, resilience, resources | [Goal and requirements](requirements.md) |
-| Run the isolated real-Nextcloud stack | [Integration testing](integration.md) |
+| Run the isolated Nextcloud Compose stack | [Integration testing](integration.md) |
 | Investigate behavior or a failure | [Current architecture](architecture.md), relevant code and tests |
 | Containers, builds, storage or performance | [Requirements](requirements.md) |
 | Navigating or changing existing behavior | [Current architecture](architecture.md) and the linked code |

@@ -10,11 +10,10 @@ on:
 permissions: {}
 
 jobs:
-  arm64-baseline:
-    # This is a 1.1 measurement, not the planned complete PR suite.
+  arm64-tests:
     if: github.repository == 'eastata/ncsync'
     runs-on: ubuntu-24.04-arm
-    timeout-minutes: 30
+    timeout-minutes: 45
     steps:
       # Repository policy allows local actions only; the repository is public.
       - name: Check out the pushed commit
@@ -40,5 +39,15 @@ jobs:
           df -h .
           go version
           docker version
-      - name: Measure current default race suite
-        run: /usr/bin/time -v go test -count=1 -race -v ./...
+      - name: Install pinned linter
+        run: |
+          GOBIN="$RUNNER_TEMP/bin" go install github.com/golangci/golangci-lint/v2/cmd/golangci-lint@v2.15.0
+          echo "$RUNNER_TEMP/bin" >> "$GITHUB_PATH"
+      - name: Vet
+        run: go vet ./...
+      - name: Lint
+        run: golangci-lint run ./...
+      - name: Unit tests
+        run: go test -count=1 -race ./...
+      - name: Compose functional tests
+        run: scripts/integration.sh

@@ -8,6 +8,7 @@ import (
 	"crypto/sha256"
 	"encoding/json"
 	"errors"
+	"math"
 	"os"
 	"path/filepath"
 	"testing"
@@ -160,6 +161,46 @@ func TestStoragePublicationAndRestart(t *testing.T) {
 		checkpoint.Offset != entry.RemoteSize || !bytes.Equal(checkpoint.Digest, digest[:]) {
 		t.Fatalf("checkpoint lost across restart: %+v found=%v err=%v", checkpoint, found, err)
 	}
+	manager, err = staging.NewManager(guard, repository, resource.NewAdmission(plan),
+		staging.Policy{RecoveryBytes: 1 << 20, RecoveryInodes: 16})
+	if err != nil {
+		t.Fatal(err)
+	}
+	owner := staging.Owner{Path: entry.Path, SourceIdentity: "fixture-source", Validator: entry.Validator}
+	wrongOwner := owner
+	wrongOwner.SourceIdentity = "different-source"
+	if artifact, err := manager.ResumeOwned(ctx, wrongOwner, entry.RemoteSize); !errors.Is(err, staging.ErrArtifact) {
+		if artifact != nil {
+			_ = artifact.Close()
+		}
+		t.Fatalf("checkpoint accepted another source: %v", err)
+	}
+	resumed, err := manager.ResumeOwned(ctx, owner, entry.RemoteSize)
+	if err != nil {
+		t.Fatal(err)
+	}
+	prefix := make([]byte, len(payload))
+	if n, err := resumed.Read(prefix); err != nil || n != len(payload) || !bytes.Equal(prefix, payload) {
+		t.Fatalf("resumed checkpoint: %q, n=%d, err=%v", prefix, n, err)
+	}
+	if err := resumed.Close(); err != nil {
+		t.Fatal(err)
+	}
+	artifactPath := filepath.Join(root, ref)
+	tampered := append([]byte(nil), payload...)
+	tampered[0] ^= 0xff
+	if err := os.WriteFile(artifactPath, tampered, 0o600); err != nil {
+		t.Fatal(err)
+	}
+	if artifact, err := manager.ResumeOwned(ctx, owner, entry.RemoteSize); !errors.Is(err, staging.ErrArtifact) {
+		if artifact != nil {
+			_ = artifact.Close()
+		}
+		t.Fatalf("tampered checkpoint accepted: %v", err)
+	}
+	if err := os.WriteFile(artifactPath, payload, 0o600); err != nil {
+		t.Fatal(err)
+	}
 	publish, err := publisher.New(guard, repository)
 	if err != nil {
 		t.Fatal(err)
@@ -169,6 +210,32 @@ func TestStoragePublicationAndRestart(t *testing.T) {
 	}
 	if err := publish.PublishFile(ctx, entry, ref); err != nil {
 		t.Fatal(err)
+	}
+	if err := repository.ResolveWork(ctx, entry.Path, state.WorkContent); err != nil {
+		t.Fatal(err)
+	}
+	for _, changed := range []bool{false, true} {
+		observation := entry
+		if changed {
+			observation.Validator = `"version-2"`
+		}
+		scan, err := repository.StartScan(ctx, "", time.Now().UnixNano())
+		if err != nil {
+			t.Fatal(err)
+		}
+		if err := repository.PutScanObservations(ctx, []state.ScanObservation{
+			{ScanID: scan.ID, Entry: state.Entry{Kind: state.EntryDirectory}},
+			{ScanID: scan.ID, Entry: observation},
+		}); err != nil {
+			t.Fatal(err)
+		}
+		if err := repository.CommitDirectoryScan(ctx, scan.ID, time.Now().UnixNano(), time.Now().UnixNano()); err != nil {
+			t.Fatal(err)
+		}
+		work, found, err := repository.GetWork(ctx, entry.Path)
+		if err != nil || found != changed || found && work.State != state.WorkContent {
+			t.Fatalf("changed=%v: work=%+v found=%v err=%v", changed, work, found, err)
+		}
 	}
 	if _, err := repository.Compact(ctx, 32); err != nil {
 		t.Fatal(err)
@@ -284,6 +351,70 @@ func TestStorageRejectsLostStateAndRootReplacement(t *testing.T) {
 	}
 	if err := guard.Mkdir("mirror/unsafe", 0o755); !errors.Is(err, volume.ErrIdentity) {
 		t.Fatalf("revoked guard admitted a mutation: %v", err)
+	}
+}
+
+func TestStorageCapacityFailurePreservesWorkAndMirror(t *testing.T) {
+	ctx := context.Background()
+	generation, root := storageFixture(t)
+	guard, err := volume.Open(generation)
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer func() {
+		if err := guard.Close(); err != nil {
+			t.Error(err)
+		}
+	}()
+	repository, err := state.CreateRepository(guard, 0, state.Options{})
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer func() {
+		if err := repository.Close(); err != nil {
+			t.Error(err)
+		}
+	}()
+	path := filepath.Join(root, "mirror/file.txt")
+	if err := os.WriteFile(path, []byte("existing content"), 0o600); err != nil {
+		t.Fatal(err)
+	}
+	work := state.Work{Path: "file.txt", Kind: int(state.EntryFile), State: state.WorkContent}
+	if err := repository.PutWork(ctx, work); err != nil {
+		t.Fatal(err)
+	}
+	plan, err := resource.Derive(generation.ResourceRequest(), resource.Host{CPUs: 1})
+	if err != nil {
+		t.Fatal(err)
+	}
+	admission := resource.NewAdmission(plan)
+	manager, err := staging.NewManager(guard, repository, admission, staging.Policy{RecoveryBytes: math.MaxInt64, RecoveryInodes: 16})
+	if err != nil {
+		t.Fatal(err)
+	}
+	owner := staging.Owner{Path: work.Path, SourceIdentity: "fixture-source", Validator: `"v1"`}
+	if artifact, err := manager.Create(ctx, owner, 10); !errors.Is(err, staging.ErrCapacity) {
+		if artifact != nil {
+			_ = artifact.Close()
+		}
+		t.Fatalf("capacity admission = %v", err)
+	}
+	if actual, err := os.ReadFile(path); err != nil || string(actual) != "existing content" {
+		t.Fatalf("mirror changed after capacity failure: %q, %v", actual, err)
+	}
+	if _, found, err := repository.GetWork(ctx, work.Path); err != nil || !found {
+		t.Fatalf("work lost after capacity failure: found=%v err=%v", found, err)
+	}
+	manager, err = staging.NewManager(guard, repository, admission, staging.Policy{RecoveryBytes: 1 << 20, RecoveryInodes: 16})
+	if err != nil {
+		t.Fatal(err)
+	}
+	artifact, err := manager.Create(ctx, owner, 10)
+	if err != nil {
+		t.Fatalf("staging did not recover when headroom returned: %v", err)
+	}
+	if err := artifact.Close(); err != nil {
+		t.Fatal(err)
 	}
 }
 

@@ -97,6 +97,9 @@ need implementation or validation as assessed below.
 
 Do not require Docker Compose or an in-container shell on production devices.
 Provide deployment instructions for validated Linux ARM64 combinations.
+R3's automatic worker plan can currently exceed the reconciler's 32-worker
+limit on large hosts and prevent startup; an explicit worker ceiling avoids
+this until the limits are aligned.
 
 ## Maintenance-free operation requirements
 
@@ -120,6 +123,24 @@ measurements. A host-only unit test or cross-build cannot substitute for this.
 Register new functional/performance/soak scenarios in the ordered
 [integration test plan](integration.md) when implementing them; this requirements
 change does not add or claim to have run those scenarios.
+
+Representative regression coverage for the implemented mechanisms is:
+
+| Requirement | Tests |
+| --- | --- |
+| R3 | `internal/resource/admission_test.go`: bounded limits, invalid reservations and cancellation. |
+| R5 | `internal/transfer/resume_test.go`: checkpoint eligibility and range validation; `cmd/ncsync/storage_linux_test.go`: verified restart and unchanged/changed observations. |
+| R6 | `internal/resource/admission_test.go`: shared aggregate/audit budget and read-ahead limits. |
+| R8 | `internal/staging/capacity_test.go` and `cmd/ncsync/storage_linux_test.go`: headroom, preserved mirror/work and subsequent admission. |
+| M1 | `internal/controller/recovery_test.go`, `cmd/ncsync/loop_test.go`, `internal/dav/requirements_test.go`: retries, server delays and secret replacement. |
+| M2 | `internal/publisher/replay_test.go`, `cmd/ncsync/storage_linux_test.go`: replay gating and checkpoint restart. |
+| M4 | `internal/dav/requirements_test.go`, `cmd/ncsync/storage_linux_test.go`: incomplete listings, lost state and storage identity changes. |
+| M5 | `internal/diagnostics/diagnostics_test.go`: wait/stall classification and bounded, redacted logs. |
+
+These tests exercise representative boundaries, not every guarantee, crash
+point, transport integration or target-platform failure. The Compose functional
+suite is limited to the scenarios documented in [integration testing](integration.md);
+hardware acceptance evidence remains outstanding.
 
 First close the bounded gaps (configurable pacing, runnable profile examples,
 moving cleanup eligibility and tested supervision). Then implement uncapped

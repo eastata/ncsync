@@ -1,6 +1,5 @@
-# Development/integration only. scripts/integration.sh creates a private env
-# file and uses the fixed ncsync-integration Compose project name. Never point
-# this stack at production data or credentials.
+# Development/integration only. The runner creates disposable credentials and
+# a unique Compose project. Never point this stack at production data.
 services:
   db:
     image: mariadb:11.4.5
@@ -43,8 +42,8 @@ services:
       NEXTCLOUD_ADMIN_PASSWORD: ${NEXTCLOUD_ADMIN_PASSWORD:?run scripts/integration.sh first}
       NEXTCLOUD_TRUSTED_DOMAINS: fault-proxy caddy cloud.test localhost nextcloud
       REDIS_HOST: redis
-      OVERWRITEHOST: fault-proxy:8080
-      OVERWRITEPROTOCOL: http
+      OVERWRITEHOST: cloud.test
+      OVERWRITEPROTOCOL: https
       # Only the private containers in this isolated test bridge are trusted.
       TRUSTED_PROXIES: 172.16.0.0/12
     volumes:
@@ -64,6 +63,9 @@ services:
     volumes:
       - ./integration/Caddyfile:/etc/caddy/Caddyfile:ro
       - caddy-data:/data
+    networks:
+      default:
+        aliases: [cloud.test]
 
   fault-proxy:
     image: ghcr.io/shopify/toxiproxy:2.12.0
@@ -71,9 +73,55 @@ services:
     ports:
       - "127.0.0.1:${IT_HTTP_PORT:-18080}:8080"
       - "127.0.0.1:${IT_TOXIPROXY_API_PORT:-18474}:8474"
-    networks:
-      default:
-        aliases: [cloud.test]
+
+  init-fixture:
+    image: alpine:3.21.3
+    profiles: [test]
+    user: "0:0"
+    environment:
+      NEXTCLOUD_ADMIN_PASSWORD: ${NEXTCLOUD_ADMIN_PASSWORD:?run scripts/integration.sh first}
+    entrypoint: ["/bin/sh", "-ec"]
+    command:
+      - |
+        mkdir -p /allocation /secrets
+        chown 1000:1000 /allocation
+        printf '%s' "$$NEXTCLOUD_ADMIN_PASSWORD" > /secrets/password
+        chown 1000:1000 /secrets/password
+        chmod 600 /secrets/password
+        cp /caddy/caddy/pki/authorities/local/root.crt /secrets/root.crt
+        chmod 644 /secrets/root.crt
+    volumes:
+      - mirror-data:/allocation
+      - test-secrets:/secrets
+      - caddy-data:/caddy:ro
+
+  ncsync:
+    profiles: [test]
+    build:
+      context: .
+    environment:
+      NC_URL: https://cloud.test
+      NC_ACCOUNT: ${NEXTCLOUD_ADMIN_USER:?run scripts/integration.sh first}
+      NC_REMOTE_ROOT: fixture
+      NC_SECRET_FILE: /secrets/password
+      NC_STORAGE_ROOT: /allocation
+      NC_WORKER_LIMIT: "4"
+      SSL_CERT_FILE: /secrets/root.crt
+    volumes:
+      - mirror-data:/allocation
+      - test-secrets:/secrets:ro
+
+  fixture:
+    image: curlimages/curl:8.12.1
+    profiles: [test]
+    environment:
+      NEXTCLOUD_ADMIN_USER: ${NEXTCLOUD_ADMIN_USER:?run scripts/integration.sh first}
+      NEXTCLOUD_ADMIN_PASSWORD: ${NEXTCLOUD_ADMIN_PASSWORD:?run scripts/integration.sh first}
+    entrypoint: ["/bin/sh", "-ec"]
+    volumes:
+      - mirror-data:/allocation:ro
+      - test-secrets:/secrets:ro
+      - ./integration/fixtures:/fixtures:ro
 
   notify-push:
     profiles: [push]
@@ -97,3 +145,5 @@ volumes:
   db-data:
   nextcloud-data:
   caddy-data:
+  mirror-data:
+  test-secrets:

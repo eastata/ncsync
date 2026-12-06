@@ -116,3 +116,41 @@ func TestWaitNetworkReturnsOnCancellation(t *testing.T) {
 		t.Fatalf("canceled network wait error = %v", err)
 	}
 }
+
+func TestNetworkAndAuditShareAggregateBudget(t *testing.T) {
+	plan, err := Derive(Requested{NetworkBytesPerSecond: 1, AuditBytesPerSecond: 1}, Host{CPUs: 1})
+	if err != nil {
+		t.Fatal(err)
+	}
+	admission := NewAdmission(plan)
+	if admission.AuditReadChunkLimit() > maxAuditRateChunk || admission.ReadChunkLimit() > maxRateBurst {
+		t.Fatal("network read-ahead exceeds configured burst bounds")
+	}
+	if err := admission.WaitNetwork(context.Background(), maxRateBurst); err != nil {
+		t.Fatal(err)
+	}
+	ctx, cancel := context.WithTimeout(context.Background(), 20*time.Millisecond)
+	defer cancel()
+	if err := admission.WaitAuditNetwork(ctx, 1); !errors.Is(err, context.DeadlineExceeded) {
+		t.Fatalf("audit bypassed exhausted aggregate budget: %v", err)
+	}
+}
+
+func TestAuditSubLimitDoesNotRestrictNormalTraffic(t *testing.T) {
+	plan, err := Derive(Requested{AuditBytesPerSecond: 1}, Host{CPUs: 1})
+	if err != nil {
+		t.Fatal(err)
+	}
+	admission := NewAdmission(plan)
+	if err := admission.WaitAuditNetwork(context.Background(), maxRateBurst); err != nil {
+		t.Fatal(err)
+	}
+	ctx, cancel := context.WithTimeout(context.Background(), 20*time.Millisecond)
+	defer cancel()
+	if err := admission.WaitAuditNetwork(ctx, 1); err == nil {
+		t.Fatalf("audit exceeded its sub-limit: %v", err)
+	}
+	if err := admission.WaitNetwork(context.Background(), maxRateBurst); err != nil {
+		t.Fatalf("audit sub-limit restricted normal traffic: %v", err)
+	}
+}

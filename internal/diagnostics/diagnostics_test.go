@@ -7,6 +7,7 @@ import (
 	"errors"
 	"io"
 	"log/slog"
+	"strings"
 	"testing"
 	"time"
 )
@@ -69,5 +70,24 @@ func TestLoggerReportsSinkFailure(t *testing.T) {
 	defer cancel()
 	if err := handler.Close(ctx); !errors.Is(err, io.ErrClosedPipe) {
 		t.Fatalf("sink failure was not preserved: %v", err)
+	}
+}
+
+func TestLoggerBoundsOutputAndRedactsURLs(t *testing.T) {
+	var sink bytes.Buffer
+	logger, handler := NewLogger(&sink, LogOptions{BurstBytes: 1024, QueueBytes: 1024, MessageBytes: 64})
+	for range 1000 {
+		logger.Info("https://alice:fixture-secret@example.test/path?token=fixture-secret " + strings.Repeat("x", 1024))
+	}
+	ctx, cancel := context.WithTimeout(context.Background(), time.Second)
+	defer cancel()
+	if err := handler.Close(ctx); err != nil {
+		t.Fatal(err)
+	}
+	if bytes.Contains(sink.Bytes(), []byte("fixture-secret")) || bytes.Contains(sink.Bytes(), []byte("alice")) {
+		t.Fatal("URL credentials leaked in diagnostics")
+	}
+	if sink.Len() == 0 || sink.Len() > 4096 {
+		t.Fatalf("unexpected log output size: %d", sink.Len())
 	}
 }

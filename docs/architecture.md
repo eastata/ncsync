@@ -24,6 +24,10 @@ tests before assuming a requirement is implemented or verified.
 | `internal/reconcile/` | Bounded fixed-worker reconciliation over streamed provisional scans and durable directory/content/full-scan/post-child work. Per-item cooldowns and fair work-class rotation retain failures. Absence candidates require complete stable observations; encrypted/excluded scopes remain durable incomplete coverage. |
 | `internal/diagnostics/` | Bounded redacted structured logging and worker activity monitoring for controller, scanner, transfer, publisher, auditor and maintenance. The runtime owns the status snapshot; there is no second status store or debug-capture API. Stale running work is signaled as stalled; explicit network, limiter, storage and backoff waits remain `waiting_external` and do not refresh useful-progress time. |
 
+Automatic resource planning can derive more than the reconciler's maximum of 32
+workers on large hosts, preventing startup. Set `NC_WORKER_LIMIT` to at most 32
+until those limits are aligned.
+
 ## Storage boundary
 
 Storage is always an allocated directory. The former dedicated-filesystem design
@@ -40,5 +44,5 @@ indistinguishable clones or hidden host-side allocation changes. Corrupt or lost
 state with surviving artifacts blocks initialization; no automatic rebuild exists.
 
 The executable is a CGO-free distroless image. The isolated Compose stack and
-real-Nextcloud checks are development/integration tools, never production
-services or credentials.
+checks against the Nextcloud container are development/integration tools, never
+production services or credentials.
