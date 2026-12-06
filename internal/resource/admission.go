@@ -17,6 +17,9 @@ import (
 )
 
 const (
+	// MaxWorkers is the maximum worker count supported by reconciliation.
+	MaxWorkers = 32
+
 	minimumMemoryBytes  = int64(256 << 20)
 	transferObjectCap   = int64(4 << 30)
 	maxRateBurst        = 1 << 20
@@ -124,7 +127,7 @@ func Derive(requested Requested, host Host) (Plan, error) {
 	}
 	downloads := min(ceilBounded(2*cpu, memoryWorkers), memoryWorkers)
 	listings := min(ceilBounded(cpu, memoryWorkers), memoryWorkers)
-	workers := min(downloads+listings, memoryWorkers)
+	workers := min(downloads+listings, memoryWorkers, MaxWorkers)
 	if requested.WorkerLimit > 0 {
 		workers = min(workers, int64(requested.WorkerLimit))
 	}

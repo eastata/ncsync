@@ -11,13 +11,13 @@ import (
 
 	"ncsync/internal/dav"
 	"ncsync/internal/diagnostics"
+	"ncsync/internal/resource"
 	"ncsync/internal/state"
 )
 
 const (
 	observationBatchSize = 128
 	defaultWorkers       = 4
-	maximumWorkers       = 32
 	maximumCooldown      = 5 * time.Minute
 )
 
@@ -105,8 +105,8 @@ func New(repository Repository, lister Lister, process ProcessFile, options Opti
 	if options.Workers == 0 {
 		options.Workers = defaultWorkers
 	}
-	if options.Workers < 1 || options.Workers > maximumWorkers {
-		return nil, fmt.Errorf("reconciliation worker count must be between 1 and %d", maximumWorkers)
+	if options.Workers < 1 || options.Workers > resource.MaxWorkers {
+		return nil, fmt.Errorf("reconciliation worker count must be between 1 and %d", resource.MaxWorkers)
 	}
 	if options.Now == nil {
 		options.Now = time.Now

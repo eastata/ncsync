@@ -34,6 +34,38 @@ func TestDeriveClampsLimitsToHostAndReservesControlCapacity(t *testing.T) {
 	}
 }
 
+func TestDeriveWorkerLimits(t *testing.T) {
+	tests := []struct {
+		name      string
+		requested Requested
+		host      Host
+		workers   int64
+	}{
+		{name: "small allocation", host: Host{CPUs: 1}, workers: 3},
+		{name: "below maximum", host: Host{CPUs: 10}, workers: 30},
+		{name: "at maximum", host: Host{CPUs: 10.5}, workers: 32},
+		{name: "default budget and eleven CPUs", host: Host{CPUs: 11}, workers: 32},
+		{name: "large allocation", requested: Requested{MemoryBudgetBytes: 4 << 30}, host: Host{CPUs: 100}, workers: 32},
+		{name: "high explicit ceiling", requested: Requested{WorkerLimit: 100}, host: Host{CPUs: 100}, workers: 32},
+		{name: "lower explicit ceiling", requested: Requested{WorkerLimit: 7}, host: Host{CPUs: 100}, workers: 7},
+		{name: "memory constrained", requested: Requested{MemoryBudgetBytes: 256 << 20}, host: Host{CPUs: 100}, workers: 10},
+	}
+	for _, tc := range tests {
+		t.Run(tc.name, func(t *testing.T) {
+			plan, err := Derive(tc.requested, tc.host)
+			if err != nil {
+				t.Fatal(err)
+			}
+			if plan.Workers != tc.workers {
+				t.Fatalf("workers = %d, want %d", plan.Workers, tc.workers)
+			}
+			if plan.Requests > plan.Workers || plan.StagingInodes != 2*plan.Workers || plan.StagingBytes != plan.Workers*transferObjectCap {
+				t.Fatalf("worker-dependent limits do not match worker count: %+v", plan)
+			}
+		})
+	}
+}
+
 func TestDeriveRejectsInvalidOrImpossibleLimits(t *testing.T) {
 	tests := []struct {
 		name      string

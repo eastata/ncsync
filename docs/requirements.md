@@ -97,9 +97,6 @@ need implementation or validation as assessed below.
 
 Do not require Docker Compose or an in-container shell on production devices.
 Provide deployment instructions for validated Linux ARM64 combinations.
-R3's automatic worker plan can currently exceed the reconciler's 32-worker
-limit on large hosts and prevent startup; an explicit worker ceiling avoids
-this until the limits are aligned.
 
 ## Maintenance-free operation requirements
 

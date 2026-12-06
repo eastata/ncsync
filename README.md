@@ -227,7 +227,7 @@ Supported environment variables:
 | `NC_MEMORY_BUDGET` | `1GiB` | Total planning budget; accepts bytes or `B`, `KiB`, `MiB`, `GiB`. Minimum 256 MiB. |
 | `NC_GO_MEMORY_LIMIT` | derived | Optional lower Go soft memory limit. |
 | `NC_CPU_LIMIT` | automatic | Optional positive allocation ceiling, including fractional CPU quotas. |
-| `NC_WORKER_LIMIT` | automatic | Optional positive worker ceiling. |
+| `NC_WORKER_LIMIT` | automatic | Optional positive worker ceiling; automatic planning uses at most 32 workers. |
 | `NC_HTTP_REQUEST_LIMIT` | automatic | Optional shared HTTP request ceiling. |
 | `NC_TCP_CONNECTION_LIMIT` | automatic | Optional shared connecting/active/idle socket ceiling. |
 | `NC_NETWORK_BANDWIDTH` | unlimited | Optional aggregate byte cap, e.g. `10MiB/s`. |
