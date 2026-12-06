@@ -29,7 +29,6 @@ const (
 	StateSyncing    State = "syncing"
 	StateIdle       State = "idle"
 	StateWaiting    State = "waiting"
-	StateBlocked    State = "blocked"
 )
 
 // Outcome distinguishes work that can be retried from dependency failures and
@@ -42,7 +41,6 @@ const (
 	OutcomeCanceled
 	OutcomeDependency
 	OutcomeItem
-	OutcomeFatal
 )
 
 type classifiedError struct {
@@ -59,10 +57,6 @@ func Dependency(err error) error { return classify(err, OutcomeDependency) }
 // Item marks a per-item failure that must not be treated as a whole-service
 // dependency outage.
 func Item(err error) error { return classify(err, OutcomeItem) }
-
-// Fatal marks an error that requires external correction. The controller stays
-// blocked but continues its bounded probes so a corrected dependency can recover.
-func Fatal(err error) error { return classify(err, OutcomeFatal) }
 
 func classify(err error, outcome Outcome) error {
 	if err == nil {
@@ -186,27 +180,6 @@ func ParseRetryAfter(value string, now time.Time) time.Duration {
 		return 0
 	}
 	return delay
-}
-
-// RestoreDelay conservatively reconstructs a persisted wall-clock deadline.
-// An expired deadline is re-probed after the minimum delay rather than retried
-// immediately. A local deadline is capped to the probe interval after a backward
-// clock jump; server-directed Retry-After deadlines retain their full delay.
-func RestoreDelay(deadline, now time.Time, minimum time.Duration, serverDirected bool) time.Duration {
-	if minimum <= 0 {
-		minimum = time.Second
-	}
-	if deadline.IsZero() {
-		return minimum
-	}
-	remaining := deadline.Sub(now)
-	if remaining <= 0 {
-		return minimum
-	}
-	if !serverDirected && remaining > MaximumProbeInterval {
-		return MaximumProbeInterval
-	}
-	return remaining
 }
 
 // HTTPRetryAfter extracts Retry-After without imposing the ordinary backoff cap.

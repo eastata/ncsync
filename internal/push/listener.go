@@ -102,7 +102,7 @@ func (l *Listener) Hints() <-chan struct{} { return l.hints }
 func (l *Listener) StatusChanges() <-chan bool { return l.status }
 
 // InitialResult reports whether the first discovery and authentication attempt
-// succeeded. It resolves exactly once, making required-mode startup decisions
+// succeeded. It resolves exactly once, making initial setup failure reporting
 // independent of lossy readiness status notifications.
 func (l *Listener) InitialResult() <-chan error { return l.initial }
 

@@ -174,13 +174,6 @@ func (f *File) ReadDirPage(cursor int64, limit int) (entries []DirectoryEntry, n
 	return entries, next, done, nil
 }
 
-func (f *File) Name() string {
-	if f == nil {
-		return ""
-	}
-	return f.name
-}
-
 func (f *File) Close() error {
 	if f == nil || f.guard == nil {
 		return os.ErrInvalid
@@ -210,12 +203,12 @@ func (f *File) withFile(operation func(*os.File) error) error {
 	g := f.guard
 	g.mu.Lock()
 	defer g.mu.Unlock()
-	if err := g.validateSessionLocked(true); err != nil {
+	if err := g.revalidateLocked(); err != nil {
 		return err
 	}
 	err := operation(f.file)
 	accessErr := g.revokeOnAccessError(err)
-	sessionErr := g.validateSessionLocked(true)
+	sessionErr := g.revalidateLocked()
 	// Preserve the exact io.Reader/ReaderAt EOF sentinel only when the session
 	// remains valid. Wrapping EOF in errors.Join breaks callers such as io.Copy,
 	// which require err == io.EOF to identify normal end-of-stream.

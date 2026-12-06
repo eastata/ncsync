@@ -22,8 +22,7 @@ import (
 const (
 	maxDescriptorBytes = 16 << 10
 	descriptorFile     = "mirror.json"
-	descriptorVersion  = 1
-	descriptorSchema   = 2
+	descriptorVersion  = 2
 	descriptorPolicy   = 1
 	openResolveBeneath = unix.RESOLVE_BENEATH | unix.RESOLVE_NO_SYMLINKS | unix.RESOLVE_NO_XDEV
 	privateControlMode = 0o700
@@ -33,9 +32,7 @@ const (
 
 type descriptor struct {
 	Version       int    `json:"version"`
-	SchemaVersion int    `json:"schema_version"`
 	PolicyVersion int    `json:"policy_version"`
-	Mode          string `json:"mode"`
 	MirrorID      string `json:"mirror_id"`
 	SourceURL     string `json:"source_url"`
 	Account       string `json:"account"`
@@ -43,17 +40,15 @@ type descriptor struct {
 }
 
 type Guard struct {
-	mu                  sync.Mutex
-	rootFD              *os.File
-	lockFD              *os.File
-	rootPath            string
-	rootIdentity        ObjectID
-	lockIdentity        ObjectID
-	generation          config.Generation
-	sessionValidated    bool
-	writerExclusionHeld bool
-	revoked             error
-	files               map[*File]struct{}
+	mu           sync.Mutex
+	rootFD       *os.File
+	lockFD       *os.File
+	rootPath     string
+	rootIdentity ObjectID
+	lockIdentity ObjectID
+	generation   config.Generation
+	revoked      error
+	files        map[*File]struct{}
 }
 
 // File is a root-confined file handle. Each operation revalidates the root;
@@ -62,7 +57,6 @@ type File struct {
 	mu     sync.Mutex
 	guard  *Guard
 	file   *os.File
-	name   string
 	closed bool
 }
 
@@ -79,8 +73,6 @@ func (g *Guard) Close() error {
 		delete(g.files, file)
 	}
 	g.revoked = fmt.Errorf("%w: volume guard is closed", ErrIdentity)
-	g.sessionValidated = false
-	g.writerExclusionHeld = false
 	if g.rootFD != nil {
 		root := g.rootFD
 		g.rootFD = nil
@@ -103,19 +95,10 @@ func (g *Guard) Close() error {
 	return errors.Join(errs...)
 }
 
-func checkDirectoryVolume(generation config.Generation) error {
-	guard, err := openDirectorySessionExisting(generation)
-	if err != nil {
-		return err
-	}
-	checkErr := guard.checkDescriptor(generation)
-	return errors.Join(checkErr, guard.Close())
-}
-
 // Open proves the configured root, descriptor and exclusive writer lock before
 // returning a guarded session to its caller.
 func Open(generation config.Generation) (*Guard, error) {
-	guard, err := openDirectorySessionExisting(generation)
+	guard, err := openDirectorySession(generation, false)
 	if err != nil {
 		return nil, err
 	}
@@ -142,7 +125,7 @@ func (g *Guard) Capacity() (Capacity, error) {
 	}
 	g.mu.Lock()
 	defer g.mu.Unlock()
-	if err := g.validateSessionLocked(true); err != nil {
+	if err := g.revalidateLocked(); err != nil {
 		return Capacity{}, err
 	}
 	var stat unix.Statfs_t
@@ -186,10 +169,10 @@ func (g *Guard) EnsurePrivateDirectory(name string) error {
 	return errors.Join(closeErr, g.SyncDirectory(parent))
 }
 
-// OpenPrivateDirectory opens a service-owned 0700 directory below control/.
+// OpenPrivateDirectory opens control/ or a service-owned 0700 directory below it.
 func (g *Guard) OpenPrivateDirectory(name string) (*File, error) {
-	if !strings.HasPrefix(name, "control/") {
-		return nil, errors.New("private directory must be below control/")
+	if name != "control" && !strings.HasPrefix(name, "control/") {
+		return nil, errors.New("private directory must be control/ or below it")
 	}
 	if err := validateRelativePath(name); err != nil {
 		return nil, err
@@ -219,16 +202,12 @@ func (g *Guard) OpenPrivateDirectory(name string) (*File, error) {
 	if g.files == nil {
 		g.files = make(map[*File]struct{})
 	}
-	file := &File{guard: g, file: os.NewFile(uintptr(fd), name), name: name}
+	file := &File{guard: g, file: os.NewFile(uintptr(fd), name)}
 	g.files[file] = struct{}{}
 	return file, nil
 }
 
 func (g *Guard) revalidateLocked() error {
-	return g.validateSessionLocked(false)
-}
-
-func (g *Guard) validateSessionLocked(requireWriter bool) error {
 	if g.revoked != nil {
 		return g.revoked
 	}
@@ -236,11 +215,7 @@ func (g *Guard) validateSessionLocked(requireWriter bool) error {
 		g.revoked = fmt.Errorf("%w: volume guard is closed", ErrIdentity)
 		return g.revoked
 	}
-	if !g.sessionValidated {
-		g.revoked = fmt.Errorf("%w: storage session was not validated", ErrIdentity)
-		return g.revoked
-	}
-	if requireWriter && (!g.writerExclusionHeld || g.lockFD == nil) {
+	if g.lockFD == nil {
 		return fmt.Errorf("%w: operation requires held writer exclusion", ErrLocked)
 	}
 	if err := g.revalidateRoot(); err != nil {
@@ -258,7 +233,7 @@ func (g *Guard) EnrolledMirror() (MirrorDescriptor, error) {
 	}
 	g.mu.Lock()
 	defer g.mu.Unlock()
-	if err := g.validateSessionLocked(true); err != nil {
+	if err := g.revalidateLocked(); err != nil {
 		return MirrorDescriptor{}, err
 	}
 	controlFD, err := g.openDirectory("control")
@@ -276,13 +251,12 @@ func (g *Guard) EnrolledMirror() (MirrorDescriptor, error) {
 	if !descriptorMatches(stored, g.generation) {
 		return MirrorDescriptor{}, fmt.Errorf("%w: mirror descriptor changed or differs from the verified enrollment", ErrIdentity)
 	}
-	if err := g.validateSessionLocked(true); err != nil {
+	if err := g.revalidateLocked(); err != nil {
 		return MirrorDescriptor{}, err
 	}
 	return MirrorDescriptor{
-		Version: stored.Version, SchemaVersion: stored.SchemaVersion, PolicyVersion: stored.PolicyVersion,
-		Mode:     config.StorageMode(stored.Mode),
-		MirrorID: stored.MirrorID, SourceURL: stored.SourceURL, Account: stored.Account,
+		PolicyVersion: stored.PolicyVersion,
+		MirrorID:      stored.MirrorID, SourceURL: stored.SourceURL, Account: stored.Account,
 		RemoteRoot: stored.RemoteRoot,
 	}, nil
 }
@@ -328,7 +302,7 @@ func (g *Guard) OpenFile(name string, flags int, mode os.FileMode) (*File, error
 	if g.files == nil {
 		g.files = make(map[*File]struct{})
 	}
-	file := &File{guard: g, file: os.NewFile(uintptr(fd), name), name: name}
+	file := &File{guard: g, file: os.NewFile(uintptr(fd), name)}
 	g.files[file] = struct{}{}
 	return file, nil
 }
@@ -370,7 +344,7 @@ func (g *Guard) OpenRetiredObject(name string) (*File, error) {
 	if g.files == nil {
 		g.files = make(map[*File]struct{})
 	}
-	file := &File{guard: g, file: os.NewFile(uintptr(fd), name), name: name}
+	file := &File{guard: g, file: os.NewFile(uintptr(fd), name)}
 	g.files[file] = struct{}{}
 	return file, nil
 }
@@ -481,11 +455,7 @@ func (g *Guard) beginMutation() (func(), error) {
 		return nil, fmt.Errorf("%w: volume guard is closed", ErrIdentity)
 	}
 	g.mu.Lock()
-	if !g.writerExclusionHeld || g.lockFD == nil {
-		g.mu.Unlock()
-		return nil, fmt.Errorf("%w: mutation requires the exclusive volume lock", ErrLocked)
-	}
-	if err := g.validateSessionLocked(true); err != nil {
+	if err := g.revalidateLocked(); err != nil {
 		g.mu.Unlock()
 		return nil, err
 	}
@@ -578,13 +548,6 @@ func (g *Guard) checkDescriptor(generation config.Generation) (retErr error) {
 }
 
 func (g *Guard) enroll(generation config.Generation) (retErr error) {
-	return g.enrollWithProbe(generation, probeDirectoryCapabilities)
-}
-
-func (g *Guard) enrollWithProbe(
-	generation config.Generation,
-	probe func(rootPath string, controlFD int) error,
-) (retErr error) {
 	if err := g.Revalidate(); err != nil {
 		return err
 	}
@@ -667,7 +630,7 @@ func (g *Guard) enrollWithProbe(
 	if err := g.Revalidate(); err != nil {
 		return err
 	}
-	if err := probe(g.rootPath, int(controlFD.Fd())); err != nil {
+	if err := probeDirectoryCapabilities(g.rootPath, int(controlFD.Fd())); err != nil {
 		return err
 	}
 	d, err := newDescriptor(generation)
@@ -779,32 +742,25 @@ func newDescriptor(generation config.Generation) (descriptor, error) {
 		return descriptor{}, fmt.Errorf("create random mirror identity: %w", err)
 	}
 	source := generation.Source()
-	storage := generation.Storage()
 	d := descriptor{
 		Version:       descriptorVersion,
-		SchemaVersion: descriptorSchema,
 		PolicyVersion: descriptorPolicy,
-		Mode:          string(storage.Mode),
 		MirrorID:      base64.RawURLEncoding.EncodeToString(randomID[:]),
 		SourceURL:     source.URL,
 		Account:       source.Account,
 		RemoteRoot:    source.Root,
-	}
-	if storage.Mode != config.StorageModeDirectory {
-		return descriptor{}, fmt.Errorf("%w: unsupported storage mode for enrollment", ErrUnsupportedMode)
 	}
 	return d, nil
 }
 
 func descriptorMatches(d descriptor, generation config.Generation) bool {
 	source := generation.Source()
-	storage := generation.Storage()
-	if d.Version != descriptorVersion || d.SchemaVersion != descriptorSchema || d.PolicyVersion != descriptorPolicy ||
-		d.Mode != string(storage.Mode) || !validMirrorID(d.MirrorID) ||
+	if d.Version != descriptorVersion || d.PolicyVersion != descriptorPolicy ||
+		!validMirrorID(d.MirrorID) ||
 		d.SourceURL != source.URL || d.Account != source.Account || d.RemoteRoot != source.Root {
 		return false
 	}
-	return storage.Mode == config.StorageModeDirectory
+	return true
 }
 
 func validMirrorID(value string) bool {

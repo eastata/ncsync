@@ -43,8 +43,6 @@ prints bounded JSON from the running service's private local socket, or reads
 the existing guarded repository while the service is stopped. Status separates
 reconciliation, local scrub and remote byte-audit coverage, including last
 complete times and missed-item counts.
-It reports `storage_mode` and `storage_assurance` separately: directory storage
-uses `directory_identity_only` and may still be ready/current under its contract.
 Blocked reasons are finite, actionable categories and never include arbitrary
 paths or error text.
 Live status also lists bounded controller, scan, transfer, publisher, audit and
@@ -68,8 +66,7 @@ private regular secret file; it is never accepted as a configuration value.
 See [`.env.example`](.env.example) for the environment fields and
 [`docs/architecture.md`](docs/architecture.md) for current runtime boundaries.
 
-Configuration uses schema version 2 and requires directory storage and an
-existing root:
+Configuration uses schema version 2 and requires an existing storage directory:
 
 ```json
 {
@@ -81,7 +78,6 @@ existing root:
     "secret_file": "/run/secrets/nextcloud-app-password"
   },
   "storage": {
-    "mode": "directory",
     "root": "/data"
   }
 }
@@ -123,7 +119,7 @@ Run the same command with `serve` instead of `enroll` under
 the supervisor. Provision persistent storage for UID/GID `1000:1000` and grant a
 content reader read/traverse access to `mirror/` only. For example, map
 `/srv/ncsync-allocation/mirror` into the reader container read-only; never map
-private `control/`. Status reports `directory_identity_only` assurance.
+private `control/`.
 
 Run `serve` under a supervisor configured to stop/restart the process cleanly:
 send SIGTERM, allow at least 30 seconds for graceful shutdown, wait at least
@@ -218,7 +214,6 @@ Supported environment variables:
 | `NC_ACCOUNT` | — | Required Nextcloud account name. |
 | `NC_REMOTE_ROOT` | empty | Optional relative folder under the account. |
 | `NC_SECRET_FILE` | — | Required absolute path to the protected app-password file. |
-| `NC_STORAGE_MODE` | — | Required explicit mode: `directory`. |
 | `NC_STORAGE_ROOT` | — | Required existing absolute path to the allocated directory root. |
 | `NC_DELETE_REMOTE` | `false` | Enable policy-confirmed local removal of remotely absent owned content. |
 | `NC_MEMORY_BUDGET` | `1GiB` | Total planning budget; accepts bytes or `B`, `KiB`, `MiB`, `GiB`. Minimum 256 MiB. |
@@ -230,7 +225,7 @@ Supported environment variables:
 | `NC_NETWORK_BANDWIDTH` | unlimited | Optional aggregate byte cap, e.g. `10MiB/s`. |
 | `NC_AUDIT_BANDWIDTH` | unlimited | Optional content-audit sub-limit; also obeys the aggregate bandwidth cap. |
 
-The equivalent JSON keys are `schema_version`, `source.{url,account,root,secret_file}`, `storage.{mode,root}`, `policy.delete_remote`, and
+The equivalent JSON keys are `schema_version`, `source.{url,account,root,secret_file}`, `storage.root`, `policy.delete_remote`, and
 `resources.{memory_budget,go_memory_limit,cpu_limit,worker_limit,http_request_limit,tcp_connection_limit,network_bandwidth,audit_bandwidth}`.
 Unknown/duplicate JSON keys, unknown/duplicate `NC_*` overrides, plaintext
 `NC_APP_PASSWORD`, and implicit `NC_ONCE` are rejected.

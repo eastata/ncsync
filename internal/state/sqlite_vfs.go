@@ -38,7 +38,7 @@ func (r *registeredVFS) Close() error {
 	return r.fs.Close()
 }
 
-func openSQLite(vfsName, databaseName string, cacheKiB int, confined *indexVFS, readOnly bool) (*sql.DB, error) {
+func openSQLite(vfsName string, cacheKiB int, confined *indexVFS, readOnly bool) (*sql.DB, error) {
 	query := url.Values{}
 	query.Set("vfs", vfsName)
 	if readOnly {
@@ -47,7 +47,7 @@ func openSQLite(vfsName, databaseName string, cacheKiB int, confined *indexVFS, 
 	query.Set("_defensive", "1")
 	query.Set("_pragma", fmt.Sprintf("cache_size=-%d", cacheKiB))
 	query.Add("_pragma", "mmap_size=0")
-	dsn := "file:" + databaseName + "?" + query.Encode()
+	dsn := "file:" + sqliteDatabaseName + "?" + query.Encode()
 	db, err := sql.Open("sqlite", dsn)
 	if err != nil {
 		return nil, err
@@ -66,8 +66,6 @@ type indexVFS struct {
 	mu       sync.Mutex
 	closeErr error
 }
-
-func newIndexVFS(storage storageAccess) *indexVFS { return &indexVFS{storage: storage} }
 
 func (v *indexVFS) recordCloseError(err error) {
 	if err == nil {
@@ -88,7 +86,7 @@ func (v *indexVFS) drainErrors() error {
 
 func (v *indexVFS) FullPathname(name string) (string, error) {
 	base := filepath.Base(name)
-	if !validSQLiteName(base) {
+	if base != sqliteDatabaseName {
 		err := fmt.Errorf("SQLite database name is outside the confined repository: %q", name)
 		v.recordCloseError(err)
 		return "", err
@@ -139,16 +137,13 @@ func (v *indexVFS) Open(name string, flags sqlitevfs.OpenFlag) (sqlitevfs.File, 
 
 func sqliteRelativeName(name string) (string, error) {
 	base := filepath.Base(name)
-	for _, databaseName := range sqliteDatabaseNames() {
-		fileName := strings.TrimPrefix(databaseName, "ncsync-")
-		if base == databaseName {
-			return "control/" + fileName, nil
-		}
-		if strings.HasPrefix(base, databaseName+"-") {
-			suffix := strings.TrimPrefix(base, databaseName)
-			if suffix == "-journal" || suffix == "-wal" || suffix == "-shm" || (strings.HasPrefix(suffix, "-mj") && len(suffix) == 12) {
-				return "control/" + fileName + suffix, nil
-			}
+	if base == sqliteDatabaseName {
+		return "control/index.sqlite", nil
+	}
+	if strings.HasPrefix(base, sqliteDatabaseName+"-") {
+		suffix := strings.TrimPrefix(base, sqliteDatabaseName)
+		if suffix == "-journal" || suffix == "-wal" || suffix == "-shm" || (strings.HasPrefix(suffix, "-mj") && len(suffix) == 12) {
+			return "control/index.sqlite" + suffix, nil
 		}
 	}
 	return "", fmt.Errorf("SQLite sidecar name is outside the confined repository: %q", name)

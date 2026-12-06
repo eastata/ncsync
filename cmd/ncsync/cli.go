@@ -35,31 +35,6 @@ func runCLI(args []string, stdout, stderr io.Writer) int {
 		}
 		return 0
 	}
-	return runCLIWithDependencies(args, stdout, stderr, config.LoadGeneration, volume.Check, volume.Enroll)
-}
-
-func runCLIWithLoader(args []string, stdout, stderr io.Writer, load func(string) (config.Generation, error)) int {
-	return runCLIWithDependencies(args, stdout, stderr, load, volume.Check, volume.Enroll)
-}
-
-func runCLIWithDependencies(
-	args []string,
-	stdout, stderr io.Writer,
-	load func(string) (config.Generation, error),
-	checkVolume func(config.Generation) error,
-	enrollVolume func(config.Generation) error,
-) int {
-	return runCLIWithRuntime(args, stdout, stderr, load, checkVolume, enrollVolume, runRuntimeCommand)
-}
-
-func runCLIWithRuntime(
-	args []string,
-	stdout, stderr io.Writer,
-	load func(string) (config.Generation, error),
-	checkVolume func(config.Generation) error,
-	enrollVolume func(config.Generation) error,
-	runtime runtimeCommand,
-) int {
 	if len(args) == 0 || args[0] == "--help" || args[0] == "-h" || args[0] == "help" {
 		if _, err := io.WriteString(stdout, usage); err != nil {
 			return 1
@@ -93,28 +68,26 @@ func runCLIWithRuntime(
 		return report(stderr, 2, "--readiness is only valid with check\n")
 	}
 
-	generation, err := load(*configPath)
+	generation, err := config.LoadGeneration(*configPath)
 	if err != nil {
 		return report(stderr, 2, "configuration error: %s\n", safeConfigError(err))
 	}
 	if command == "check" {
 		if *readiness {
-			if err := checkVolume(generation); err != nil {
+			if err := volume.Check(generation); err != nil {
 				return reportVolumeError(stderr, "readiness check", err)
 			}
-			return report(stderr, 3, "volume identity and enrollment verified; storage_assurance=%s; remaining runtime readiness checks are unavailable (remote credentials and repository recovery are not checked by this read-only command)\n",
-				storageAssurance(generation.Storage().Mode))
+			return report(stderr, 3, "volume identity and enrollment verified; remaining runtime readiness checks are unavailable (remote credentials and repository recovery are not checked by this read-only command)\n")
 		}
 		return report(stdout, 0, "configuration valid; no enrollment or readiness mutation performed\n")
 	}
 	if command == "enroll" {
-		if err := enrollVolume(generation); err != nil {
+		if err := volume.Enroll(generation); err != nil {
 			return reportVolumeError(stderr, "enroll", err)
 		}
-		return report(stdout, 0, "volume enrolled; storage_assurance=%s; mirror and private control directories are bound to this source and configured root\n",
-			storageAssurance(generation.Storage().Mode))
+		return report(stdout, 0, "volume enrolled; mirror and private control directories are bound to this source and configured root\n")
 	}
-	result, err := runtime(context.Background(), command, generation)
+	result, err := runRuntimeCommand(context.Background(), command, generation)
 	if err != nil {
 		return report(stderr, 3, "%s", renderRuntimeFailure(err))
 	}
@@ -133,7 +106,7 @@ func reportVolumeError(w io.Writer, operation string, err error) int {
 	switch {
 	case errors.Is(err, volume.ErrIdentity):
 		code = 2
-	case errors.Is(err, volume.ErrNotEnrolled), errors.Is(err, volume.ErrUnsupported), errors.Is(err, volume.ErrUnsupportedMode), errors.Is(err, volume.ErrLocked):
+	case errors.Is(err, volume.ErrNotEnrolled), errors.Is(err, volume.ErrUnsupported), errors.Is(err, volume.ErrLocked):
 		code = 3
 	}
 	return report(w, code, "%s unavailable: %s\n", operation, safeConfigError(err))

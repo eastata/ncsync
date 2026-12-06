@@ -66,21 +66,6 @@ func (c *Client) ListTo(ctx context.Context, rel string, depth int, visit func(E
 	return errors.Join(parseErr, closeErr)
 }
 
-// List is a bounded slice adapter for fixtures and callers that need a
-// materialized listing. The production reconciler uses ListTo directly.
-// New reconciliation code should use ListTo and persist provisional entries.
-func (c *Client) List(ctx context.Context, rel string, depth int) ([]Entry, error) {
-	entries := make([]Entry, 0, 1)
-	err := c.ListTo(ctx, rel, depth, func(entry Entry) error {
-		entries = append(entries, entry)
-		return nil
-	})
-	if err != nil {
-		return nil, err
-	}
-	return entries, nil
-}
-
 type listingReader struct {
 	r io.Reader
 	n int64

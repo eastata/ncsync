@@ -3,6 +3,7 @@ package diagnostics
 import (
 	"context"
 	"encoding/json"
+	"fmt"
 	"io"
 	"log/slog"
 	"net/url"
@@ -20,8 +21,6 @@ const (
 	defaultMessageBytes       = 2 * 1024
 	maxInputMessageBytes      = 64 * 1024
 	maxHandlerAttrs           = 64
-	maxDebugDuration          = 15 * time.Minute
-	maxDebugBytes             = 4 * 1024 * 1024
 	summaryInterval           = time.Hour
 )
 
@@ -66,10 +65,7 @@ type logCore struct {
 	clock            func() time.Time
 	messageBytes     int
 	buckets          [len(componentNames)][len(levelNames)]logBucket
-	stats            LogStats
-	debug            []byte
-	debugDeadline    time.Time
-	debugLimit       int
+	sinkErr          error
 }
 
 // Handler is a bounded slog.Handler. It filters attributes to fixed fields,
@@ -80,8 +76,8 @@ type Handler struct {
 	attrs []slog.Attr
 }
 
-// NewLogger constructs a bounded logger and its handler. The caller may attach
-// the handler to a local status store and should Close it with a bounded context.
+// NewLogger constructs a bounded logger and its handler. The caller should Close
+// it with a bounded context.
 func NewLogger(sink io.Writer, options LogOptions) (*slog.Logger, *Handler) {
 	if sink == nil {
 		sink = io.Discard
@@ -116,17 +112,16 @@ func NewLogger(sink io.Writer, options LogOptions) (*slog.Logger, *Handler) {
 		lastRefill:       now,
 		clock:            options.Clock,
 		messageBytes:     options.MessageBytes,
-		debugLimit:       maxDebugBytes,
 	}
 	handler := &Handler{core: core}
 	go core.writeLoop()
 	return slog.New(handler), handler
 }
 
-func (h *Handler) Enabled(context.Context, slog.Level) bool { return true }
+func (h *Handler) Enabled(_ context.Context, level slog.Level) bool { return level >= slog.LevelInfo }
 
 func (h *Handler) Handle(_ context.Context, record slog.Record) error {
-	if record.Level < slog.LevelDebug {
+	if record.Level < slog.LevelInfo {
 		return nil
 	}
 	attrs := appendBoundedAttrs(nil, h.attrs)
@@ -138,12 +133,6 @@ func (h *Handler) Handle(_ context.Context, record slog.Record) error {
 	})
 	component, fields := safeFields(attrs)
 	now := h.core.clock()
-	if record.Level == slog.LevelDebug {
-		encoded := encodeRecord(now, "debug", component, "debug", safeMessage(record.Message, h.core.messageBytes), fields, h.core.messageBytes)
-		h.core.captureDebug(now, encoded)
-		return nil
-	}
-
 	level, levelIndex := normalizeLevel(record.Level)
 	componentIndex := componentIndex(component)
 	message := safeMessage(record.Message, h.core.messageBytes)
@@ -171,7 +160,6 @@ func (h *Handler) Handle(_ context.Context, record slog.Record) error {
 	if levelIndex >= 2 {
 		if bucket.active {
 			bucket.suppressed++
-			h.core.stats.Suppressed++
 			if now.Sub(bucket.lastEmit) < summaryInterval {
 				h.core.mu.Unlock()
 				return nil
@@ -213,42 +201,6 @@ func appendBoundedAttrs(destination, values []slog.Attr) []slog.Attr {
 	return append(destination, values...)
 }
 
-// EnableDebug captures already-redacted structured debug records for at most
-// 15 minutes and 4 MiB. Enabling with shorter limits is supported.
-func (h *Handler) EnableDebug(now time.Time, duration time.Duration, byteLimit int) {
-	if duration <= 0 || duration > maxDebugDuration {
-		duration = maxDebugDuration
-	}
-	if byteLimit <= 0 || byteLimit > maxDebugBytes {
-		byteLimit = maxDebugBytes
-	}
-	h.core.mu.Lock()
-	h.core.debug = nil
-	h.core.debugLimit = byteLimit
-	h.core.debugDeadline = now.Add(duration)
-	h.core.mu.Unlock()
-}
-
-// DebugSnapshot returns a copy of active redacted debug data. Expired capture is
-// erased automatically when observed.
-func (h *Handler) DebugSnapshot(now time.Time) []byte {
-	h.core.mu.Lock()
-	defer h.core.mu.Unlock()
-	h.core.expireDebugLocked(now)
-	return append([]byte(nil), h.core.debug...)
-}
-
-// Stats returns process-local counters without touching the sink.
-func (h *Handler) Stats(now time.Time) LogStats {
-	h.core.mu.Lock()
-	defer h.core.mu.Unlock()
-	h.core.expireDebugLocked(now)
-	stats := h.core.stats
-	stats.DebugBytes = len(h.core.debug)
-	stats.DebugExpiresAt = h.core.debugDeadline
-	return stats
-}
-
 // Close stops accepting records and waits only until ctx expires. A blocked sink
 // can therefore never hold shutdown indefinitely.
 func (h *Handler) Close(ctx context.Context) error {
@@ -260,7 +212,9 @@ func (h *Handler) Close(ctx context.Context) error {
 	h.core.mu.Unlock()
 	select {
 	case <-h.core.done:
-		return nil
+		h.core.mu.Lock()
+		defer h.core.mu.Unlock()
+		return h.core.sinkErr
 	case <-ctx.Done():
 		return ctx.Err()
 	}
@@ -274,13 +228,11 @@ func (c *logCore) writeLoop() {
 		c.mu.Unlock()
 		n, err := c.sink.Write(data)
 		c.mu.Lock()
-		if n > 0 {
-			c.stats.EmittedBytes += uint64(n)
+		if err == nil && n != len(data) {
+			err = io.ErrShortWrite
 		}
-		if err != nil || n != len(data) {
-			c.stats.SinkErrors++
-		} else {
-			c.stats.EmittedRecords++
+		if c.sinkErr == nil && err != nil {
+			c.sinkErr = fmt.Errorf("write log sink: %w", err)
 		}
 		c.mu.Unlock()
 	}
@@ -288,22 +240,18 @@ func (c *logCore) writeLoop() {
 
 func (c *logCore) enqueueLocked(now time.Time, data []byte, priority bool) {
 	if c.closed {
-		c.stats.QueueDropped++
 		return
 	}
 	if !c.takeTokensLocked(now, len(data), priority) {
-		c.stats.Suppressed++
 		return
 	}
 	if c.queueBytes+len(data) > c.queueLimit {
-		c.stats.QueueDropped++
 		return
 	}
 	select {
 	case c.queue <- data:
 		c.queueBytes += len(data)
 	default:
-		c.stats.QueueDropped++
 	}
 }
 
@@ -332,33 +280,6 @@ func (c *logCore) takeTokensLocked(now time.Time, size int, priority bool) bool 
 		}
 	}
 	return true
-}
-
-func (c *logCore) captureDebug(now time.Time, data []byte) {
-	c.mu.Lock()
-	defer c.mu.Unlock()
-	c.expireDebugLocked(now)
-	if c.debugDeadline.IsZero() || !now.Before(c.debugDeadline) {
-		return
-	}
-	if len(data) > c.debugLimit {
-		data = data[len(data)-c.debugLimit:]
-	}
-	combined := append(c.debug, data...)
-	if len(combined) > c.debugLimit {
-		combined = combined[len(combined)-c.debugLimit:]
-		if newline := strings.IndexByte(string(combined), '\n'); newline >= 0 {
-			combined = combined[newline+1:]
-		}
-	}
-	c.debug = append(c.debug[:0], combined...)
-}
-
-func (c *logCore) expireDebugLocked(now time.Time) {
-	if !c.debugDeadline.IsZero() && !now.Before(c.debugDeadline) {
-		c.debug = nil
-		c.debugDeadline = time.Time{}
-	}
 }
 
 func encodeRecord(now time.Time, level, component, event, message string, fields map[string]string, limit int) []byte {
@@ -418,7 +339,12 @@ func safeFields(attrs []slog.Attr) (string, map[string]string) {
 				fields[key] = value
 			}
 		case "class":
-			fields[key] = string(validReason(Reason(value)))
+			switch value {
+			case "none", "network", "authentication", "tls", "storage", "configuration", "policy", "internal":
+				fields[key] = value
+			default:
+				fields[key] = "other"
+			}
 		case "state":
 			if allowedState(value) {
 				fields[key] = value

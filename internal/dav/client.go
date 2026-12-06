@@ -475,19 +475,6 @@ func (c *Client) OpenDownload(ctx context.Context, rel string, opt DownloadOptio
 	return &DownloadResponse{Body: resp.Body, StatusCode: resp.StatusCode, Status: resp.Status, ETag: tag, ContentLength: length, ContentRange: cr}, nil
 }
 
-// Get starts a download. The caller must Close the returned body.
-func (c *Client) Get(ctx context.Context, rel string) (io.ReadCloser, error) {
-	resp, err := c.OpenDownload(ctx, rel, DownloadOptions{})
-	if err != nil {
-		return nil, err
-	}
-	if resp.StatusCode != http.StatusOK {
-		closeErr := resp.Body.Close()
-		return nil, errors.Join(&StatusError{Method: "GET", Path: rel, Code: resp.StatusCode, Status: resp.Status}, closeErr)
-	}
-	return resp.Body, nil
-}
-
 // AuditResponse is an unconditional, identity-encoded remote byte read. The
 // caller must close Body; reads use the audit sub-limit and shared aggregate
 // network budget attached to the client.

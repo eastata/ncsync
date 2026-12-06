@@ -21,11 +21,11 @@ func Open(config.Generation) (*Guard, error) {
 
 func (*Guard) Close() error { return ErrUnsupported }
 
-func listenDirectoryStatusEndpoint(*Guard) (net.Listener, func() error, error) {
+func ListenDirectoryStatusEndpoint(*Guard) (net.Listener, func() error, error) {
 	return nil, nil, ErrUnsupported
 }
 
-func dialDirectoryStatusEndpoint(context.Context, config.Generation) (net.Conn, error) {
+func DialDirectoryStatusEndpoint(context.Context, config.Generation) (net.Conn, error) {
 	return nil, ErrUnsupported
 }
 
@@ -73,8 +73,6 @@ func (*File) ReadDirPage(int64, int) ([]DirectoryEntry, int64, bool, error) {
 	return nil, 0, false, ErrUnsupported
 }
 
-func (*File) Name() string { return "" }
-
 func (*File) Close() error { return ErrUnsupported }
 
 func (*Guard) Mkdir(string, os.FileMode) error { return ErrUnsupported }
@@ -87,14 +85,10 @@ func (*Guard) RemoveDirectory(string) error { return ErrUnsupported }
 
 func (*Guard) SyncDirectory(string) error { return ErrUnsupported }
 
-func checkDirectoryVolume(config.Generation) error {
-	return ErrUnsupported
-}
-
 func RunDirectoryLockProbeHelper(string) error {
 	return ErrUnsupported
 }
 
-func enrollDirectoryStorage(config.Generation) error {
+func Enroll(config.Generation) error {
 	return ErrUnsupported
 }

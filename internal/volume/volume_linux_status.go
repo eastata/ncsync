@@ -19,12 +19,14 @@ const statusSocketName = "status.sock"
 
 var statusUmaskMu sync.Mutex
 
-func listenDirectoryStatusEndpoint(guard *Guard) (net.Listener, func() error, error) {
+// ListenDirectoryStatusEndpoint binds a private FD-anchored control socket.
+// Cleanup removes only the socket created by this call.
+func ListenDirectoryStatusEndpoint(guard *Guard) (net.Listener, func() error, error) {
 	if guard == nil {
 		return nil, nil, fmt.Errorf("%w: status endpoint requires an open directory guard", ErrIdentity)
 	}
 	guard.mu.Lock()
-	if err := guard.validateSessionLocked(true); err != nil {
+	if err := guard.revalidateLocked(); err != nil {
 		guard.mu.Unlock()
 		return nil, nil, err
 	}
@@ -157,16 +159,21 @@ func unlinkStatusSocketIfIdentity(controlFD int, name string, expected unix.Stat
 	return nil
 }
 
-func dialDirectoryStatusEndpoint(ctx context.Context, generation config.Generation) (net.Conn, error) {
+// DialDirectoryStatusEndpoint connects without acquiring the writer lock or
+// creating persistent state.
+func DialDirectoryStatusEndpoint(ctx context.Context, generation config.Generation) (connection net.Conn, retErr error) {
 	storage := generation.Storage()
-	if storage.Mode != config.StorageModeDirectory {
-		return nil, fmt.Errorf("%w: private status endpoint requires directory storage mode", ErrUnsupportedMode)
-	}
 	root, err := openDirectoryRoot(storage.Root)
 	if err != nil {
 		return nil, err
 	}
-	defer root.Close()
+	defer func() {
+		retErr = errors.Join(retErr, root.Close())
+		if retErr != nil && connection != nil {
+			retErr = errors.Join(retErr, connection.Close())
+			connection = nil
+		}
+	}()
 	controlFD, err := unix.Openat2(int(root.Fd()), "control", &unix.OpenHow{
 		Flags:   uint64(unix.O_RDONLY | unix.O_DIRECTORY | unix.O_CLOEXEC),
 		Resolve: openResolveBeneath,
@@ -175,7 +182,7 @@ func dialDirectoryStatusEndpoint(ctx context.Context, generation config.Generati
 		return nil, fmt.Errorf("open directory status control namespace: %w", err)
 	}
 	control := os.NewFile(uintptr(controlFD), "control")
-	defer control.Close()
+	defer func() { retErr = errors.Join(retErr, control.Close()) }()
 	if err := verifyOwnedDirectory(control, true); err != nil {
 		return nil, err
 	}
@@ -190,7 +197,7 @@ func dialDirectoryStatusEndpoint(ctx context.Context, generation config.Generati
 		return nil, err
 	}
 	address := fmt.Sprintf("/proc/self/fd/%d/%s", controlFD, statusSocketName)
-	connection, err := (&net.Dialer{Timeout: 500 * time.Millisecond}).DialContext(ctx, "unix", address)
+	connection, err = (&net.Dialer{Timeout: 500 * time.Millisecond}).DialContext(ctx, "unix", address)
 	if err != nil {
 		return nil, fmt.Errorf("dial directory status endpoint: %w", err)
 	}

@@ -14,32 +14,18 @@ import (
 
 const directoryLockName = ".ncsync.lock"
 
-// openDirectorySessionForEnrollment is the only directory-session entry point
-// allowed to create the permanent root lock.
-func openDirectorySessionForEnrollment(generation config.Generation) (*Guard, error) {
-	return openDirectorySession(generation, true)
-}
-
-// enrollDirectoryStorage provides the explicit directory-mode enrollment path.
-func enrollDirectoryStorage(generation config.Generation) error {
-	guard, err := openDirectorySessionForEnrollment(generation)
+// Enroll binds an empty mirror/control namespace to the configured source.
+// Only enrollment may create the permanent root lock.
+func Enroll(generation config.Generation) error {
+	guard, err := openDirectorySession(generation, true)
 	if err != nil {
 		return err
 	}
 	return errors.Join(guard.enroll(generation), guard.Close())
 }
 
-// openDirectorySessionExisting opens a runtime/offline directory session and
-// refuses to create a missing lock or any other root-level artifact.
-func openDirectorySessionExisting(generation config.Generation) (*Guard, error) {
-	return openDirectorySession(generation, false)
-}
-
 func openDirectorySession(generation config.Generation, createLock bool) (*Guard, error) {
 	storage := generation.Storage()
-	if storage.Mode != config.StorageModeDirectory {
-		return nil, fmt.Errorf("%w: directory session requires directory storage mode", ErrUnsupportedMode)
-	}
 	rootPath := filepath.Clean(storage.Root)
 	if rootPath == "." || rootPath == string(filepath.Separator) || !filepath.IsAbs(rootPath) {
 		return nil, fmt.Errorf("%w: configured directory root is invalid", ErrIdentity)
@@ -53,11 +39,10 @@ func openDirectorySession(generation config.Generation, createLock bool) (*Guard
 		return nil, errors.Join(fmt.Errorf("inspect configured directory root: %w", err), rootFD.Close())
 	}
 	guard := &Guard{
-		rootFD:           rootFD,
-		rootPath:         rootPath,
-		rootIdentity:     rootIdentity,
-		generation:       generation,
-		sessionValidated: true,
+		rootFD:       rootFD,
+		rootPath:     rootPath,
+		rootIdentity: rootIdentity,
+		generation:   generation,
 	}
 	guard.lockFD, err = openDirectoryLock(int(rootFD.Fd()), createLock)
 	if err != nil {
@@ -67,7 +52,6 @@ func openDirectorySession(generation config.Generation, createLock bool) (*Guard
 	if err != nil {
 		return nil, errors.Join(fmt.Errorf("inspect directory writer lock: %w", err), guard.Close())
 	}
-	guard.writerExclusionHeld = true
 	if err := guard.Revalidate(); err != nil {
 		return nil, errors.Join(err, guard.Close())
 	}
@@ -109,7 +93,8 @@ func openDirectoryLock(rootFD int, create bool) (*os.File, error) {
 			Resolve: openResolveBeneath,
 		})
 	}
-	fd, err := -1, error(nil)
+	var fd int
+	var err error
 	if create {
 		fd, err = open(flags | unix.O_CREAT | unix.O_EXCL)
 		if errors.Is(err, unix.EEXIST) {

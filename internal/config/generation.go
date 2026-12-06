@@ -24,17 +24,6 @@ const (
 	defaultMemoryBudget = 1 << 30
 )
 
-// PushMode selects how the continuous controller uses optional Client Push.
-// Current production configuration defaults to auto; the explicit variants
-// remain useful to isolated scheduler tests and runtime composition.
-type PushMode string
-
-const (
-	PushModeOff      PushMode = "off"
-	PushModeAuto     PushMode = "auto"
-	PushModeRequired PushMode = "required"
-)
-
 // Source identifies the remote account and the secret-file reference. Password
 // material is deliberately not part of a configuration generation.
 type Source struct {
@@ -44,14 +33,8 @@ type Source struct {
 	SecretFile string
 }
 
-// StorageMode identifies the explicitly selected backing storage policy.
-type StorageMode string
-
-const StorageModeDirectory StorageMode = "directory"
-
 // StorageSettings select the storage root.
 type StorageSettings struct {
-	Mode StorageMode
 	Root string
 }
 
@@ -63,9 +46,8 @@ type Policy struct {
 // MemoryProfile contains values derived from a total service memory budget.
 // The Go limit is a soft runtime limit, not an RSS or container-memory cap.
 type MemoryProfile struct {
-	BudgetBytes            int64
-	GoMemoryLimitBytes     int64
-	SQLiteCacheTargetBytes int64
+	BudgetBytes        int64
+	GoMemoryLimitBytes int64
 }
 
 // ResourceSettings contains optional ceilings. Zero means allocation-aware
@@ -83,7 +65,6 @@ type ResourceSettings struct {
 // private; accessors return values so later runtime components cannot mutate the
 // generation observed by another component.
 type Generation struct {
-	schemaVersion            int
 	source                   Source
 	storage                  StorageSettings
 	policy                   Policy
@@ -92,13 +73,10 @@ type Generation struct {
 	goMemoryLimitWasExplicit bool
 }
 
-func (g Generation) SchemaVersion() int       { return g.schemaVersion }
 func (g Generation) Source() Source           { return g.source }
 func (g Generation) Storage() StorageSettings { return g.storage }
 
-func (g Generation) Policy() Policy              { return g.policy }
-func (g Generation) Memory() MemoryProfile       { return g.memory }
-func (g Generation) Resources() ResourceSettings { return g.resources }
+func (g Generation) Policy() Policy { return g.policy }
 
 // ResourceRequest maps the immutable configuration generation to the runtime
 // admission planner without exposing mutable internal state.
@@ -145,7 +123,6 @@ type fileSource struct {
 }
 
 type fileStorage struct {
-	Mode *string `json:"mode"`
 	Root *string `json:"root"`
 }
 
@@ -204,9 +181,8 @@ func (b *byteRate) UnmarshalJSON(data []byte) error {
 
 func loadGeneration(configPath string, environ []string) (Generation, error) {
 	g := Generation{
-		schemaVersion: configSchemaVersion,
-		policy:        Policy{DeleteRemote: false},
-		memory:        deriveMemoryProfile(defaultMemoryBudget),
+		policy: Policy{DeleteRemote: false},
+		memory: deriveMemoryProfile(defaultMemoryBudget),
 	}
 	if configPath != "" {
 		data, err := readConfig(configPath)
@@ -238,9 +214,6 @@ func loadGeneration(configPath string, environ []string) (Generation, error) {
 			applyString(&g.source.SecretFile, file.Source.SecretFile)
 		}
 		if file.Storage != nil {
-			if file.Storage.Mode != nil {
-				g.storage.Mode = StorageMode(*file.Storage.Mode)
-			}
 			applyString(&g.storage.Root, file.Storage.Root)
 		}
 		if file.Policy != nil && file.Policy.DeleteRemote != nil {
@@ -319,18 +292,10 @@ func applyString(dst *string, value *string) {
 }
 
 var environmentOverrides = map[string]func(*Generation, string) error{
-	"NC_URL":         func(g *Generation, value string) error { g.source.URL = value; return nil },
-	"NC_ACCOUNT":     func(g *Generation, value string) error { g.source.Account = value; return nil },
-	"NC_REMOTE_ROOT": func(g *Generation, value string) error { g.source.Root = value; return nil },
-	"NC_SECRET_FILE": func(g *Generation, value string) error { g.source.SecretFile = value; return nil },
-	"NC_STORAGE_MODE": func(g *Generation, value string) error {
-		mode := StorageMode(value)
-		if mode != StorageModeDirectory {
-			return errors.New("NC_STORAGE_MODE must be directory")
-		}
-		g.storage.Mode = mode
-		return nil
-	},
+	"NC_URL":          func(g *Generation, value string) error { g.source.URL = value; return nil },
+	"NC_ACCOUNT":      func(g *Generation, value string) error { g.source.Account = value; return nil },
+	"NC_REMOTE_ROOT":  func(g *Generation, value string) error { g.source.Root = value; return nil },
+	"NC_SECRET_FILE":  func(g *Generation, value string) error { g.source.SecretFile = value; return nil },
 	"NC_STORAGE_ROOT": func(g *Generation, value string) error { g.storage.Root = value; return nil },
 	"NC_DELETE_REMOTE": func(g *Generation, value string) error {
 		parsed, err := strconv.ParseBool(value)
@@ -420,14 +385,6 @@ func applyEnvironment(g *Generation, environ []string) error {
 			continue
 		}
 		seen[key] = struct{}{}
-		if key == "NC_APP_PASSWORD" {
-			errs = append(errs, errors.New("NC_APP_PASSWORD is unsupported; configure NC_SECRET_FILE instead"))
-			continue
-		}
-		if key == "NC_ONCE" {
-			errs = append(errs, errors.New("NC_ONCE is unsupported; select sync-once explicitly"))
-			continue
-		}
 		apply, known := environmentOverrides[key]
 		if !known {
 			errs = append(errs, fmt.Errorf("unknown environment override %s", key))
@@ -464,9 +421,6 @@ func validateGeneration(g *Generation) error {
 	if strings.TrimSpace(g.source.SecretFile) == "" || !filepath.IsAbs(g.source.SecretFile) {
 		errs = append(errs, errors.New("source.secret_file must be an absolute path"))
 	}
-	if g.storage.Mode != StorageModeDirectory {
-		errs = append(errs, errors.New("storage.mode is required and must be directory"))
-	}
 	if strings.TrimSpace(g.storage.Root) == "" || !filepath.IsAbs(g.storage.Root) {
 		errs = append(errs, errors.New("storage.root must be an existing absolute directory other than /"))
 	} else {
@@ -499,9 +453,8 @@ func deriveMemoryProfile(budget int64) MemoryProfile {
 		reserve = 176 << 20
 	}
 	return MemoryProfile{
-		BudgetBytes:            budget,
-		GoMemoryLimitBytes:     budget - reserve,
-		SQLiteCacheTargetBytes: budget / 64,
+		BudgetBytes:        budget,
+		GoMemoryLimitBytes: budget - reserve,
 	}
 }
 
@@ -576,7 +529,7 @@ var schemaKeys = map[string]map[string]string{
 		"url": "", "account": "", "root": "", "secret_file": "",
 	},
 	"storage": {
-		"mode": "", "root": "",
+		"root": "",
 	},
 	"policy": {
 		"delete_remote": "",

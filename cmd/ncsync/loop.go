@@ -4,10 +4,8 @@ import (
 	"context"
 	"errors"
 	"log/slog"
-	"sync"
 	"time"
 
-	"ncsync/internal/config"
 	"ncsync/internal/controller"
 	"ncsync/internal/push"
 	"ncsync/internal/reconcile"
@@ -24,10 +22,8 @@ type schedulerOptions struct {
 	Run                func(context.Context) error
 	ScheduleFullScan   func(context.Context) error
 	Listener           syncHintSource
-	PushMode           config.PushMode
 	Poll               time.Duration
 	FullScanInterval   time.Duration
-	Once               bool
 	Logger             *slog.Logger
 	RefreshCredentials func(context.Context) (changed bool, err error)
 	Probe              func(context.Context) error
@@ -39,7 +35,6 @@ type schedulerOptions struct {
 	Jitter             func(time.Duration) time.Duration
 	ProbeInterval      time.Duration
 	ProbeTimeout       time.Duration
-	StopAdmission      func()
 }
 
 // runScheduler serializes push hints, mandatory incremental polling and full
@@ -57,9 +52,6 @@ func runScheduler(ctx context.Context, opts schedulerOptions) error {
 	}
 	if opts.FullScanInterval <= 0 {
 		opts.FullScanInterval = 24 * time.Hour
-	}
-	if opts.PushMode == "" {
-		opts.PushMode = config.PushModeAuto
 	}
 	if opts.RetryMin <= 0 || opts.RetryMin > controller.MaximumBackoff {
 		opts.RetryMin = time.Second
@@ -84,59 +76,20 @@ func runScheduler(ctx context.Context, opts schedulerOptions) error {
 	}
 	setState(controller.StateStarting, nil, 0)
 	policy := controller.RetryPolicy{Min: opts.RetryMin, Max: opts.RetryMax, Jitter: opts.Jitter}
-	var stopAdmissionOnce sync.Once
-	stopAdmissionDone := make(chan struct{})
-	stopAdmission := func() {
-		stopAdmissionOnce.Do(func() {
-			if opts.StopAdmission != nil {
-				opts.StopAdmission()
-			}
-			close(stopAdmissionDone)
-		})
-	}
-	stopAfterCancel := context.AfterFunc(ctx, stopAdmission)
-	defer func() {
-		if !stopAfterCancel() || ctx.Err() != nil {
-			stopAdmission()
-		}
-		if ctx.Err() != nil {
-			<-stopAdmissionDone
-		}
-	}()
-
-	if opts.Once {
-		opts.Logger.Info("push listener bypassed for one-shot sync")
-		opts.Listener = nil
-		opts.PushMode = config.PushModeOff
-	} else if opts.PushMode == config.PushModeOff {
-		opts.Listener = nil
-		opts.Logger.Info("push disabled; polling")
-	} else {
-		opts.Logger.Info("push mode active; independent polling enabled", "mode", opts.PushMode)
-		if opts.PushMode == config.PushModeRequired {
-			if opts.Listener == nil {
-				return errors.New("required push listener is unavailable")
-			}
-		}
-	}
-
 	hints := (<-chan struct{})(nil)
 	statuses := (<-chan bool)(nil)
 	initialResult := (<-chan error)(nil)
 	if opts.Listener != nil {
 		hints = opts.Listener.Hints()
 		statuses = opts.Listener.StatusChanges()
-		if opts.PushMode != config.PushModeRequired {
-			initialResult = opts.Listener.InitialResult()
-		}
+		initialResult = opts.Listener.InitialResult()
 	}
 
 	ready := func() bool { return opts.Listener != nil && opts.Listener.Ready() }
 	lastReady := ready()
-	updateStatus := func() bool {
+	updateStatus := func() {
 		current := ready()
-		changed := current != lastReady
-		if changed {
+		if current != lastReady {
 			lastReady = current
 			if current {
 				opts.Logger.Info("push listener ready")
@@ -144,12 +97,10 @@ func runScheduler(ctx context.Context, opts schedulerOptions) error {
 				opts.Logger.Info("push listener disconnected")
 			}
 		}
-		return changed
 	}
 
 	var timer *time.Timer
 	var timerC <-chan time.Time
-	timerKind := ""
 	stopTimer := func() {
 		if timer != nil {
 			if !timer.Stop() {
@@ -161,39 +112,32 @@ func runScheduler(ctx context.Context, opts schedulerOptions) error {
 			timer = nil
 			timerC = nil
 		}
-		timerKind = ""
 	}
-	armTimer := func(delay time.Duration, kind string) {
+	armTimer := func(delay time.Duration) {
 		stopTimer()
 		if delay > 0 {
 			timer = time.NewTimer(delay)
 			timerC = timer.C
-			timerKind = kind
 		}
 	}
 	defer stopTimer()
 
 	var pollTicker, fullScanTicker *time.Ticker
 	var pollC, fullScanC <-chan time.Time
-	if !opts.Once {
-		pollTicker = time.NewTicker(opts.Poll)
-		pollC = pollTicker.C
-		if opts.ScheduleFullScan != nil {
-			fullScanTicker = time.NewTicker(opts.FullScanInterval)
-			fullScanC = fullScanTicker.C
-		}
+	pollTicker = time.NewTicker(opts.Poll)
+	pollC = pollTicker.C
+	if opts.ScheduleFullScan != nil {
+		fullScanTicker = time.NewTicker(opts.FullScanInterval)
+		fullScanC = fullScanTicker.C
 	}
 	defer func() {
-		if pollTicker != nil {
-			pollTicker.Stop()
-		}
+		pollTicker.Stop()
 		if fullScanTicker != nil {
 			fullScanTicker.Stop()
 		}
 	}()
 
 	failedPass := false
-	blocked := false
 	retryFullSchedule := false
 	var probeTimer *time.Timer
 	var probeC <-chan time.Time
@@ -245,21 +189,16 @@ func runScheduler(ctx context.Context, opts schedulerOptions) error {
 		} else {
 			retryDelay = policy.Next(controller.DelayFrom(err))
 		}
-		blocked = blocked || outcome == controller.OutcomeFatal
-		switch {
-		case blocked:
-			setState(controller.StateBlocked, err, retryDelay)
-		case outcome == controller.OutcomeItem:
+		switch outcome {
+		case controller.OutcomeItem:
 			setState(controller.StateIdle, err, opts.Poll)
 		default:
 			setState(controller.StateRecovering, err, retryDelay)
 		}
 		opts.Logger.Warn("runtime work failed; retry scheduled", "class", outcomeName(outcome), "retry_in", retryDelay)
 		armProbeTimer()
-		armTimer(retryDelay, "retry")
-		if !blocked {
-			setState(controller.StateWaiting, nil, retryDelay)
-		}
+		armTimer(retryDelay)
+		setState(controller.StateWaiting, nil, retryDelay)
 	}
 	runPass := func(fullScan bool) (bool, error) {
 		if fullScan && opts.ScheduleFullScan != nil {
@@ -276,7 +215,6 @@ func runScheduler(ctx context.Context, opts schedulerOptions) error {
 		}
 	drained:
 		if err := ctx.Err(); err != nil {
-			stopAdmission()
 			return true, nil
 		}
 		err := probeDependencies()
@@ -291,14 +229,10 @@ func runScheduler(ctx context.Context, opts schedulerOptions) error {
 			}
 		}
 		if ctx.Err() != nil {
-			stopAdmission()
 			return true, nil
 		}
 		if err != nil && opts.StorageFailure != nil && opts.StorageFailure(err) {
 			return true, storageRecoveryError(err)
-		}
-		if opts.Once {
-			return true, err
 		}
 		if err != nil {
 			if errors.Is(err, reconcile.ErrIncomplete) {
@@ -311,7 +245,6 @@ func runScheduler(ctx context.Context, opts schedulerOptions) error {
 			}
 			failedPass = false
 			retryFullSchedule = false
-			blocked = false
 			retryDelay = 0
 			policy.Reset()
 			setState(controller.StateIdle, nil, 0)
@@ -338,7 +271,6 @@ func runScheduler(ctx context.Context, opts schedulerOptions) error {
 		}
 		select {
 		case <-ctx.Done():
-			stopAdmission()
 			return nil
 		case _, ok := <-hintEvents:
 			if hintEvents == nil || !ok {
@@ -381,7 +313,6 @@ func runScheduler(ctx context.Context, opts schedulerOptions) error {
 			probeC = nil
 			probeErr := probeDependencies()
 			if ctx.Err() != nil {
-				stopAdmission()
 				return nil
 			}
 			if probeErr != nil {
@@ -395,13 +326,9 @@ func runScheduler(ctx context.Context, opts schedulerOptions) error {
 		case <-timerC:
 			timer = nil
 			timerC = nil
-			dueKind := timerKind
-			timerKind = ""
-			if dueKind == "retry" {
-				stop, err = runPass(retryFullSchedule)
-				if stop {
-					return err
-				}
+			stop, err = runPass(retryFullSchedule)
+			if stop {
+				return err
 			}
 		}
 	}
@@ -430,8 +357,6 @@ func outcomeName(outcome controller.Outcome) string {
 		return "canceled"
 	case controller.OutcomeItem:
 		return "item"
-	case controller.OutcomeFatal:
-		return "fatal"
 	default:
 		return "dependency"
 	}

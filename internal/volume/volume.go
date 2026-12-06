@@ -4,28 +4,22 @@
 package volume
 
 import (
-	"context"
 	"errors"
-	"net"
 
 	"ncsync/internal/config"
 )
 
 var (
-	ErrIdentity        = errors.New("volume identity could not be verified")
-	ErrNotEnrolled     = errors.New("volume is not enrolled")
-	ErrUnsupported     = errors.New("volume guard is unsupported on this platform")
-	ErrUnsupportedMode = errors.New("storage mode is not supported by runtime operations")
-	ErrLocked          = errors.New("volume is already held by another writer")
+	ErrIdentity    = errors.New("volume identity could not be verified")
+	ErrNotEnrolled = errors.New("volume is not enrolled")
+	ErrUnsupported = errors.New("volume guard is unsupported on this platform")
+	ErrLocked      = errors.New("volume is already held by another writer")
 )
 
 // MirrorDescriptor is the already-enrolled, independently validated source and
 // stable volume binding. It excludes credentials and transient Linux mount IDs.
 type MirrorDescriptor struct {
-	Version       int
-	SchemaVersion int
 	PolicyVersion int
-	Mode          config.StorageMode
 	MirrorID      string
 	SourceURL     string
 	Account       string
@@ -58,24 +52,9 @@ type DirectoryEntry struct {
 // without creating artifacts or modifying persistent data. It opens the existing
 // permanent lock and never creates it.
 func Check(generation config.Generation) error {
-	return checkDirectoryVolume(generation)
-}
-
-// Enroll explicitly binds an empty mirror/control namespace to the configured
-// remote source and selected storage identity.
-func Enroll(generation config.Generation) error {
-	return enrollDirectoryStorage(generation)
-}
-
-// ListenDirectoryStatusEndpoint binds a private status socket beneath the
-// already-validated control directory. The returned cleanup closes the listener
-// and removes only the socket created by this call.
-func ListenDirectoryStatusEndpoint(guard *Guard) (net.Listener, func() error, error) {
-	return listenDirectoryStatusEndpoint(guard)
-}
-
-// DialDirectoryStatusEndpoint connects to the configured directory's private
-// status socket without acquiring its writer lock or creating persistent state.
-func DialDirectoryStatusEndpoint(ctx context.Context, generation config.Generation) (net.Conn, error) {
-	return dialDirectoryStatusEndpoint(ctx, generation)
+	guard, err := Open(generation)
+	if err != nil {
+		return err
+	}
+	return guard.Close()
 }

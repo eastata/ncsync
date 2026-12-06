@@ -26,16 +26,13 @@ type workerActivity struct {
 // operation; it never refreshes the last useful-progress timestamp.
 type Monitor struct {
 	mu      sync.Mutex
-	store   *Store
+	signals []WorkerSignal
 	now     func() time.Time
 	workers map[WorkerName]*workerActivity
 }
 
-func NewMonitor(store *Store) *Monitor {
-	if store == nil {
-		store = NewStore()
-	}
-	return &Monitor{store: store, now: time.Now, workers: make(map[WorkerName]*workerActivity)}
+func NewMonitor() *Monitor {
+	return &Monitor{signals: initialWorkers(), now: time.Now, workers: make(map[WorkerName]*workerActivity)}
 }
 
 // Begin marks one bounded worker activity as running and returns a context that
@@ -134,14 +131,36 @@ func (m *Monitor) Set(name WorkerName, state WorkerState) {
 	if m == nil || !validWorkerName(name) || !validWorkerState(state) {
 		return
 	}
-	m.store.SetWorker(name, state, m.now())
+	m.mu.Lock()
+	m.setWorkerLocked(name, state, m.now())
+	m.mu.Unlock()
 }
 
-func (m *Monitor) Snapshot(now time.Time) Status {
+// Snapshot copies local signals; only running workers without useful progress
+// for two minutes are reported stalled.
+func (m *Monitor) Snapshot(now time.Time) []WorkerSignal {
 	if m == nil {
-		return NewStore().Snapshot(now)
+		return initialWorkers()
 	}
-	return m.store.Snapshot(now)
+	m.mu.Lock()
+	result := append([]WorkerSignal(nil), m.signals...)
+	m.mu.Unlock()
+	for i := range result {
+		worker := &result[i]
+		if worker.State == WorkerRunning && !worker.LastProgress.IsZero() && now.Sub(worker.LastProgress) > 2*time.Minute {
+			worker.State = WorkerStalled
+		}
+	}
+	return result
+}
+
+func (m *Monitor) setWorkerLocked(name WorkerName, state WorkerState, lastProgress time.Time) {
+	for i := range m.signals {
+		if m.signals[i].Name == name {
+			m.signals[i] = WorkerSignal{Name: name, State: state, LastProgress: lastProgress}
+			return
+		}
+	}
 }
 
 func (m *Monitor) publishLocked(name WorkerName, worker *workerActivity) {
@@ -153,5 +172,5 @@ func (m *Monitor) publishLocked(name WorkerName, worker *workerActivity) {
 			state = WorkerRunning
 		}
 	}
-	m.store.SetWorker(name, state, worker.lastProgress)
+	m.setWorkerLocked(name, state, worker.lastProgress)
 }

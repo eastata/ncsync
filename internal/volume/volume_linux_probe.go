@@ -22,19 +22,9 @@ import (
 var socketProbeUmask sync.Mutex
 
 // probeDirectoryCapabilities exercises the mutating filesystem operations
-// required by directory mode. It removes only the exact artifacts it created,
+// required by the runtime. It removes only the exact artifacts it created,
 // and leaves evidence in place whenever an operation fails.
 func probeDirectoryCapabilities(rootPath string, controlFD int) (retErr error) {
-	return probeDirectoryCapabilitiesWithHook(rootPath, controlFD, nil)
-}
-
-// probeDirectoryCapabilitiesWithHook exposes durable probe boundaries to tests
-// so a simulated interruption can verify that enrollment preserves evidence.
-func probeDirectoryCapabilitiesWithHook(
-	rootPath string,
-	controlFD int,
-	afterScratchDirectory func() error,
-) (retErr error) {
 	if err := probeDirectoryLockConflict(rootPath); err != nil {
 		return err
 	}
@@ -48,11 +38,6 @@ func probeDirectoryCapabilitiesWithHook(
 	}
 	if err := unix.Fsync(controlFD); err != nil {
 		return fmt.Errorf("sync control directory after probe creation: %w", err)
-	}
-	if afterScratchDirectory != nil {
-		if err := afterScratchDirectory(); err != nil {
-			return fmt.Errorf("probe interrupted after durable scratch-directory creation: %w", err)
-		}
 	}
 	scratchFD, err := unix.Openat2(controlFD, name, &unix.OpenHow{
 		Flags:   uint64(unix.O_RDONLY | unix.O_DIRECTORY | unix.O_CLOEXEC | unix.O_NOFOLLOW),
@@ -184,12 +169,12 @@ func probeDirectoryLockConflict(rootPath string) error {
 // RunDirectoryLockProbeHelper is the private subprocess entry point used by
 // the enrollment capability probe. It succeeds only when another process holds
 // the permanent lock and this process is denied nonblocking acquisition.
-func RunDirectoryLockProbeHelper(rootPath string) error {
+func RunDirectoryLockProbeHelper(rootPath string) (retErr error) {
 	root, err := openDirectoryRoot(rootPath)
 	if err != nil {
 		return err
 	}
-	defer root.Close()
+	defer func() { retErr = errors.Join(retErr, root.Close()) }()
 	lock, err := openDirectoryLock(int(root.Fd()), false)
 	if errors.Is(err, ErrLocked) {
 		return nil

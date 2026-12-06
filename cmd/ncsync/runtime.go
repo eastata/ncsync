@@ -51,8 +51,6 @@ type commandResult struct {
 	Message  string
 }
 
-type runtimeCommand func(context.Context, string, config.Generation) (commandResult, error)
-
 type engine struct {
 	generation config.Generation
 	guard      *volume.Guard
@@ -196,18 +194,6 @@ func isStorageSessionFailure(err error) bool {
 }
 
 func openEngine(ctx context.Context, generation config.Generation) (*engine, error) {
-	return openEngineWithReplay(ctx, generation, func(ctx context.Context, instance *publisher.Publisher) error {
-		return instance.Replay(ctx)
-	})
-}
-
-// openEngineWithReplay keeps replay inside the storage-session construction and
-// close boundary while allowing lifecycle tests to control that boundary.
-func openEngineWithReplay(
-	ctx context.Context,
-	generation config.Generation,
-	replay func(context.Context, *publisher.Publisher) error,
-) (*engine, error) {
 	processStarted := time.Now()
 	plan, err := resource.Derive(generation.ResourceRequest(), resource.Detect())
 	if err != nil {
@@ -218,7 +204,7 @@ func openEngineWithReplay(
 	if err != nil {
 		return nil, fmt.Errorf("open guarded service volume: %w", err)
 	}
-	instance := &engine{generation: generation, guard: guard, admission: resource.NewAdmission(plan), monitor: diagnostics.NewMonitor(nil)}
+	instance := &engine{generation: generation, guard: guard, admission: resource.NewAdmission(plan), monitor: diagnostics.NewMonitor()}
 	fail := func(cause error) (*engine, error) {
 		return nil, errors.Join(cause, instance.close())
 	}
@@ -264,12 +250,7 @@ func openEngineWithReplay(
 	if err != nil {
 		return fail(fmt.Errorf("open journaled publisher: %w", err))
 	}
-	if replay == nil {
-		replay = func(ctx context.Context, instance *publisher.Publisher) error {
-			return instance.Replay(ctx)
-		}
-	}
-	if err := replay(ctx, instance.publisher); err != nil {
+	if err := instance.publisher.Replay(ctx); err != nil {
 		return fail(fmt.Errorf("replay durable publication intents: %w", err))
 	}
 	instance.reclaimer, err = maintenance.New(guard, instance.repository, manager, instance.publisher, cutoff)
@@ -415,8 +396,8 @@ func (e *engine) serve(ctx context.Context) (commandResult, error) {
 			e.updateRuntimeStatus(context.WithoutCancel(runCtx), "idle", "ready", runtimeErrorClass(runErr))
 			return runErr
 		}, ScheduleFullScan: e.reconciler.ScheduleFullScan,
-		Listener: e.listener, PushMode: config.PushModeAuto,
-		Poll: defaultPollInterval, FullScanInterval: defaultFullScanInterval,
+		Listener: e.listener,
+		Poll:     defaultPollInterval, FullScanInterval: defaultFullScanInterval,
 		Logger: slog.Default(), Probe: e.probe, StorageFailure: isStorageSessionFailure,
 		RefreshCredentials: e.refreshCredentials, RecreateTransports: e.client.CloseIdleConnections,
 		StateChanged: func(next controller.State, stateErr error, retry time.Duration) {
@@ -566,19 +547,8 @@ func controllerStatus(next controller.State, err error) (progress, readiness, re
 		return "idle", "ready", reason
 	case controller.StateWaiting:
 		return "waiting", "degraded", reason
-	case controller.StateBlocked:
-		return "blocked", "blocked", reason
 	default:
 		return "waiting", "degraded", reason
-	}
-}
-
-func storageAssurance(mode config.StorageMode) string {
-	switch mode {
-	case config.StorageModeDirectory:
-		return "directory_identity_only"
-	default:
-		return "unavailable"
 	}
 }
 
@@ -635,10 +605,9 @@ func (e *engine) statusSnapshot(ctx context.Context, progress, readiness, reason
 	if readiness != "ready" {
 		contentCoverage = "incomplete"
 	}
-	return statusSnapshot{GeneratedAt: time.Now(), StorageMode: string(e.generation.Storage().Mode),
-		StorageAssurance: storageAssurance(e.generation.Storage().Mode), Readiness: readiness, Progress: progress,
+	return statusSnapshot{GeneratedAt: time.Now(), Readiness: readiness, Progress: progress,
 		BlockedReason: actionableBlockedReason(reason),
-		Workers:       e.monitor.Snapshot(time.Now()).Workers,
+		Workers:       e.monitor.Snapshot(time.Now()),
 		RetryReason:   reason, ReconciliationCoverage: coverage, ContentAuditCoverage: contentCoverage,
 		LocalScrubCoverage: localCoverage, LocalScrubLastCompleteNS: localAudit.LastComplete, LocalScrubCycleEntries: localAudit.CycleSeen,
 		LocalScrubCycleMissed: localAudit.CycleMissed, LocalScrubLastMissed: localAudit.LastMissed,
@@ -754,8 +723,6 @@ func (e *engine) recordControllerState(state controller.State, err error, retry 
 
 type statusSnapshot struct {
 	GeneratedAt                   time.Time                  `json:"generated_at"`
-	StorageMode                   string                     `json:"storage_mode"`
-	StorageAssurance              string                     `json:"storage_assurance"`
 	Readiness                     string                     `json:"readiness"`
 	Progress                      string                     `json:"progress"`
 	RetryReason                   string                     `json:"retry_reason"`
@@ -795,7 +762,7 @@ func (s *runtimeStatusStore) Snapshot() statusSnapshot {
 	snapshot := s.snapshot
 	s.mu.RUnlock()
 	if s.monitor != nil {
-		snapshot.Workers = s.monitor.Snapshot(time.Now()).Workers
+		snapshot.Workers = s.monitor.Snapshot(time.Now())
 	}
 	return snapshot
 }
@@ -878,8 +845,7 @@ func readRuntimeStatus(ctx context.Context, generation config.Generation) (resul
 	}
 	localCoverage := auditCoverage(localAudit, time.Now())
 	remoteCoverage := auditCoverage(remoteAudit, time.Now())
-	snapshot := statusSnapshot{GeneratedAt: time.Now(), StorageMode: string(generation.Storage().Mode),
-		StorageAssurance: storageAssurance(generation.Storage().Mode), Readiness: "ready", Progress: "not_running",
+	snapshot := statusSnapshot{GeneratedAt: time.Now(), Readiness: "ready", Progress: "not_running",
 		RetryReason: "none", BlockedReason: "none",
 		ReconciliationCoverage: coverage, ContentAuditCoverage: combinedAuditCoverage(localCoverage, remoteCoverage),
 		LocalScrubCoverage: localCoverage, LocalScrubLastCompleteNS: localAudit.LastComplete,
@@ -941,7 +907,7 @@ func runtimeErrorClass(err error) string {
 	}
 	switch {
 	case errors.Is(err, volume.ErrIdentity), errors.Is(err, volume.ErrNotEnrolled), errors.Is(err, volume.ErrUnsupported),
-		errors.Is(err, volume.ErrUnsupportedMode), errors.Is(err, volume.ErrLocked):
+		errors.Is(err, volume.ErrLocked):
 		return "storage_identity"
 	case isStorageSessionFailure(err):
 		return "storage_io"

@@ -13,12 +13,11 @@ import (
 	"sync"
 	"time"
 
-	"ncsync/internal/config"
 	"ncsync/internal/volume"
 )
 
 const (
-	repositorySchemaVersion = 8
+	repositorySchemaVersion = 9
 	repositoryApplicationID = 0x4e435359 // "NCSY"
 	defaultCacheKiB         = 4096
 	maxPageSize             = 256
@@ -38,7 +37,6 @@ const (
 // Identity is copied from the independently validated enrollment descriptor.
 // It deliberately contains no credential or DAV-client state.
 type Identity struct {
-	Mode             config.StorageMode
 	MirrorID         string
 	SourceURL        string
 	Account          string
@@ -63,9 +61,7 @@ type Repository struct {
 	db       *sql.DB
 	fs       *registeredVFS
 	storage  *indexVFS
-	access   storageAccess
 	identity Identity
-	name     string
 	closed   bool
 }
 
@@ -99,7 +95,6 @@ type Scan struct {
 	ID         int64
 	Prefix     string
 	Generation int64
-	Cursor     string
 	StartedNS  int64
 	Completed  bool
 }
@@ -189,9 +184,7 @@ type storageFile interface {
 type storageAccess interface {
 	openFile(string, int, fs.FileMode) (storageFile, error)
 	remove(string) error
-	rename(string, string) error
 	syncDirectory(string) error
-	capacity() (volume.Capacity, error)
 	revalidate() error
 }
 
@@ -203,13 +196,7 @@ func (s guardedStorage) openFile(name string, flags int, mode fs.FileMode) (stor
 
 func (s guardedStorage) remove(name string) error { return s.guard.Remove(name) }
 
-func (s guardedStorage) rename(oldName, newName string) error {
-	return s.guard.Rename(oldName, newName)
-}
-
 func (s guardedStorage) syncDirectory(name string) error { return s.guard.SyncDirectory(name) }
-
-func (s guardedStorage) capacity() (volume.Capacity, error) { return s.guard.Capacity() }
 
 func (s guardedStorage) revalidate() error { return s.guard.Revalidate() }
 
@@ -228,10 +215,14 @@ func OpenRepository(guard *volume.Guard, policyGeneration int64, options Options
 		return nil, fmt.Errorf("read verified mirror identity before opening state repository: %w", err)
 	}
 	identity := identityFromEnrolledMirror(descriptor, policyGeneration)
-	return openExistingRepository(guardedStorage{guard: guard}, identity, options)
+	storage := guardedStorage{guard: guard}
+	if err := checkExistingIndex(storage); err != nil {
+		return nil, err
+	}
+	return openRepository(storage, identity, options, false)
 }
 
-// OpenInspectionRepository opens an existing index without maintenance recovery,
+// OpenInspectionRepository opens an existing index without journal recovery,
 // initialization, or writable SQLite handles. The caller
 // must hold the storage guard for the complete inspection lifetime.
 func OpenInspectionRepository(guard *volume.Guard, policyGeneration int64, options Options) (*Repository, error) {
@@ -246,50 +237,19 @@ func OpenInspectionRepository(guard *volume.Guard, policyGeneration int64, optio
 		return nil, fmt.Errorf("read verified mirror identity before state inspection: %w", err)
 	}
 	storage := guardedStorage{guard: guard}
-	_, maintenanceExists, err := readMaintenance(storage)
-	if err != nil {
-		return nil, fmt.Errorf("inspect pending state maintenance: %w", err)
-	}
-	if maintenanceExists {
-		return nil, errors.New("offline status unavailable while state recovery is pending")
-	}
-	for _, name := range []string{activeTempFile, maintenanceTemp} {
-		_, exists, err := readControlFile(storage, name, 1024)
-		if err != nil {
-			return nil, fmt.Errorf("inspect pending state control publication: %w", err)
-		}
-		if exists {
-			return nil, errors.New("offline status unavailable while a state control publication is pending")
-		}
-	}
-	name, err := activeGeneration(storage)
-	if err != nil {
+	if err := rejectInspectionRecoveryArtifacts(storage); err != nil {
 		return nil, err
 	}
-	if err := rejectInspectionRecoveryArtifacts(storage, name); err != nil {
+	if err := checkExistingIndex(storage); err != nil {
 		return nil, err
-	}
-	exists, err := generationExists(storage, name)
-	if err != nil {
-		return nil, err
-	}
-	if !exists {
-		return nil, errors.New("state index is missing; offline status will not initialize or rebuild it")
-	}
-	info, err := generationInfo(storage, name)
-	if err != nil {
-		return nil, err
-	}
-	if info.Size() == 0 {
-		return nil, errors.New("state index is empty or truncated; offline status will not rebuild it")
 	}
 	identity := identityFromEnrolledMirror(descriptor, policyGeneration)
-	return openInspectionRepositoryAt(storage, identity, options, name)
+	return openRepository(storage, identity, options, true)
 }
 
-func rejectInspectionRecoveryArtifacts(storage storageAccess, name string) error {
+func rejectInspectionRecoveryArtifacts(storage storageAccess) error {
 	for _, suffix := range []string{"-journal", "-wal", "-shm"} {
-		path := "control/" + name + suffix
+		path := "control/index.sqlite" + suffix
 		file, err := storage.openFile(path, os.O_RDONLY, 0)
 		if errors.Is(err, fs.ErrNotExist) {
 			continue
@@ -308,7 +268,7 @@ func rejectInspectionRecoveryArtifacts(storage storageAccess, name string) error
 
 // CreateRepository initializes a first empty index after explicit volume
 // enrollment. It refuses any pre-existing control artifacts;
-// later missing/corrupt indexes require RebuildRepository instead.
+// later missing/corrupt indexes require operator intervention.
 func CreateRepository(guard *volume.Guard, policyGeneration int64, options Options) (*Repository, error) {
 	if guard == nil {
 		return nil, errors.New("state repository requires a verified volume guard")
@@ -339,72 +299,38 @@ func CreateRepository(guard *volume.Guard, policyGeneration int64, options Optio
 	if err := storage.revalidate(); err != nil {
 		return nil, err
 	}
-	return openRepositoryAt(storage, identity, options, indexGeneration)
+	return openRepository(storage, identity, options, false)
 }
 
 // identityFromEnrolledMirror copies the binding from the guard-verified
 // descriptor. Policy generation is supplied by the policy owner.
 func identityFromEnrolledMirror(descriptor volume.MirrorDescriptor, policyGeneration int64) Identity {
 	return Identity{
-		Mode: descriptor.Mode, MirrorID: descriptor.MirrorID, SourceURL: descriptor.SourceURL, Account: descriptor.Account,
+		MirrorID: descriptor.MirrorID, SourceURL: descriptor.SourceURL, Account: descriptor.Account,
 		RemoteRoot: descriptor.RemoteRoot, PolicyVersion: int64(descriptor.PolicyVersion),
 		PolicyGeneration: policyGeneration,
 	}
 }
 
-func openExistingRepository(storage storageAccess, identity Identity, options Options) (_ *Repository, retErr error) {
-	if storage == nil {
-		return nil, errors.New("state repository requires guarded storage")
-	}
-	if err := validateIdentity(identity); err != nil {
-		return nil, err
-	}
-	if options.CacheKiB == 0 {
-		options.CacheKiB = defaultCacheKiB
-	}
-	if options.CacheKiB < 1 || int64(options.CacheKiB) > maxCacheKiB {
-		return nil, errors.New("SQLite cache target must be between 1 KiB and the supported integer limit")
-	}
-	if err := storage.revalidate(); err != nil {
-		return nil, fmt.Errorf("revalidate volume before state access: %w", err)
-	}
-	if err := prepareMaintenance(storage, identity); err != nil {
-		return nil, fmt.Errorf("recover interrupted state maintenance: %w", err)
-	}
-	name, err := activeGeneration(storage)
+func checkExistingIndex(storage storageAccess) error {
+	file, err := storage.openFile("control/index.sqlite", os.O_RDONLY, 0)
 	if err != nil {
-		return nil, err
+		return fmt.Errorf("open existing state index; refusing to initialize a replacement: %w", err)
 	}
-	exists, err := generationExists(storage, name)
-	if err != nil {
-		return nil, err
+	info, statErr := file.Stat()
+	closeErr := file.Close()
+	if err := errors.Join(statErr, closeErr); err != nil {
+		return err
 	}
-	if !exists {
-		return nil, fmt.Errorf("active state generation %q is missing; refusing to initialize an empty replacement", name)
+	if !info.Mode().IsRegular() || info.Mode().Perm()&0o077 != 0 || info.Size() == 0 {
+		return errors.New("state index is not a non-empty private regular file; preserve it for investigation")
 	}
-	info, err := generationInfo(storage, name)
-	if err != nil {
-		return nil, err
-	}
-	if info.Size() == 0 {
-		return nil, errors.New("state index is empty or truncated; preserve it and rebuild from complete source observations")
-	}
-	repository, err := openRepositoryAt(storage, identity, options, name)
-	if err != nil {
-		return nil, err
-	}
-	if err := finishPublishedMaintenance(repository); err != nil {
-		return nil, errors.Join(err, repository.Close())
-	}
-	return repository, nil
+	return nil
 }
 
-func openRepositoryAt(storage storageAccess, identity Identity, options Options, name string) (_ *Repository, retErr error) {
+func openRepository(storage storageAccess, identity Identity, options Options, readOnly bool) (*Repository, error) {
 	if err := validateIdentity(identity); err != nil {
 		return nil, err
-	}
-	if !validGenerationName(name) {
-		return nil, errors.New("state repository generation name is invalid")
 	}
 	if options.CacheKiB == 0 {
 		options.CacheKiB = defaultCacheKiB
@@ -415,55 +341,22 @@ func openRepositoryAt(storage storageAccess, identity Identity, options Options,
 	if err := storage.revalidate(); err != nil {
 		return nil, fmt.Errorf("revalidate volume before state access: %w", err)
 	}
-	indexVFS := newIndexVFS(storage)
+	indexVFS := &indexVFS{storage: storage, readOnly: readOnly}
 	registered, err := registerIndexVFS(indexVFS)
 	if err != nil {
 		return nil, fmt.Errorf("register confined SQLite VFS: %w", err)
 	}
-	db, err := openSQLite(registered.name, "ncsync-"+name, options.CacheKiB, indexVFS, false)
+	db, err := openSQLite(registered.name, options.CacheKiB, indexVFS, readOnly)
 	if err != nil {
 		return nil, errors.Join(fmt.Errorf("open SQLite state repository: %w", err), registered.Close(), indexVFS.drainErrors())
 	}
-	repository := &Repository{db: db, fs: registered, storage: indexVFS, access: storage, identity: identity, name: name}
-	defer func() {
-		if retErr != nil {
-			retErr = errors.Join(retErr, repository.Close())
-		}
-	}()
-	if err := repository.initialize(context.Background(), identity, options.CacheKiB); err != nil {
-		return nil, err
+	repository := &Repository{db: db, fs: registered, storage: indexVFS, identity: identity}
+	if readOnly {
+		err = validateInspectionRepository(context.Background(), repository, identity)
+	} else {
+		err = repository.initialize(context.Background(), identity, options.CacheKiB)
 	}
-	return repository, nil
-}
-
-func openInspectionRepositoryAt(storage storageAccess, identity Identity, options Options, name string) (_ *Repository, retErr error) {
-	if err := validateIdentity(identity); err != nil {
-		return nil, err
-	}
-	if !validGenerationName(name) {
-		return nil, errors.New("state repository generation name is invalid")
-	}
-	if options.CacheKiB == 0 {
-		options.CacheKiB = defaultCacheKiB
-	}
-	if options.CacheKiB < 1 || int64(options.CacheKiB) > maxCacheKiB {
-		return nil, errors.New("SQLite cache target must be between 1 KiB and the supported integer limit")
-	}
-	if err := storage.revalidate(); err != nil {
-		return nil, fmt.Errorf("revalidate volume before state inspection: %w", err)
-	}
-	indexVFS := newIndexVFS(storage)
-	indexVFS.readOnly = true
-	registered, err := registerIndexVFS(indexVFS)
 	if err != nil {
-		return nil, fmt.Errorf("register read-only confined SQLite VFS: %w", err)
-	}
-	db, err := openSQLite(registered.name, "ncsync-"+name, options.CacheKiB, indexVFS, true)
-	if err != nil {
-		return nil, errors.Join(fmt.Errorf("open read-only SQLite state repository: %w", err), registered.Close(), indexVFS.drainErrors())
-	}
-	repository := &Repository{db: db, fs: registered, storage: indexVFS, access: storage, identity: identity, name: name}
-	if err := validateInspectionRepository(context.Background(), repository, identity); err != nil {
 		return nil, errors.Join(err, repository.Close())
 	}
 	return repository, nil
@@ -502,12 +395,9 @@ func validateIdentity(identity Identity) error {
 		"mirror ID": identity.MirrorID, "source URL": identity.SourceURL,
 		"account": identity.Account, "remote root": identity.RemoteRoot,
 	} {
-		if value == "" || len(value) > 16*1024 || strings.IndexByte(value, 0) >= 0 {
+		if value == "" && label != "remote root" || len(value) > 16*1024 || strings.IndexByte(value, 0) >= 0 {
 			return fmt.Errorf("state repository %s is empty or exceeds its supported size", label)
 		}
-	}
-	if identity.Mode != config.StorageModeDirectory {
-		return errors.New("state repository storage mode is invalid")
 	}
 	mirrorID, err := base64.RawURLEncoding.DecodeString(identity.MirrorID)
 	if err != nil || len(mirrorID) != 16 || base64.RawURLEncoding.EncodeToString(mirrorID) != identity.MirrorID {
@@ -594,9 +484,9 @@ func createSchema(ctx context.Context, connection *sql.Conn, identity Identity) 
 		return fmt.Errorf("begin state schema transaction: %w", err)
 	}
 	statements := []string{
-		`CREATE TABLE repository_identity (singleton INTEGER PRIMARY KEY CHECK(singleton=1), storage_mode TEXT NOT NULL CHECK(storage_mode='directory'), mirror_id TEXT NOT NULL, source_url TEXT NOT NULL, account TEXT NOT NULL, remote_root TEXT NOT NULL, policy_version INTEGER NOT NULL, policy_generation INTEGER NOT NULL)`,
+		`CREATE TABLE repository_identity (singleton INTEGER PRIMARY KEY CHECK(singleton=1), mirror_id TEXT NOT NULL, source_url TEXT NOT NULL, account TEXT NOT NULL, remote_root TEXT NOT NULL, policy_version INTEGER NOT NULL, policy_generation INTEGER NOT NULL)`,
 		`CREATE TABLE entries (path TEXT PRIMARY KEY, kind INTEGER NOT NULL CHECK(kind IN (1,2)), remote_id TEXT NOT NULL, validator TEXT NOT NULL, remote_size INTEGER NOT NULL CHECK(remote_size>=0), remote_size_known INTEGER NOT NULL CHECK(remote_size_known IN (0,1)), remote_checksum TEXT NOT NULL, encrypted INTEGER NOT NULL CHECK(encrypted IN (0,1)), modified_ns INTEGER NOT NULL, observed_ns INTEGER NOT NULL, owned INTEGER NOT NULL CHECK(owned IN (0,1)), digest BLOB NOT NULL CHECK(length(digest) IN (0,32))) WITHOUT ROWID`,
-		`CREATE TABLE scans (id INTEGER PRIMARY KEY, prefix TEXT NOT NULL, generation INTEGER NOT NULL, state INTEGER NOT NULL CHECK(state IN (0,1)), cursor TEXT NOT NULL, started_ns INTEGER NOT NULL, completed_ns INTEGER NOT NULL)`,
+		`CREATE TABLE scans (id INTEGER PRIMARY KEY, prefix TEXT NOT NULL, generation INTEGER NOT NULL, state INTEGER NOT NULL CHECK(state IN (0,1)), started_ns INTEGER NOT NULL, completed_ns INTEGER NOT NULL)`,
 		`CREATE INDEX scans_prefix_generation ON scans(prefix,generation,id)`,
 		`CREATE TABLE scan_observations (scan_id INTEGER NOT NULL, path TEXT NOT NULL, kind INTEGER NOT NULL CHECK(kind IN (1,2)), remote_id TEXT NOT NULL, validator TEXT NOT NULL, remote_size INTEGER NOT NULL CHECK(remote_size>=0), remote_size_known INTEGER NOT NULL CHECK(remote_size_known IN (0,1)), remote_checksum TEXT NOT NULL, encrypted INTEGER NOT NULL CHECK(encrypted IN (0,1)), modified_ns INTEGER NOT NULL, observed_ns INTEGER NOT NULL, PRIMARY KEY(scan_id,path)) WITHOUT ROWID`,
 		`CREATE INDEX scan_observations_path ON scan_observations(scan_id,path)`,
@@ -617,8 +507,8 @@ func createSchema(ctx context.Context, connection *sql.Conn, identity Identity) 
 			return errors.Join(fmt.Errorf("create state schema: %w", err), tx.Rollback())
 		}
 	}
-	if _, err := tx.ExecContext(ctx, `INSERT INTO repository_identity(singleton,storage_mode,mirror_id,source_url,account,remote_root,policy_version,policy_generation) VALUES(1,?,?,?,?,?,?,?)`,
-		identity.Mode, identity.MirrorID, identity.SourceURL, identity.Account, identity.RemoteRoot, identity.PolicyVersion, identity.PolicyGeneration); err != nil {
+	if _, err := tx.ExecContext(ctx, `INSERT INTO repository_identity(singleton,mirror_id,source_url,account,remote_root,policy_version,policy_generation) VALUES(1,?,?,?,?,?,?)`,
+		identity.MirrorID, identity.SourceURL, identity.Account, identity.RemoteRoot, identity.PolicyVersion, identity.PolicyGeneration); err != nil {
 		return errors.Join(fmt.Errorf("store repository identity: %w", err), tx.Rollback())
 	}
 	if _, err := tx.ExecContext(ctx, `INSERT INTO absence_policy(singleton,enabled,generation) VALUES(1,0,?)`, identity.PolicyGeneration); err != nil {
@@ -638,13 +528,13 @@ func createSchema(ctx context.Context, connection *sql.Conn, identity Identity) 
 
 func checkIdentity(ctx context.Context, connection *sql.Conn, expected Identity) error {
 	var actual Identity
-	err := connection.QueryRowContext(ctx, `SELECT storage_mode,mirror_id,source_url,account,remote_root,policy_version,policy_generation FROM repository_identity WHERE singleton=1`).Scan(
-		&actual.Mode, &actual.MirrorID, &actual.SourceURL, &actual.Account, &actual.RemoteRoot, &actual.PolicyVersion, &actual.PolicyGeneration)
+	err := connection.QueryRowContext(ctx, `SELECT mirror_id,source_url,account,remote_root,policy_version,policy_generation FROM repository_identity WHERE singleton=1`).Scan(
+		&actual.MirrorID, &actual.SourceURL, &actual.Account, &actual.RemoteRoot, &actual.PolicyVersion, &actual.PolicyGeneration)
 	if err != nil {
 		return fmt.Errorf("read persisted state identity: %w", err)
 	}
-	if actual.Mode != expected.Mode || actual.MirrorID != expected.MirrorID || actual.SourceURL != expected.SourceURL || actual.Account != expected.Account || actual.RemoteRoot != expected.RemoteRoot || actual.PolicyVersion != expected.PolicyVersion {
-		return errors.New("state repository mode, mirror, source, account, root, volume, or policy identity differs")
+	if actual.MirrorID != expected.MirrorID || actual.SourceURL != expected.SourceURL || actual.Account != expected.Account || actual.RemoteRoot != expected.RemoteRoot || actual.PolicyVersion != expected.PolicyVersion {
+		return errors.New("state repository mirror, source, account, root, or policy identity differs")
 	}
 	return nil
 }
@@ -653,9 +543,6 @@ func checkSchema(ctx context.Context, connection *sql.Conn) error {
 	var tableCount, indexCount int
 	if _, err := connection.ExecContext(ctx, `SELECT last_progress_ns FROM checkpoints LIMIT 0`); err != nil {
 		return fmt.Errorf("verify durable checkpoint progress timestamp: %w", err)
-	}
-	if _, err := connection.ExecContext(ctx, `SELECT storage_mode FROM repository_identity LIMIT 0`); err != nil {
-		return fmt.Errorf("verify repository identity: %w", err)
 	}
 	if err := connection.QueryRowContext(ctx, `SELECT count(*) FROM sqlite_schema WHERE type='table' AND name IN ('repository_identity','entries','scans','scan_observations','work','absence_candidates','absence_policy','checkpoints','intents','audit_progress','audit_repairs')`).Scan(&tableCount); err != nil {
 		return fmt.Errorf("verify state repository tables: %w", err)
@@ -689,18 +576,6 @@ func checkSchema(ctx context.Context, connection *sql.Conn) error {
 
 // Identity returns the immutable enrollment identity bound to this repository.
 func (r *Repository) Identity() Identity { return r.identity }
-
-// PolicyGeneration reports the last generation persisted with the mirror's
-// current identity. A changed generation is left for reconciliation owners to
-// invalidate transactionally; it does not make the source/volume identity wrong.
-func (r *Repository) PolicyGeneration(ctx context.Context) (int64, error) {
-	var generation int64
-	err := r.db.QueryRowContext(ctx, `SELECT policy_generation FROM repository_identity WHERE singleton=1`).Scan(&generation)
-	if err != nil {
-		return 0, errors.Join(fmt.Errorf("read persisted policy generation: %w", err), r.storage.drainErrors())
-	}
-	return generation, r.storage.drainErrors()
-}
 
 // ConfigureAbsencePolicy invalidates all prior deletion evidence when deletion
 // is toggled or the effective policy generation changes. Disabled policy always
@@ -778,40 +653,6 @@ func (r *Repository) withTx(ctx context.Context, operation func(*sql.Tx) error) 
 		return errors.Join(fmt.Errorf("commit state transaction: %w", err), r.storage.drainErrors())
 	}
 	return r.storage.drainErrors()
-}
-
-// PutEntry transactionally stores one validated observation/ownership record.
-func (r *Repository) PutEntry(ctx context.Context, entry Entry) error {
-	return r.PutEntries(ctx, []Entry{entry})
-}
-
-// PutEntries writes one bounded batch in a single transaction. Batches above
-// 256 rows are rejected instead of retaining caller-sized work in the store.
-func (r *Repository) PutEntries(ctx context.Context, entries []Entry) error {
-	if len(entries) == 0 || len(entries) > maxPageSize {
-		return fmt.Errorf("state batch must contain between 1 and %d records", maxPageSize)
-	}
-	for _, entry := range entries {
-		if err := validateEntry(entry); err != nil {
-			return err
-		}
-	}
-	return r.withTx(ctx, func(tx *sql.Tx) error {
-		for _, entry := range entries {
-			owned := 0
-			if entry.Owned {
-				owned = 1
-			}
-			known := remoteSizeKnownInt(entry)
-			digest := nonNilBytes(entry.Digest)
-			_, err := tx.ExecContext(ctx, `INSERT INTO entries(path,kind,remote_id,validator,remote_size,remote_size_known,remote_checksum,encrypted,modified_ns,observed_ns,owned,digest) VALUES(?,?,?,?,?,?,?,?,?,?,?,?) ON CONFLICT(path) DO UPDATE SET kind=excluded.kind,remote_id=excluded.remote_id,validator=excluded.validator,remote_size=excluded.remote_size,remote_size_known=excluded.remote_size_known,remote_checksum=excluded.remote_checksum,encrypted=excluded.encrypted,modified_ns=excluded.modified_ns,observed_ns=excluded.observed_ns,owned=excluded.owned,digest=excluded.digest`,
-				entry.Path, entry.Kind, entry.RemoteID, entry.Validator, entry.RemoteSize, known, entry.RemoteChecksum, boolToInt(entry.Encrypted), entry.ModifiedUnixNano, entry.ObservedUnixNano, owned, digest)
-			if err != nil {
-				return fmt.Errorf("store entry observation: %w", err)
-			}
-		}
-		return nil
-	})
 }
 
 func remoteSizeKnownInt(entry Entry) int {
@@ -1027,22 +868,6 @@ func boundedPageSize(limit int) int {
 	return limit
 }
 
-func (r *Repository) BeginScan(ctx context.Context, scan Scan) error {
-	if err := validatePath(scan.Prefix); err != nil {
-		return err
-	}
-	if scan.ID < 1 || scan.Generation < 1 || scan.StartedNS < 0 || len(scan.Cursor) > 4096 {
-		return errors.New("scan generation or cursor is invalid")
-	}
-	return r.withTx(ctx, func(tx *sql.Tx) error {
-		_, err := tx.ExecContext(ctx, `INSERT INTO scans(id,prefix,generation,state,cursor,started_ns,completed_ns) VALUES(?,?,?,0,?,?,0)`, scan.ID, scan.Prefix, scan.Generation, scan.Cursor, scan.StartedNS)
-		if err != nil {
-			return fmt.Errorf("begin provisional scan: %w", err)
-		}
-		return nil
-	})
-}
-
 // StartScan allocates a durable scan ID and monotonically increasing generation
 // for prefix. A prior incomplete scan for that prefix is restarted in place
 // after its provisional observations are discarded; it never represented
@@ -1068,7 +893,7 @@ func (r *Repository) StartScan(ctx context.Context, prefix string, startedNS int
 			if _, err := tx.ExecContext(ctx, `DELETE FROM scan_observations WHERE scan_id=?`, scan.ID); err != nil {
 				return fmt.Errorf("discard prior provisional scan observations: %w", err)
 			}
-			if _, err := tx.ExecContext(ctx, `UPDATE scans SET generation=?,cursor='',started_ns=?,completed_ns=0 WHERE id=? AND state=0`, scan.Generation, scan.StartedNS, scan.ID); err != nil {
+			if _, err := tx.ExecContext(ctx, `UPDATE scans SET generation=?,started_ns=?,completed_ns=0 WHERE id=? AND state=0`, scan.Generation, scan.StartedNS, scan.ID); err != nil {
 				return fmt.Errorf("restart incomplete scan generation: %w", err)
 			}
 			return nil
@@ -1079,64 +904,12 @@ func (r *Repository) StartScan(ctx context.Context, prefix string, startedNS int
 		if err := tx.QueryRowContext(ctx, `SELECT COALESCE(MAX(id),0)+1 FROM scans`).Scan(&scan.ID); err != nil {
 			return fmt.Errorf("allocate scan ID: %w", err)
 		}
-		if _, err := tx.ExecContext(ctx, `INSERT INTO scans(id,prefix,generation,state,cursor,started_ns,completed_ns) VALUES(?,?,?,0,'',?,0)`, scan.ID, scan.Prefix, scan.Generation, scan.StartedNS); err != nil {
+		if _, err := tx.ExecContext(ctx, `INSERT INTO scans(id,prefix,generation,state,started_ns,completed_ns) VALUES(?,?,?,0,?,0)`, scan.ID, scan.Prefix, scan.Generation, scan.StartedNS); err != nil {
 			return fmt.Errorf("begin durable scan generation: %w", err)
 		}
 		return nil
 	})
 	return scan, err
-}
-
-func (r *Repository) CompleteScan(ctx context.Context, id, completedNS int64) error {
-	if id < 1 || completedNS < 0 {
-		return errors.New("scan ID or completion time is invalid")
-	}
-	return r.withTx(ctx, func(tx *sql.Tx) error {
-		result, err := tx.ExecContext(ctx, `UPDATE scans SET state=1,completed_ns=? WHERE id=? AND state=0`, completedNS, id)
-		if err != nil {
-			return fmt.Errorf("complete provisional scan: %w", err)
-		}
-		if count, err := result.RowsAffected(); err != nil || count != 1 {
-			return errors.Join(errors.New("provisional scan does not exist or is already complete"), err)
-		}
-		return nil
-	})
-}
-
-func (r *Repository) UpdateScanProgress(ctx context.Context, id int64, cursor string) error {
-	if id < 1 || len(cursor) > 4096 {
-		return errors.New("scan ID or cursor is invalid")
-	}
-	return r.withTx(ctx, func(tx *sql.Tx) error {
-		result, err := tx.ExecContext(ctx, `UPDATE scans SET cursor=? WHERE id=? AND state=0`, cursor, id)
-		if err != nil {
-			return fmt.Errorf("update provisional scan cursor: %w", err)
-		}
-		if count, err := result.RowsAffected(); err != nil || count != 1 {
-			return errors.Join(errors.New("provisional scan does not exist or is complete"), err)
-		}
-		return nil
-	})
-}
-
-func (r *Repository) PutScanObservation(ctx context.Context, observation ScanObservation) error {
-	if observation.ScanID < 1 {
-		return errors.New("scan observation ID is invalid")
-	}
-	if err := validateEntry(observation.Entry); err != nil {
-		return err
-	}
-	entry := observation.Entry
-	return r.withTx(ctx, func(tx *sql.Tx) error {
-		result, err := tx.ExecContext(ctx, `INSERT INTO scan_observations(scan_id,path,kind,remote_id,validator,remote_size,remote_size_known,remote_checksum,encrypted,modified_ns,observed_ns) SELECT ?,?,?,?,?,?,?,?,?,?,? WHERE EXISTS(SELECT 1 FROM scans WHERE id=? AND state=0) ON CONFLICT(scan_id,path) DO UPDATE SET kind=excluded.kind,remote_id=excluded.remote_id,validator=excluded.validator,remote_size=excluded.remote_size,remote_size_known=excluded.remote_size_known,remote_checksum=excluded.remote_checksum,encrypted=excluded.encrypted,modified_ns=excluded.modified_ns,observed_ns=excluded.observed_ns`, observation.ScanID, entry.Path, entry.Kind, entry.RemoteID, entry.Validator, entry.RemoteSize, remoteSizeKnownInt(entry), entry.RemoteChecksum, boolToInt(entry.Encrypted), entry.ModifiedUnixNano, entry.ObservedUnixNano, observation.ScanID)
-		if err != nil {
-			return fmt.Errorf("store provisional scan observation: %w", err)
-		}
-		if count, err := result.RowsAffected(); err != nil || count != 1 {
-			return errors.Join(errors.New("scan observation requires an open provisional scan"), err)
-		}
-		return nil
-	})
 }
 
 // PutScanObservations stores a bounded batch in one transaction. Observations
@@ -1706,39 +1479,6 @@ func (r *Repository) HasWorkState(ctx context.Context, workState int) (bool, err
 	return true, r.storage.drainErrors()
 }
 
-func (r *Repository) ScanObservationsPage(ctx context.Context, scanID int64, after *string, limit int) ([]ScanObservation, error) {
-	if scanID < 1 {
-		return nil, errors.New("scan observation ID is invalid")
-	}
-	limit = boundedPageSize(limit)
-	query := `SELECT scan_id,path,kind,remote_id,validator,remote_size,remote_size_known,remote_checksum,encrypted,modified_ns,observed_ns FROM scan_observations WHERE scan_id=? ORDER BY path LIMIT ?`
-	arguments := []any{scanID, limit}
-	if after != nil {
-		if err := validatePath(*after); err != nil {
-			return nil, err
-		}
-		query = `SELECT scan_id,path,kind,remote_id,validator,remote_size,remote_size_known,remote_checksum,encrypted,modified_ns,observed_ns FROM scan_observations WHERE scan_id=? AND path>? ORDER BY path LIMIT ?`
-		arguments = []any{scanID, *after, limit}
-	}
-	rows, err := r.db.QueryContext(ctx, query, arguments...)
-	if err != nil {
-		return nil, errors.Join(fmt.Errorf("query provisional scan observations: %w", err), r.storage.drainErrors())
-	}
-	observations := make([]ScanObservation, 0, limit)
-	for rows.Next() {
-		var observation ScanObservation
-		var known int
-		var encrypted int
-		if err := rows.Scan(&observation.ScanID, &observation.Entry.Path, &observation.Entry.Kind, &observation.Entry.RemoteID, &observation.Entry.Validator, &observation.Entry.RemoteSize, &known, &observation.Entry.RemoteChecksum, &encrypted, &observation.Entry.ModifiedUnixNano, &observation.Entry.ObservedUnixNano); err != nil {
-			return nil, errors.Join(fmt.Errorf("scan provisional observation page: %w", err), rows.Close(), r.storage.drainErrors())
-		}
-		observation.Entry.RemoteSizeKnown = known != 0
-		observation.Entry.Encrypted = encrypted != 0
-		observations = append(observations, observation)
-	}
-	return observations, errors.Join(rows.Err(), rows.Close(), r.storage.drainErrors())
-}
-
 func (r *Repository) GetScan(ctx context.Context, id int64) (Scan, bool, error) {
 	if id < 1 {
 		return Scan{}, false, errors.New("scan ID is invalid")
@@ -1746,8 +1486,8 @@ func (r *Repository) GetScan(ctx context.Context, id int64) (Scan, bool, error) 
 	var scan Scan
 	var state int
 	var completedNS int64
-	err := r.db.QueryRowContext(ctx, `SELECT id,prefix,generation,state,cursor,started_ns,completed_ns FROM scans WHERE id=?`, id).Scan(
-		&scan.ID, &scan.Prefix, &scan.Generation, &state, &scan.Cursor, &scan.StartedNS, &completedNS)
+	err := r.db.QueryRowContext(ctx, `SELECT id,prefix,generation,state,started_ns,completed_ns FROM scans WHERE id=?`, id).Scan(
+		&scan.ID, &scan.Prefix, &scan.Generation, &state, &scan.StartedNS, &completedNS)
 	if errors.Is(err, sql.ErrNoRows) {
 		return Scan{}, false, r.storage.drainErrors()
 	}
@@ -1820,31 +1560,6 @@ func (r *Repository) DueWork(ctx context.Context, state int, nowNS int64, after 
 	return workItems, errors.Join(rows.Err(), rows.Close(), r.storage.drainErrors())
 }
 
-func (r *Repository) PutAbsenceCandidate(ctx context.Context, candidate AbsenceCandidate) error {
-	if err := validatePath(candidate.Path); err != nil {
-		return err
-	}
-	if candidate.ScanID < 1 || candidate.FirstSeenNS < 0 || candidate.LastSeenNS < candidate.FirstSeenNS || candidate.Observations < 1 || candidate.PolicyGeneration < 0 {
-		return errors.New("absence candidate fields are invalid")
-	}
-	if candidate.DeleteAfterNS == 0 {
-		candidate.DeleteAfterNS = addDurationSaturated(candidate.FirstSeenNS, normalAbsenceGrace)
-	}
-	if candidate.DeleteAfterNS < candidate.FirstSeenNS {
-		return errors.New("absence candidate deadline is invalid")
-	}
-	return r.withTx(ctx, func(tx *sql.Tx) error {
-		result, err := tx.ExecContext(ctx, `INSERT INTO absence_candidates(path,scan_id,first_seen_ns,last_seen_ns,observations,policy_generation,bulk_hold,delete_after_ns) SELECT ?,?,?,?,?,?,?,? WHERE EXISTS(SELECT 1 FROM scans WHERE id=? AND state=1) ON CONFLICT(path) DO UPDATE SET scan_id=excluded.scan_id,first_seen_ns=excluded.first_seen_ns,last_seen_ns=excluded.last_seen_ns,observations=excluded.observations,policy_generation=excluded.policy_generation,bulk_hold=excluded.bulk_hold,delete_after_ns=excluded.delete_after_ns`, candidate.Path, candidate.ScanID, candidate.FirstSeenNS, candidate.LastSeenNS, candidate.Observations, candidate.PolicyGeneration, boolToInt(candidate.BulkHold), candidate.DeleteAfterNS, candidate.ScanID)
-		if err != nil {
-			return fmt.Errorf("store absence candidate: %w", err)
-		}
-		if count, err := result.RowsAffected(); err != nil || count != 1 {
-			return errors.Join(errors.New("absence candidate requires a completed scan"), err)
-		}
-		return nil
-	})
-}
-
 func (r *Repository) GetAbsenceCandidate(ctx context.Context, path string) (AbsenceCandidate, bool, error) {
 	if err := validatePath(path); err != nil {
 		return AbsenceCandidate{}, false, err
@@ -1910,20 +1625,6 @@ func (r *Repository) ExcludedWorkCount(ctx context.Context) (int64, error) {
 		return 0, errors.Join(fmt.Errorf("count excluded reconciliation work: %w", err), r.storage.drainErrors())
 	}
 	return count, r.storage.drainErrors()
-}
-
-func (r *Repository) PutCheckpoint(ctx context.Context, checkpoint Checkpoint) error {
-	if err := validateCheckpoint(checkpoint); err != nil {
-		return err
-	}
-	nowNS := time.Now().UnixNano()
-	return r.withTx(ctx, func(tx *sql.Tx) error {
-		_, err := tx.ExecContext(ctx, `INSERT INTO checkpoints(path,source_identity,validator,byte_offset,digest,artifact_ref,last_progress_ns) VALUES(?,?,?,?,?,?,?) ON CONFLICT(path) DO UPDATE SET source_identity=excluded.source_identity,validator=excluded.validator,byte_offset=excluded.byte_offset,digest=excluded.digest,artifact_ref=excluded.artifact_ref,last_progress_ns=MAX(checkpoints.last_progress_ns,excluded.last_progress_ns)`, checkpoint.Path, checkpoint.SourceIdentity, checkpoint.Validator, checkpoint.Offset, nonNilBytes(checkpoint.Digest), checkpoint.ArtifactRef, nowNS)
-		if err != nil {
-			return fmt.Errorf("store checkpoint reference: %w", err)
-		}
-		return nil
-	})
 }
 
 // CreateCheckpoint adds an artifact ownership reference without replacing an
@@ -2029,34 +1730,6 @@ func (r *Repository) HasCheckpointArtifact(ctx context.Context, artifactRef stri
 	return true, r.storage.drainErrors()
 }
 
-// CheckpointsPage returns bounded checkpoint/artifact ownership references in
-// path order. The exclusive cursor supports restartable orphan inspection.
-func (r *Repository) CheckpointsPage(ctx context.Context, after *string, limit int) ([]Checkpoint, error) {
-	limit = boundedPageSize(limit)
-	query := `SELECT path,source_identity,validator,byte_offset,digest,artifact_ref,last_progress_ns FROM checkpoints ORDER BY path LIMIT ?`
-	arguments := []any{limit}
-	if after != nil {
-		if err := validatePath(*after); err != nil {
-			return nil, err
-		}
-		query = `SELECT path,source_identity,validator,byte_offset,digest,artifact_ref,last_progress_ns FROM checkpoints WHERE path>? ORDER BY path LIMIT ?`
-		arguments = []any{*after, limit}
-	}
-	rows, err := r.db.QueryContext(ctx, query, arguments...)
-	if err != nil {
-		return nil, errors.Join(fmt.Errorf("query checkpoint page: %w", err), r.storage.drainErrors())
-	}
-	checkpoints := make([]Checkpoint, 0, limit)
-	for rows.Next() {
-		var checkpoint Checkpoint
-		if err := rows.Scan(&checkpoint.Path, &checkpoint.SourceIdentity, &checkpoint.Validator, &checkpoint.Offset, &checkpoint.Digest, &checkpoint.ArtifactRef, &checkpoint.ProgressUnixNS); err != nil {
-			return nil, errors.Join(fmt.Errorf("scan checkpoint page: %w", err), rows.Close(), r.storage.drainErrors())
-		}
-		checkpoints = append(checkpoints, checkpoint)
-	}
-	return checkpoints, errors.Join(rows.Err(), rows.Close(), r.storage.drainErrors())
-}
-
 // ReclaimableCheckpointsPage returns a bounded, path-ordered page whose durable
 // progress timestamp is no newer than cutoffNS. The returned cursor can be
 // persisted only after each corresponding reclamation decision is durable.
@@ -2124,10 +1797,6 @@ func (r *Repository) DeleteAbandonedCheckpoint(ctx context.Context, checkpoint C
 		return nil
 	})
 	return deleted, err
-}
-
-func (r *Repository) PutIntent(ctx context.Context, intent Intent) error {
-	return r.CreateIntent(ctx, intent)
 }
 
 // CreateIntent durably inserts a new intent without replacing an existing

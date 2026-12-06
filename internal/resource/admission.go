@@ -9,7 +9,6 @@ import (
 	"math"
 	"net"
 	"sync"
-	"sync/atomic"
 	"time"
 
 	"golang.org/x/sync/semaphore"
@@ -56,9 +55,6 @@ type Plan struct {
 	CacheTargetBytes      int64
 	CPUs                  float64
 	Workers               int64
-	DownloadWorkers       int64
-	ListingWorkers        int64
-	Queue                 int64
 	Descriptors           int64
 	Requests              int64
 	DataRequests          int64
@@ -174,9 +170,6 @@ func Derive(requested Requested, host Host) (Plan, error) {
 		CacheTargetBytes:      budget / 64,
 		CPUs:                  cpu,
 		Workers:               workers,
-		DownloadWorkers:       downloads,
-		ListingWorkers:        listings,
-		Queue:                 max(1, workers*2),
 		Descriptors:           fdAvailable,
 		Requests:              requests,
 		DataRequests:          dataRequests,
@@ -205,7 +198,6 @@ type Class uint8
 
 const (
 	Worker Class = iota
-	Queue
 	Descriptor
 	Memory
 	StagingByte
@@ -222,12 +214,11 @@ type Admission struct {
 	pools        map[Class]*semaphore.Weighted
 	limiter      *priorityLimiter
 	auditLimiter *rate.Limiter
-	throttle     atomic.Int64
 }
 
 func NewAdmission(plan Plan) *Admission {
 	limits := map[Class]int64{
-		Worker: plan.Workers, Queue: plan.Queue, Descriptor: plan.Descriptors,
+		Worker: plan.Workers, Descriptor: plan.Descriptors,
 		Memory: plan.MemoryReservations, StagingByte: plan.StagingBytes,
 		StagingInode: plan.StagingInodes, Request: plan.DataRequests,
 		ControlRequest: min(int64(1), plan.Requests), Socket: plan.Sockets,
@@ -313,8 +304,6 @@ func poolSize(plan Plan, class Class) int64 {
 	switch class {
 	case Worker:
 		return plan.Workers
-	case Queue:
-		return plan.Queue
 	case Descriptor:
 		return plan.Descriptors
 	case Memory:
@@ -347,7 +336,7 @@ func (a *Admission) AcquireDataRequest(ctx context.Context) (func(), error) {
 
 // WaitNetwork accounts application payload bytes in the shared aggregate
 // bucket. The bucket is unlimited when no rate was configured. Waits observe
-// cancellation and their duration is exposed for status/diagnostics.
+// cancellation and are reported as external worker waits.
 func (a *Admission) WaitNetwork(ctx context.Context, n int64) error {
 	return a.waitAggregate(ctx, n, false)
 }
@@ -366,13 +355,9 @@ func (a *Admission) waitAggregate(ctx context.Context, n int64, audit bool) erro
 	if n <= 0 || a.limiter == nil {
 		return nil
 	}
-	started := time.Now()
 	endWait := diagnostics.Waiting(ctx)
 	err := a.limiter.wait(ctx, n, audit)
 	endWait()
-	if elapsed := time.Since(started); elapsed > 0 {
-		a.throttle.Add(int64(elapsed))
-	}
 	return err
 }
 
@@ -382,13 +367,9 @@ func (a *Admission) waitAuditLimit(ctx context.Context, n int64) error {
 	}
 	for n > 0 {
 		chunk := min(int64(maxRateBurst), n)
-		started := time.Now()
 		endWait := diagnostics.Waiting(ctx)
 		err := a.auditLimiter.WaitN(ctx, int(chunk))
 		endWait()
-		if elapsed := time.Since(started); elapsed > 0 {
-			a.throttle.Add(int64(elapsed))
-		}
 		if err != nil {
 			return err
 		}
@@ -396,9 +377,6 @@ func (a *Admission) waitAuditLimit(ctx context.Context, n int64) error {
 	}
 	return nil
 }
-
-// Throttled returns total time spent waiting for the aggregate network bucket.
-func (a *Admission) Throttled() time.Duration { return time.Duration(a.throttle.Load()) }
 
 // TrackDialContext admits one connection attempt and retains both socket and
 // descriptor permits until its connection is closed. A failed or canceled dial
