@@ -1,0 +1,17 @@
+name: Tests
+
+# PR #1 uses this branch in the upstream repository. Do not use PR events:
+# a fork must not trigger workflows in the upstream repository.
+on:
+  push:
+    branches:
+      - init
+
+permissions: {}
+
+jobs:
+  tests:
+    if: github.repository == 'eastata/ncsync'
+    runs-on: ubuntu-latest
+    steps:
+      - run: echo "Hello, world!"
