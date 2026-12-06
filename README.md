@@ -5,6 +5,14 @@ low-bandwidth links. It never uploads local changes. Remote deletions are
 disabled by default; when enabled, removal follows a persisted confirmation
 policy. A mirror is not a versioned or immutable backup.
 
+The goals are low CPU, memory and bandwidth use and maintenance-free routine
+operation after provisioning. Production support targets **Linux ARM64 only**.
+See [requirements and implementation assessments](docs/requirements.md) for the
+default (1 GiB), minimal (256 MiB) and max (uncapped) resource test profiles and
+remaining gaps. These envelopes are not yet validated, and uncapped memory is
+not implemented. Maintenance-free does not mean automatic recovery from failed
+hardware or corrupt state.
+
 ## Commands and behavior
 
 The Linux runtime uses a bounded persistent reconciler, verified streaming
@@ -192,7 +200,7 @@ deleted or adopted without verification.
 Build the Linux image and run configuration validation:
 
 ```bash
-docker buildx build --load -t ncsync:local .
+docker buildx build --platform linux/arm64 --load -t ncsync:local .
 docker run --rm --read-only --env-file .env \
   --mount type=bind,src="$(pwd)/ncsync.json",dst=/etc/ncsync/ncsync.json,readonly \
   ncsync:local check --config /etc/ncsync/ncsync.json

@@ -12,3 +12,8 @@
 4. Do not expose credentials or destructive commands in examples or output.
    Use isolated test data, preserve user data and state, and explain any
    meaningful verification limitations in the final report.
+5. Follow the [test policy](coding-standards.md#tests-and-checks): after each
+   change run vet, lint and only the relevant unit tests; use the Compose stack
+   only when a change spans components and needs functional coverage. Run the
+   full suite when a milestone or refactoring/feature cycle is complete, and
+   keep CI configured for the full suite.

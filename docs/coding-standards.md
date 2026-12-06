@@ -28,18 +28,32 @@ the current implementation already satisfies them.
 
 ## Tests and checks
 
-- Add focused tests for meaningful behavior and regressions with each functional
-  change. Cover failure/recovery, cancellation, concurrency and crash/restart
-  boundaries when relevant; test externally visible guarantees rather than
-  restating implementation details. Keep tests deterministic, isolated and
-  independent of real credentials or external services.
-- Run `go vet ./...`, `golangci-lint run ./...` and `go test -race ./...` after
-  every delivered change, including documentation. Run targeted integration or
-  platform checks when the change warrants them. Report unavailable tools,
-  failures and unrun checks accurately; do not silently skip them. Run focused,
-  likely-to-fail checks first, and do not repeat an identical successful check
-  on the same tree and environment in one session. A focused check does not
-  replace a required common gate.
+- Keep test categories distinct:
+  - **Unit tests** exercise relevant functions or packages only. They should
+    be fast, deterministic and require no Docker Compose stack or extra
+    services/environment. Run them with `go test` on only the affected package
+    paths.
+  - **Functional tests** verify behavior across components and may require the
+    Docker Compose stack and additional scripts. Keep a single ordered list of
+    functional test commands/scenarios in
+    [integration testing](integration.md), ordered to minimize total runtime
+    and avoid testing the same behavior more than once.
+- Add focused tests for meaningful behavior and regressions with each
+  functional code change. Cover failure/recovery, cancellation, concurrency and
+  crash/restart boundaries when relevant; test externally visible guarantees
+  rather than restating implementation details.
+- After any change, run `go vet ./...`, `golangci-lint run ./...` and only the
+  unit tests relevant to that change. Do not run the Compose stack for an
+  isolated change; run the functional suite when a change affects multiple
+  components and needs integration coverage.
+- After committing work as done for a milestone, refactoring cycle or feature
+  implementation, run the full test suite: all unit tests and the complete
+  functional suite. GitHub Actions must run vet, lint, all unit tests and the
+  full integration/functional suite.
+- Run focused, likely-to-fail checks first. Do not repeat an identical
+  successful check on the same tree and environment in one session. Report
+  unavailable tools, failures and unrun checks accurately; do not silently skip
+  them.
 - Maintain a Docker Compose stack in the project **for development and
   integration testing only**, runnable on macOS with Docker Desktop. It should
   provide an isolated, reproducible Nextcloud test environment and ncsync,

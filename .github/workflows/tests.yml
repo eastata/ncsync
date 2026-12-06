@@ -42,5 +42,3 @@ jobs:
           docker version
       - name: Measure current default race suite
         run: /usr/bin/time -v go test -count=1 -race -v ./...
-      - name: Measure directory storage primitives
-        run: /usr/bin/time -v ./scripts/step12-primitives.sh
