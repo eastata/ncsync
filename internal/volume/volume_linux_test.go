@@ -325,8 +325,9 @@ func TestCheckOnOrdinaryDirectoryRejectsBeforeCreatingAnything(t *testing.T) {
 }
 
 func TestDescriptorBindingIncludesRemoteSourceAndMount(t *testing.T) {
-	mounted := mountInfo{id: 7, major: 8, minor: 17, root: "/", point: "/srv/ncsync", fstype: "ext4", source: "/dev/disk/by-uuid/example"}
-	generation := loadVolumeTestGeneration(t, "/srv/ncsync", identityForMount(mounted), "alice")
+	root := t.TempDir()
+	mounted := mountInfo{id: 7, major: 8, minor: 17, root: "/", point: root, fstype: "ext4", source: "/dev/disk/by-uuid/example"}
+	generation := loadVolumeTestGeneration(t, root, identityForMount(mounted), "alice")
 	d, err := newDescriptor(generation, mounted)
 	if err != nil {
 		t.Fatal(err)
@@ -334,7 +335,7 @@ func TestDescriptorBindingIncludesRemoteSourceAndMount(t *testing.T) {
 	if !descriptorMatches(d, generation, mounted) {
 		t.Fatal("descriptor did not match its source and mount")
 	}
-	changedSource := loadVolumeTestGeneration(t, "/srv/ncsync", identityForMount(mounted), "mallory")
+	changedSource := loadVolumeTestGeneration(t, root, identityForMount(mounted), "mallory")
 	if descriptorMatches(d, changedSource, mounted) {
 		t.Fatal("descriptor accepted a different remote account")
 	}
