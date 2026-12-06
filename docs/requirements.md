@@ -504,10 +504,11 @@ Do not present a design target as demonstrated support.
 
 Dedicated mode currently remains implemented and its product contracts above
 remain unchanged; its future decommissioning is planned, not implemented.
-For the active test-suite refactoring, scenarios that require a real filesystem
-root mount specifically for dedicated (full-access disk) mode are not required
-test or CI gates. Record those cases and profiles as excluded by this policy,
-not passed, and do not claim their real-mount behavior was verified.
+For the interrupted [test-suite refactoring](archive/test-suite-refactoring/README.md),
+the user excluded scenarios requiring a real filesystem root mount specifically
+for dedicated (full-access disk) mode from that plan's required test or CI
+gates. Those exclusions are historical, not passes or evidence that real-mount
+behavior was verified.
 
 Keep applicable deterministic dedicated-mode checks that do not require a real
 root mount. Preserve required directory-mode, non-root permission, storage

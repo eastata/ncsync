@@ -1,5 +1,8 @@
 # Refactor 1.1 case and profile inventory (working ledger)
 
+**Archived snapshot:** this incomplete inventory belongs to an interrupted
+refactoring, not an active plan. See the [archive overview](README.md).
+
 Snapshot from the current tracked tree, generated on 2026-12-05 with Go 1.27.4. The table enumerates top-level Test/Benchmark/Example/Fuzz declarations in all tracked `*_test.go` files (44 files / 286 declarations). It is a **candidate mapping**, not a closed acceptance matrix: requirement references are source-family-level starting points; the exact assertion/subtest/helper semantics, runtime skip conditions, and final leaf assignments still require review. Go helper-process tests are explicitly marked parent-only where identified. Per-test commands are selectors, not proof that an environment/profile was available or passed.
 
 `test-fast`, `test-functional`, `test-image`, `test-reliability` and `test-integration-other` are proposed plan leaves, not implemented commands yet. Do not run the inventory selectors as an aggregate; subtests/helpers and environment profiles can make individual top-level selectors incomplete.

@@ -1,7 +1,10 @@
 # Test suite refactoring progress
 
-Active plan: [test suite refactoring](refactor.md). Historical work remains in
-`docs/archive/`. This record governs the next eligible ID.
+**Interrupted and archived:** the user stopped the approach because its
+complexity kept increasing without a corresponding need. No ID is eligible for
+execution; the summary and table below preserve the state at interruption, not
+current instructions. See the [archive overview](README.md) and
+[historical plan](refactor.md).
 
 ## Short summary
 

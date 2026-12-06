@@ -1,8 +1,10 @@
 # Test suite refactoring plan
 
-Status: **in progress**; see `refactor-progress.md`. This plan is the sole active
-plan for `refactor-orchestrator`. It does not itself change current test commands or
-claim that the target suite exists. Historical plans remain in `archive/`.
+Status: **interrupted and archived**. The user stopped this approach because its
+complexity kept increasing without a corresponding need. It is not an active
+plan or authorization to continue; the text below is historical. See the
+[archive overview](README.md) and [progress snapshot](refactor-progress.md).
+The proposed test groups were not implemented.
 
 ## 1. Goal and review
 

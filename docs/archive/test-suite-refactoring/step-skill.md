@@ -1,12 +1,15 @@
 ---
 name: refactor-step
-description: Execute one selected step of the active test suite refactoring plan.
+description: Historical test-suite refactoring worker; the plan is interrupted.
 ---
 
 # One refactoring step, one round
 
-The active test suite plan is `docs/refactor.md`; refactoring 2 is complete and
-archived in `docs/archive/refactoring-2/`.
+**Stop:** the test-suite refactoring has been interrupted by user decision.
+There is no active plan or eligible step. Do not execute a historical card or
+resume a checkpoint. The archive is `docs/archive/test-suite-refactoring/`.
+A new approach requires an explicit user request and a new plan. The
+instructions below are historical.
 
 Use this for one explicitly selected execution ID, not a stage or the whole
 plan. If no unambiguous ID was provided, ask for it or report the ambiguity to

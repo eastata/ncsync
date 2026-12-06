@@ -1,16 +1,15 @@
 ---
 name: refactor-orchestrator
-description: Orchestrate the active test suite refactoring plan one verified step at a time.
+description: Historical test-suite refactoring orchestrator; the plan is interrupted.
 ---
 
 # Refactoring orchestrator
 
-The active test suite plan is `docs/refactor.md`; its durable progress is
-`docs/refactor-progress.md`. Refactoring 2 is complete and remains archived in
-`docs/archive/refactoring-2/`; never treat its steps as active.
-Verify recorded gate evidence rather than rerunning the worker's checks; stop if
-required evidence is missing or inconsistent. The planned test commands are not
-available until their implementing cards pass.
+**Stop:** the test-suite refactoring has been interrupted by user decision.
+There is no active plan or eligible step. Do not run this workflow or delegate
+work against its historical checkpoints. The archived plan and evidence are in
+`docs/archive/test-suite-refactoring/`. A new approach requires an explicit user
+request and a new plan. The instructions below are historical.
 
 Use only when the user explicitly asks to orchestrate the refactoring plan.
 That request authorizes this session to invoke successive eligible IDs; it does

@@ -1,5 +1,9 @@
 # Refactor step 1.1 — Inventory and baseline
 
+**Archived snapshot:** the refactoring was interrupted by user decision. The
+status, checkpoints and paths below describe the prior state and do not
+authorize further work. See the [archive overview](README.md).
+
 ## Status and scope
 
 - **ID:** 1.1 — inventory, measurements and requirement/evidence matrix.
