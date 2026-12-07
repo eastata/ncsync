@@ -1,1 +1,3 @@
 title: ncsync documentation
+exclude:
+  - wrangler.toml
