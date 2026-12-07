@@ -67,6 +67,25 @@ applicable categories and engineering gates.
 - **WHEN** a task includes Linux-only storage regression tests on a non-Linux host
 - **THEN** the task declares `linux-storage` and `linux`, and the supervisor requires actual Linux execution rather than counting excluded tests or requiring a Compose stack.
 
+### Requirement: Final documentation reconciliation
+Every proposed change SHALL end its implementation task list with a bounded
+documentation reconciliation task that compares the proposal and implemented
+changes with `docs/`, updates affected guides or records why no edit is needed,
+and builds and checks the site. Final-tree validation SHALL repeat the site check
+on the completed tree. Planning and review SHALL block if the task is missing.
+
+#### Scenario: A change has no user-visible documentation impact
+- **WHEN** the final task finds no affected guide
+- **THEN** it records the comparison and reason without unnecessary edits and still runs the site check.
+
+#### Scenario: Site tooling is unavailable
+- **WHEN** the site or its required toolchain is unavailable
+- **THEN** implementation or final validation reports blocked rather than skipping the task or treating the build as passed.
+
+#### Scenario: A started plan predates this requirement
+- **WHEN** adding the final task changes an already-started execution's approved task list
+- **THEN** the supervisor preserves its journal and stops for replanning and human reconciliation rather than silently resetting or bypassing the execution controls.
+
 ### Requirement: Isolated bounded workers
 The supervisor SHALL implement no code and launch only fresh Luna `ops-task`
 children sequentially, with one narrow approved task prompt each. Workers SHALL
@@ -83,12 +102,31 @@ limit is not controlled by the skill.
 The helper SHALL atomically persist serialized execution, reserve before launch
 and attach actual child IDs. Limits SHALL be 1..3 initial rounds per task, one
 possible extra recovery round, and 40 launches per change. Interruptions/repairs
-SHALL consume budget; resumes SHALL NOT reset it. Pending workers/evidence SHALL
+SHALL consume budget; resumes SHALL NOT reset it. Only an explicitly
+user-requested rollback and fresh execution under the restart procedure may
+retire a budget. Pending workers/evidence SHALL
 be reconciled first. Only the helper SHALL change exact checkbox bytes.
 
 #### Scenario: Supervisor session changes
 - **WHEN** a new supervisor resumes a partially implemented change
 - **THEN** it retains all earlier rounds and budgets and reconciles any pending child before starting a new one.
+
+### Requirement: Explicit rollback and fresh start
+A primary session MAY restart a change only at the user's explicit request.
+The helper SHALL preview a verified rollback, require explicit confirmation,
+stop if workers or background work are active or source changes are
+unaccounted, restore only provable pre-execution bytes, preserve unrelated
+changes and retain retired evidence. Planning artifacts remain, but task
+checkboxes and approval/apply evidence are reset for a fresh plan and review.
+An interrupted restart SHALL block further phases for human reconciliation.
+
+#### Scenario: Unrecoverable baseline
+- **WHEN** a changed file's original content cannot be verified and reconstructed
+- **THEN** restart stops without altering files or approvals.
+
+#### Scenario: Successful restart
+- **WHEN** the user explicitly confirms the current rollback preview and every changed file is safely recoverable
+- **THEN** the helper rolls back the change's accounted implementation, retains the prior evidence separately and requires fresh plan and review before apply.
 
 ### Requirement: Explicit outcomes and one recovery
 Workers SHALL report SUCCESS, IN_PROGRESS or BLOCKED with reasons and evidence.
@@ -102,12 +140,20 @@ inspections/checks, then at most one evidenced, final, in-scope recovery per tas
 - **THEN** the supervisor may record one correction and launch one fresh recovery, which must succeed.
 
 #### Scenario: Claimed success fails acceptance
-- **WHEN** independent acceptance inspection finds a specific correctable in-scope gap in an unaccepted SUCCESS
-- **THEN** the supervisor records the rejection and evidence without accepting or rewriting the original report, and continues within the initial budget if the worker made source progress; otherwise it may diagnose once and launch the single bounded corrective recovery.
+- **WHEN** independent acceptance inspection finds a specific correctable in-scope gap in an unaccepted SUCCESS, including a corrective recovery that made useful progress
+- **THEN** the supervisor records the rejection and evidence without accepting or rewriting the original report, and may continue within the remaining initial budget; otherwise it may diagnose once and launch the single bounded corrective recovery if unused.
+
+#### Scenario: A stopped worker's report is malformed
+- **WHEN** an invalid-report worker is proven stopped and made useful in-scope source progress, with no indicated terminal blocker
+- **THEN** the supervisor may use a remaining initial round to finish the unchanged task; the invalid report is retained and is not evidence of passing checks or acceptance.
 
 #### Scenario: Unrealistic requirements
 - **WHEN** observed behavior makes an approved requirement infeasible or contradictory
 - **THEN** the worker reports REQUIREMENT_CONFLICT and the supervisor stops rather than weakening acceptance or spending repeated rounds.
+
+#### Scenario: Human resolves a false handoff conflict
+- **WHEN** a stopped `REQUIREMENT_CONFLICT` is objectively caused by a false factual claim in a handoff, the user explicitly reconciles the evidence, and approved task requirements remain unchanged
+- **THEN** the supervisor records the resolution through `reconcile-blocker`; the helper preserves the original report and budget and permits at most one already-budgeted initial continuation, without recovery or requirement changes.
 
 ### Requirement: Final-tree validation and bounded repair
 The helper SHALL run required focused/final checks on the final tree with a
@@ -176,14 +222,28 @@ the user requests multiple phases.
 
 | Outcome | Next action |
 | --- | --- |
-| SUCCESS | Independently verify acceptance; if satisfied complete checkbox and advance; if a correctable gap is found record rejection and continue with useful source progress and initial allowance, otherwise diagnose once and use the single corrective recovery |
+| SUCCESS | Independently verify acceptance; if satisfied complete checkbox and advance; if a correctable gap is found record rejection and continue with useful source progress and initial allowance, including after corrective recovery; otherwise diagnose once and use the single corrective recovery if unused |
 | IN_PROGRESS with useful progress and initial allowance left | Fresh continuation |
-| Correctable blocker, no progress, interrupted/invalid worker or exhausted initial allowance | One diagnosis pass, then one evidenced recovery or stop |
+| Invalid report, stopped worker with useful scoped progress and initial allowance left | Retain invalid evidence and use a fresh continuation; independently verify the work |
+| User-confirmed false handoff behind `REQUIREMENT_CONFLICT`, with approved requirements unchanged and initial allowance left | Record `reconcile-blocker`; retain the report and budget, then use only the remaining initial round |
+| Correctable blocker, no progress, interrupted worker or exhausted initial allowance | One diagnosis pass, then one evidenced recovery or stop |
 | Changed/contradictory requirements, unsafe scope, decomposition or user decision needed | Stop for replanning/user direction |
-| Any unsuccessful recovery | Stop; no further worker round |
+| Unsuccessful recovery other than a rejected corrective SUCCESS with useful progress and initial allowance left | Stop; no further worker round |
 
 Recovery used early consumes existing allowance; only exhaustion permits a
-one-round extension. No task gets a second recovery under another name.
+one-round extension. A rejected corrective SUCCESS may use remaining initial
+rounds only for an objectively correctable in-scope gap and useful progress;
+it does not regain a recovery or extend any budget. An invalid report's actual
+scoped source changes are not alone proof of useful progress; the supervisor
+must inspect them and any indicated blockers. No task gets a second recovery
+under another name. Exhausted budgets remain a deliberate stop: explain the
+specific next safe step and offer explicit user-directed workflow reconciliation
+or the separately authorized rollback procedure; never silently reset the journal.
+Human reconciliation applies only when evidence disproves a handoff fact, not
+when approved requirements conflict or application behavior must change. The
+helper requires explicit user authority and evidence, binds the record to the
+blocked worker tree, permits only intervening approved control-only transitions,
+and allows no recovery or budget extension.
 Early reopening requires a recorded failure from an approved check and clear
 attribution to one accepted task; it consumes the same one-recovery budget as
 final validation and cannot expand the task scope. The supervisor must stop on
@@ -191,7 +251,8 @@ failed repair, uncertain attribution, redesign or missing authority rather than
 creating an unapproved repair task. Unknown child identity/termination, corrupt or missing
 evidence or unaccounted source changes block automatic continuation. A stale
 approval permits only the narrow reauthorization described above, not a budget
-reset or unreviewed implementation. Retain
+reset or unreviewed implementation. A separately requested restart is not
+reauthorization and requires the rollback procedure. Retain
 partial changes; a journal write interrupted before its checkbox update is
 repaired from journal state, never by discarding history.
 
@@ -204,12 +265,27 @@ an unsupported lifecycle action needs human authority, not a bypass.
 
 Each checkbox has exactly one indented Scope, Acceptance, Category, Environment
 and Validation line. Category is `host-unit`, `linux-storage`,
-`workflow-control`, or `compose-functional`; Environment is `host`, `linux`, or
-`compose`. A package check may contain more than one category; choose the
-strictest applicable environment and describe mixed coverage in the contract.
+`workflow-control`, `compose-functional`, or `documentation-build`;
+Environment is `host`, `linux`, `compose`, or `host-toolchain`.
+`documentation-build` uses `host-toolchain` and the exact check
+`scripts/check-docs.sh`, with local Docker and the pinned prebuilt documentation
+image provisioned before execution. Site tools run inside the container, not
+installed on the host; image acquisition may require network, but checks run
+offline with read-only source inputs and disposable output. A package check may contain more than one
+category; choose the strictest applicable environment and describe mixed coverage
+in the contract.
 Scopes and commands use backticks. Scope paths are repository-relative and
 cannot authorize workflow-control edits. Exact commands must be supported by the
 setup-managed validation allowlist; unsupported commands need setup/human action.
+Reserve the last task slot for `TNN: Reconcile documentation`, scoped at least
+to `docs/**`. Its Acceptance line SHALL contain the exact sentence: "Compare the
+proposal and implemented changes with `docs/`; update affected guides or record
+why no update is needed; build the site." Add change-specific acceptance and
+related README/example/test scopes where necessary. It uses
+`documentation-build`, `host-toolchain`, and `scripts/check-docs.sh`. Include
+that command in final validation as well. The gate checks this structure;
+reviewers and supervisors still verify the comparison and documentation
+semantics. Earlier tasks must still deliver their own documentation and tests.
 
 ```markdown
 ## Implementation
@@ -220,7 +296,15 @@ setup-managed validation allowlist; unsupported commands need setup/human action
   Environment: host
   Validation: `go test ./internal/example`
 
+- [ ] T02: Reconcile documentation
+  Scope: `docs/**`
+  Acceptance: Compare the proposal and implemented changes with `docs/`; update affected guides or record why no update is needed; build the site.
+  Category: documentation-build
+  Environment: host-toolchain
+  Validation: `scripts/check-docs.sh`
+
 ## Final validation
+- `scripts/check-docs.sh`
 - `go vet ./...`
 - `make lint`
 - `make workflow-test`
@@ -242,6 +326,10 @@ against stopped worker session evidence. Native Linux does not require Docker;
 on macOS an isolated local pinned Linux container may supply the environment.
 The helper executes final Linux checks natively or in that container, records
 environment and invocation, and must not credit macOS-skipped tests.
+Documentation worker reports SHALL include `environment:"host-toolchain"` and
+the exact `scripts/check-docs.sh` invocation, verified against successful shell
+evidence. Final-tree documentation validation runs on the host, records that
+environment, and missing tools or failed builds cannot count as a pass.
 
 ### Execution helper
 
@@ -257,8 +345,11 @@ non-harness use). Operations:
 | OP | Payload / behavior |
 | --- | --- |
 | start | Initialize or resume without replacing an existing journal; narrow reauthorization additionally needs unchanged_started_requirements:true and reauthorization_evidence |
+| restart-preview | Verify a user-requested rollback and show its affected files and confirmation token; does not mutate source or progress |
+| restart | Require confirmation `restart CHANGE`, preview token, reason and explicit confirmation that external side effects are resolved; restore only verifiable source and retain the retired journal/reports |
 | status | Compact progress and advisory per-task next_action; does not return the source manifest |
 | usage | Read-only per-session cost/token snapshot for all known phase/worker sessions |
+| reconcile-blocker | Preserve a stopped `REQUIREMENT_CONFLICT` report while recording explicit user resolution of a false handoff; permits only a remaining initial continuation when approved requirements are unchanged |
 | prepare | task_id, first-round max_rounds/estimate_rationale, handoff_summary, optional recovery |
 | diagnose | task_id, observed cause and evidence; persist/resume the single three-inspection diagnosis pass |
 | attach | session_id returned by the fresh child launch |
@@ -271,6 +362,18 @@ non-harness use). Operations:
 | validate-early | approved check on the accounted tree while accepted and unfinished tasks exist; retain failure evidence for a bounded early repair |
 | report | Authoritative apply-report fields after all required final checks pass |
 
+For an explicit user request to roll back and restart, run `restart-preview`
+first and inspect every listed path and the stopped-worker evidence. Then use
+`restart` with `confirmation:"restart CHANGE"`, the exact preview `token`, a
+reason and `external_effects_resolved:true` only after resolving external
+effects. The helper retains the old journal, reports and logs under
+`reports/retired/`, restores only verifiable files, clears task checkboxes and
+requires fresh planning and review. Legacy journals without an initial source
+manifest can restart only if their baseline can be reconstructed and verified.
+The helper cannot attest ignored files, external services or arbitrary side
+effects. Never silently remove an interrupted-restart marker; diagnose and
+reconcile the partial operation with the user.
+
 Recovery contains kind CORRECTION, EARLY_VALIDATION or FINAL_VALIDATION, diagnosis,
 adjustment and evidence. Validation recoveries also contain failed_check copied
 exactly from validate-early or validate respectively.
@@ -278,7 +381,8 @@ CORRECTION also covers an explicitly rejected, not-yet-accepted SUCCESS; it
 cannot reopen a completed task. A rejected success remains in the journal and
 can use a normal continuation only when that round changed source and an initial
 round remains. Otherwise it requires the single corrective recovery. Each
-rejection must precede a later accepted success; unsuccessful recovery stops.
+rejection must precede a later accepted success. Except for the bounded initial
+continuation after rejected corrective success described above, unsuccessful recovery stops.
 Reserve diagnose before investigating; its three-inspection allowance is
 instruction-enforced and does not restart when the supervisor resumes.
 The helper records round_extension only when increasing the original ceiling.
@@ -392,6 +496,13 @@ execute arbitrary programs and must not be used to bypass the GitHub policy or
 workflow controls. Required validation still uses approved check commands through
 the helper; granting development access does not make dependency mutations
 valid final checks.
+
+For documentation tasks the worker permits the exact documentation check,
+the exact `chmod +x scripts/check-docs.sh` command when that file is in task
+scope, local Docker and focused upstream documentation fetches. Docker commands and
+subprocesses retain host authority; task scope, evidence, local-daemon and
+stopped-background-work rules still apply. Do not install a Ruby, Bundler,
+Node or npm toolchain on the host for documentation work.
 
 `fingerprint` binds planning, all permanent specs and workflow controls, normalizing
 checkboxes. `check-review` verifies complete strictly valid planning and its

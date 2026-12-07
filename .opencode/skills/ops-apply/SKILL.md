@@ -13,6 +13,15 @@ implementation mutation. If planning or review evidence is missing or stale,
 load `ops-plan` and/or `ops-review` and complete the necessary phases.
 Stop on rejection, ambiguity, invalid artifacts or other gate failure.
 
+Only if the user explicitly requests rollback and a fresh start, use
+`python3 scripts/openspec-gate.py execution CHANGE --op restart-preview --data '{}'`
+and inspect its exact file list, stopped workers and external effects. Then use
+the helper's `restart` operation with `confirmation:"restart CHANGE"`, the
+preview token, a reason and `external_effects_resolved:true` only when true.
+Do not edit or remove journals or checkboxes manually. If rollback blocks or
+leaves an interrupted marker, stop for human reconciliation. On success, run
+fresh `ops-plan` and `ops-review`; prior evidence is retired, not a pass.
+
 When workflow controls changed during an existing execution, re-planning and
 re-review may record fresh evidence only if no worker is pending and the
 implementation tree has no unaccounted non-control changes.
@@ -49,7 +58,8 @@ and follow the durable execution protocol in the workflow spec:
 
 1. `start`, then `status`. Reuse the journal and reconcile pending reservations
    or children before starting another. Unknown child identity or termination
-   blocks; never reset budgets.
+   blocks; never reset budgets on resume. Only the explicit user-requested
+   restart procedure can retire an execution and its budget.
 2. `prepare` one ordered task with task_id, max_rounds 1..3,
    estimate_rationale and a handoff_summary at most 1600 characters.
 3. Launch one fresh `ops-task` subagent without a session ID or model override.
@@ -64,6 +74,10 @@ and follow the durable execution protocol in the workflow spec:
     Use a portable quoted `"$PWD:/workspace:ro"` bind mount in the actual shell
     command and report, never an absolute checkout or personal home path.
     A host run that excludes Linux tests is not Linux evidence.
+    For documentation-build checks, request `environment:"host-toolchain"` and
+    `invocation:"scripts/check-docs.sh"` with a successful worker shell call.
+    The host invokes the Docker-based check using the pinned prebuilt image;
+    missing Docker or image prerequisites block success.
 4. `finish` with its exact report. If interrupted or invalid, prove it stopped
    and use `worker-failed`. Inspect actual task changes, acceptance and
    validation evidence. On SUCCESS use `complete-task` with
@@ -74,22 +88,38 @@ and follow the durable execution protocol in the workflow spec:
    in-scope source progress toward acceptance and initial rounds remain, prepare
    a fresh normal continuation. A changed file alone is not proof of progress. Give
    it the exact gaps, locations, prior progress and unchanged acceptance criteria.
-   If no source progress or initial rounds are exhausted, reserve `diagnose` and
+   The same initial-budget continuation applies to a rejected corrective SUCCESS
+   with useful progress; it does not restore recovery allowance. If no source
+   progress or initial rounds are exhausted, reserve `diagnose` and
    prepare one `CORRECTION` recovery with diagnosis, adjustment and evidence. This
-   uses the same single recovery budget as every other repair. Reinspect
-   acceptance before completing. If a recovery does not satisfy acceptance,
-   record its rejection and stop; do not launch another round.
-5. Use fresh continuation rounds only with useful progress. Reserve `diagnose`
-   before the single three-inspection diagnosis pass; permit at most one
-   evidenced recovery, as specified in the workflow. Requirement conflicts,
-   unsafe scope, decomposition and user decisions stop rather than weaken
-   requirements. Never exceed 40 launches per change.
+   uses the same single recovery budget as every other repair, and cannot be
+   repeated. Reinspect acceptance before completing. An unsuccessful recovery
+   otherwise stops; report the safe user-directed reconciliation or separately
+   authorized rollback option instead of silently resetting the journal.
+5. A proven stopped INVALID_REPORT with actual useful scoped progress and no
+   indicated terminal blocker may use an unused initial round without spending
+   recovery. Inspect the actual diff and evidence first: changed bytes alone do
+   not prove useful progress, and the invalid report cannot prove acceptance or
+   a passing check. Retain it and require a new valid worker report.
+    Use fresh continuation rounds only with useful progress. Reserve `diagnose`
+    before the single three-inspection diagnosis pass; permit at most one
+    evidenced recovery, as specified in the workflow. Genuine requirement
+    conflicts, unsafe scope and decomposition stop rather than weaken
+    requirements. If the user explicitly resolves a false factual handoff and
+    the approved task contract is unchanged, independently verify that evidence
+    and use `reconcile-blocker` with `resolution:"FALSE_HANDOFF"`,
+    `requirements_unchanged:true`, `user_authorized:true`, concise `evidence`
+    and `authorization_evidence`. This preserves the blocked report and budget;
+    use only an already-budgeted initial continuation, with no recovery or
+    requirement change. Do not use it for an actual requirement conflict.
+    Never exceed 40 launches per change.
 
 After every finish, rejection, completion or resume, consult `status` and use
 the current task's `next_action`: START, RECONCILE_PENDING, VERIFY_ACCEPTANCE,
 CONTINUE, DIAGNOSE_OR_RECOVER, COMPLETE, WAIT or STOP. The helper does not infer
-semantic acceptance, resolve a blocker or launch a worker; apply the safety
-checks above before each action. Do not wait for final validation to repair an
+semantic acceptance or launch a worker; the supervisor must supply the required
+evidence to resolve a false-handoff blocker. Apply the safety checks above
+before each action. Do not wait for final validation to repair an
 unaccepted task, and do not ask the user for routine in-scope continuations.
 
 Before all tasks pass, an approved check may be run with `validate-early` when
@@ -103,6 +133,9 @@ never creates new tasks or retries indefinitely. Otherwise stop.
 Once all tasks pass, run `validate` through the helper for every task-focused
 and final check. A clearly attributable failure can use the task's one recovery;
 otherwise stop. Use `report` to verify authoritative final-tree evidence.
+Independently verify that the last task compared the proposal and actual
+implementation with `docs/`, updated affected guides or justified no edits, and
+ran the site check; its successful build does not prove documentation accuracy.
 Handle the initial completion lifecycle action, then record the apply report:
 
 ```sh

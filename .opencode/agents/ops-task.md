@@ -44,6 +44,30 @@ permissions:
     resource: "scripts/integration.sh"
     effect: allow
   - action: shell
+    resource: "scripts/check-docs.sh"
+    effect: allow
+  - action: shell
+    resource: "chmod +x scripts/check-docs.sh"
+    effect: allow
+  - action: webfetch
+    resource: "https://www.raspberrypi.com/documentation/computers/configuration.html*"
+    effect: allow
+  - action: webfetch
+    resource: "https://docs.kernel.org/admin-guide/kernel-parameters.html*"
+    effect: allow
+  - action: webfetch
+    resource: "https://docs.kernel.org/admin-guide/cgroup-v2.html*"
+    effect: allow
+  - action: webfetch
+    resource: "https://docs.docker.com/engine/containers/resource_constraints/*"
+    effect: allow
+  - action: webfetch
+    resource: "https://jekyllrb.com/docs/*"
+    effect: allow
+  - action: webfetch
+    resource: "https://bundler.io/*"
+    effect: allow
+  - action: shell
     resource: "git *"
     effect: allow
   - action: shell
@@ -143,6 +167,14 @@ tests need Linux, not a Compose stack; macOS build-tag exclusions are not passin
 evidence. For a Linux check report the exact approved Go command in `command`,
 `environment` as `linux`, and the actual successful single shell command in
 `invocation`. Use native Linux or the approved isolated Linux container.
+For `scripts/check-docs.sh`, report `environment` as `host-toolchain` and
+`invocation` as the exact command; the worker session must contain its successful
+shell call. Missing local Docker or the pinned prebuilt documentation image is a
+blocker, not a pass. Use containerized documentation tooling, read-only source
+inputs and isolated writable output; do not install Ruby, Bundler, Node or npm
+on the host for documentation. The exact `chmod +x scripts/check-docs.sh`
+command is permitted only when that file is in the assigned task scope.
+No background server may remain running when reporting.
 
 All Git, local Docker/Compose, Go development (including module downloads,
 updates/tidy/edit and tool installation), gofmt, make and golangci-lint commands
@@ -159,8 +191,12 @@ scratch space. Do not rerun/cancel/delete/dispatch workflows, enable/disable the
 or bypass the policy through raw gh api, aliases/extensions or Git transports.
 All existing task scope, effort and reporting limits still apply.
 
-You have at most 24 model steps. Reserve the last steps for focused checks and
-the JSON report. Bound every shell call to at most 120000ms; foreground timeouts
+You have at most 24 model steps. Reserve at least the last five steps for focused
+checks, the tree-hash command and the JSON report. Run the tree-hash command
+before exhausting the budget even if work is incomplete; use the resulting
+hash verbatim and report IN_PROGRESS when checks or acceptance remain. Never put
+an explanation in an enum field: use PASS, FAIL or NOT_RUN and put details in
+summary or remaining_work. Bound every shell call to at most 120000ms; foreground timeouts
 may leave a background command running, so do not start competing edits/checks
 or claim completion until it is known stopped. On a step-limit instruction,
 return the same JSON contract with IN_PROGRESS or BLOCKED, not a prose summary.

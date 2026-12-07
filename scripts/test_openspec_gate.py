@@ -31,6 +31,17 @@ TASKS = """## Implementation
 - `make workflow-test`
 """
 
+DOCUMENTATION_TASK = f"""- [ ] T02: Reconcile documentation
+  Scope: `docs/**`
+  Acceptance: {gate.DOCS_ACCEPTANCE}
+  Category: documentation-build
+  Environment: host-toolchain
+  Validation: `{gate.DOCS_CHECK}`
+"""
+TASKS_WITH_DOCUMENTATION = TASKS.replace(
+    "\n## Final validation", f"\n{DOCUMENTATION_TASK}\n## Final validation"
+).replace("- `make workflow-test`\n", f"- `make workflow-test`\n- `{gate.DOCS_CHECK}`\n")
+
 
 class GateTests(unittest.TestCase):
     def setUp(self):
@@ -250,6 +261,7 @@ class GateTests(unittest.TestCase):
             gate.check_apply("example")
 
     def test_nonlocal_or_unsupported_schema_is_not_silently_implemented(self):
+        (self.path / "tasks.md").write_text(TASKS_WITH_DOCUMENTATION)
         status = {"isPlanningComplete": True, "schemaName": "spec-driven",
                   "root": {"path": str(self.root)}, "changeRoot": str(self.path)}
         with patch.object(gate, "command_json", return_value=status), \
@@ -262,6 +274,34 @@ class GateTests(unittest.TestCase):
             status["schemaName"] = "other"
             with self.assertRaises(gate.GateError):
                 REAL_VERIFY_PLAN("example")
+
+    def test_plan_gate_requires_a_last_documentation_task(self):
+        status = {"isPlanningComplete": True, "schemaName": "spec-driven",
+                  "root": {"path": str(self.root)}, "changeRoot": str(self.path)}
+        invalid = (
+            TASKS,
+            TASKS_WITH_DOCUMENTATION.replace("T02: Reconcile documentation", "T02: Other task"),
+            TASKS_WITH_DOCUMENTATION.replace("Scope: `docs/**`", "Scope: `docs/one.md`"),
+            TASKS_WITH_DOCUMENTATION.replace(gate.DOCS_ACCEPTANCE, "Build the site."),
+            TASKS_WITH_DOCUMENTATION.replace(f"- `{gate.DOCS_CHECK}`\n", ""),
+            TASKS_WITH_DOCUMENTATION.replace("\n## Final validation", """
+- [ ] T03: Another task
+  Scope: `internal/demo/*`
+  Acceptance: Works.
+  Category: host-unit
+  Environment: host
+  Validation: `go test ./internal/demo`
+
+## Final validation"""),
+        )
+        with patch.object(gate, "command_json", return_value=status), \
+                patch.object(gate.subprocess, "run"):
+            for tasks in invalid:
+                with self.subTest(tasks=tasks), self.assertRaises(gate.GateError):
+                    (self.path / "tasks.md").write_text(tasks)
+                    REAL_VERIFY_PLAN("example")
+            (self.path / "tasks.md").write_text(TASKS_WITH_DOCUMENTATION)
+            REAL_VERIFY_PLAN("example")
 
     def test_effective_agent_limits_are_verified_before_start(self):
         original = self.api
@@ -643,6 +683,140 @@ class GateTests(unittest.TestCase):
             self.complete()
         with self.assertRaises(gate.GateError):
             self.prepare(recovery=self.correction())
+
+    def test_rejected_corrective_success_uses_unused_initial_round_and_archives(self):
+        self.start()
+        sid, _ = self.worker(self.prepare(max_rounds=3), tree_hash="NOT_COMPUTED")
+        self.execute("worker-failed", worker_failure="INVALID_REPORT", failure_evidence="Missing tree hash.")
+        self.finish(self.prepare(recovery=self.correction()))
+        self.execute("reject-task", task_id="T01", reason="Unsafe mode.", evidence="Existing mode changes.")
+        self.assertEqual(self.execute("status")["tasks"][0]["next_action"], "CONTINUE")
+        prepared = self.prepare()
+        self.assertEqual(prepared["round"], 3)
+        self.assertNotIn("recovery", prepared)
+        self.finish(prepared)
+        self.complete()
+        self.validations()
+        self.phase_report("apply", **self.execute("report"))
+        gate.check_archive("example")
+        self.assertEqual(self.journal()["task_runs"][0]["rounds"][0]["session_id"], sid)
+
+    def test_rejected_corrective_success_without_progress_stops(self):
+        self.start()
+        self.finish(self.prepare(max_rounds=3), status="BLOCKED")
+        self.finish(self.prepare(recovery=self.correction()), change=False)
+        self.execute("reject-task", task_id="T01", reason="Still wrong.", evidence="No fix.")
+        self.assertEqual(self.execute("status")["tasks"][0]["next_action"], "STOP")
+        with self.assertRaises(gate.GateError):
+            self.prepare()
+
+    def test_invalid_report_with_scoped_progress_uses_initial_round(self):
+        self.start()
+        sid, data = self.worker(self.prepare(max_rounds=3), tree_hash="NOT_COMPUTED")
+        self.execute("worker-failed", worker_failure="INVALID_REPORT", failure_evidence="Missing hash.")
+        self.assertEqual(self.execute("status")["tasks"][0]["next_action"], "CONTINUE")
+        self.finish(self.prepare())
+        self.complete()
+        self.validations()
+        self.phase_report("apply", **self.execute("report"))
+        gate.check_archive("example")
+        self.assertEqual(self.journal()["task_runs"][0]["rounds"][0]["invalid_report"], data)
+
+    def test_invalid_report_terminal_reason_does_not_continue(self):
+        self.start()
+        self.worker(self.prepare(max_rounds=3), status="BLOCKED", reason="REQUIREMENT_CONFLICT",
+                    tree_hash="NOT_COMPUTED")
+        self.execute("worker-failed", worker_failure="INVALID_REPORT", failure_evidence="Missing hash.")
+        self.assertEqual(self.execute("status")["tasks"][0]["next_action"], "STOP")
+        with self.assertRaises(gate.GateError):
+            self.prepare()
+        with self.assertRaises(gate.GateError):
+            self.prepare(recovery=self.correction())
+
+    def test_user_reconciliation_of_false_handoff_preserves_report_and_budget(self):
+        self.start()
+        self.finish(self.prepare(max_rounds=3), status="BLOCKED", reason="REQUIREMENT_CONFLICT")
+        before = self.journal()["task_runs"][0]["rounds"][0]["report"]
+        with self.assertRaises(gate.GateError):
+            self.prepare()
+        with self.assertRaises(gate.GateError):
+            self.execute("reconcile-blocker", task_id="T01", resolution="FALSE_HANDOFF",
+                         requirements_unchanged=True, user_authorized=False,
+                         evidence="The handoff was wrong.",
+                         authorization_evidence="No authorization.")
+        with self.assertRaises(gate.GateError):
+            self.execute("reconcile-blocker", task_id="T01", resolution="FALSE_HANDOFF",
+                         requirements_unchanged=False, user_authorized=True,
+                         evidence="The task requirement changed.",
+                         authorization_evidence="User authorized reconciliation.")
+        result = self.execute(
+            "reconcile-blocker", task_id="T01", resolution="FALSE_HANDOFF",
+            requirements_unchanged=True, user_authorized=True,
+            evidence="The inspected implementation disproves the handoff assertion.",
+            authorization_evidence="The user explicitly authorized direct workflow reconciliation.",
+        )
+        self.assertEqual(result["next_action"], "CONTINUE")
+        self.assertEqual(self.execute("status")["tasks"][0]["next_action"], "CONTINUE")
+        reconciled = self.journal()["task_runs"][0]["rounds"][0]
+        self.assertEqual(reconciled["report"], before)
+        self.assertEqual(reconciled["human_reconciliation"]["resolution"], "FALSE_HANDOFF")
+        prepared = self.prepare()
+        self.assertEqual((prepared["round"], prepared["max_rounds"]), (2, 3))
+        self.assertNotIn("recovery", prepared)
+        self.finish(prepared)
+        self.complete()
+        self.validations()
+        self.phase_report("apply", **self.execute("report"))
+        gate.check_archive("example")
+
+    def test_blocked_round_tree_accepts_only_approved_control_transition(self):
+        before = {"docs/configuration.md": "a"}
+        after = {**before, "scripts/openspec-gate.py": "b"}
+        record = {"launch_index": 7, "tree_after": gate.tree_hash(before)}
+        journal = {
+            "last_snapshot": after,
+            "approval_transitions": [{
+                "after_launch": 7,
+                "tree_before": gate.tree_hash(before),
+                "tree_after": gate.tree_hash(after),
+            }],
+        }
+        self.assertTrue(gate.blocked_round_tree_is_current(journal, record))
+        journal["approval_transitions"][0]["tree_before"] = "0" * 64
+        self.assertFalse(gate.blocked_round_tree_is_current(journal, record))
+        journal["approval_transitions"][0]["tree_before"] = gate.tree_hash(before)
+        journal["last_snapshot"] = {**after, "internal/demo/demo.go": "unaccounted"}
+        self.assertFalse(gate.blocked_round_tree_is_current(journal, record))
+
+    def test_reconciled_continuation_archives_across_control_transitions(self):
+        self.start()
+        self.finish(self.prepare(max_rounds=3), status="BLOCKED", reason="REQUIREMENT_CONFLICT")
+        self.update_workflow_and_reapprove("before-reconciliation")
+        self.execute("start", unchanged_started_requirements=True,
+                     reauthorization_evidence="Compared the original task and worker prompt.")
+        self.execute("reconcile-blocker", task_id="T01", resolution="FALSE_HANDOFF",
+                     requirements_unchanged=True, user_authorized=True,
+                     evidence="The inspected implementation disproves the handoff assertion.",
+                     authorization_evidence="The user authorized reconciliation.")
+        self.update_workflow_and_reapprove("after-reconciliation")
+        self.execute("start", unchanged_started_requirements=True,
+                     reauthorization_evidence="Compared the unchanged task and worker prompt.")
+        self.finish(self.prepare())
+        self.complete()
+        self.validations()
+        fields = self.execute("report")
+        apply = self.phase_report("apply", **fields)
+        gate.check_archive("example")
+
+        tampered = copy.deepcopy(apply)
+        tampered["approval_transitions"][1]["tree_before"] = "0" * 64
+        with self.assertRaisesRegex(gate.GateError, "approval transition does not match worker history"):
+            gate.verify_task_runs(tampered, (self.path / "tasks.md").read_text(), {"ses_plan", "ses_review", "ses_apply"})
+
+        tampered = copy.deepcopy(apply)
+        tampered["task_runs"][0]["rounds"][1]["tree_before"] = "0" * 64
+        with self.assertRaisesRegex(gate.GateError, "unaccounted source changes between workers"):
+            gate.verify_task_runs(tampered, (self.path / "tasks.md").read_text(), {"ses_plan", "ses_review", "ses_apply"})
 
     def test_status_guides_pending_blocked_and_terminal_outcomes(self):
         self.start()
@@ -1384,6 +1558,74 @@ class GateTests(unittest.TestCase):
         with self.assertRaises(gate.GateError):
             gate.allowed_check("sh -c true")
 
+    def test_documentation_check_contract_is_exact_and_classified(self):
+        tasks = TASKS.replace("Category: host-unit", "Category: documentation-build").replace(
+            "Environment: host", "Environment: host-toolchain").replace(
+            "go test ./internal/demo", gate.DOCS_CHECK)
+        contracts, _ = gate.task_contracts(tasks)
+        self.assertEqual(contracts["T01"]["checks"], [gate.DOCS_CHECK])
+        self.assertEqual(gate.allowed_check(gate.DOCS_CHECK), [gate.DOCS_CHECK])
+        for spelling in (f"'{gate.DOCS_CHECK}'", f"{gate.DOCS_CHECK} ", f"{gate.DOCS_CHECK} --skip-build"):
+            with self.subTest(spelling=spelling), self.assertRaises(gate.GateError):
+                gate.allowed_check(spelling)
+        for invalid in (
+            tasks.replace("Environment: host-toolchain", "Environment: host"),
+            tasks.replace("Category: documentation-build", "Category: host-unit").replace(
+                "Environment: host-toolchain", "Environment: host"),
+            tasks.replace(gate.DOCS_CHECK, "go test ./internal/demo"),
+            tasks.replace(gate.DOCS_CHECK, gate.DOCS_CHECK + " --skip-build"),
+            tasks.replace(f"`{gate.DOCS_CHECK}`", f"`{gate.DOCS_CHECK}` `go test ./internal/demo`"),
+        ):
+            with self.subTest(invalid=invalid), self.assertRaises(gate.GateError):
+                gate.task_contracts(invalid)
+
+    def test_documentation_worker_and_final_tree_need_real_evidence(self):
+        tasks = TASKS.replace("Category: host-unit", "Category: documentation-build").replace(
+            "Environment: host", "Environment: host-toolchain").replace(
+            "go test ./internal/demo", gate.DOCS_CHECK)
+        (self.path / "tasks.md").write_text(tasks)
+        self.phase_report("plan")
+        self.phase_report("review")
+        self.start()
+        validation = {"command": gate.DOCS_CHECK, "result": "PASS",
+                      "environment": "host-toolchain", "invocation": gate.DOCS_CHECK}
+        sid, data = self.worker(self.prepare(), validations=[validation])
+        with self.assertRaises(gate.GateError):
+            self.execute("finish", report=data)
+        tool = {"type": "assistant", "agent": gate.TASK_AGENT[0], "model": self.sessions[sid]["model"],
+                "content": [{"type": "tool", "name": "shell", "state": {
+                    "status": "completed", "input": {"command": gate.DOCS_CHECK}, "metadata": {"exit": 1}}}]}
+        self.messages[sid].insert(1, tool)
+        with self.assertRaises(gate.GateError):
+            self.execute("finish", report=data)
+        tool["content"][0]["state"]["metadata"]["exit"] = 0
+        self.execute("finish", report=data)
+        self.complete()
+        with patch.object(gate.subprocess, "Popen") as process:
+            process.return_value.__enter__.return_value.wait.return_value = 0
+            results = [self.execute("validate", command=command)
+                       for command in (gate.DOCS_CHECK, "go vet ./...", "make lint", "make workflow-test")]
+        self.assertEqual(results[0]["environment"], "host-toolchain")
+        self.assertEqual(results[0]["invocation"], gate.DOCS_CHECK)
+        self.phase_report("apply", **self.execute("report"))
+        gate.check_archive("example")
+        journal = self.journal()
+        journal["validations"][0]["environment"] = "host"
+        (self.path / "reports/execution.json").write_text(json.dumps(journal))
+        with self.assertRaises(gate.GateError):
+            self.execute("report")
+
+    def test_documentation_evidence_rejects_wrong_environment_or_invocation(self):
+        validation = {"command": gate.DOCS_CHECK, "result": "PASS",
+                      "environment": "host-toolchain", "invocation": gate.DOCS_CHECK}
+        message = {"content": [{"type": "tool", "name": "shell", "state": {
+            "status": "completed", "input": {"command": gate.DOCS_CHECK}, "metadata": {"exit": 0}}}]}
+        for field, value in (("environment", "host"), ("invocation", gate.DOCS_CHECK + " --skip-build")):
+            invalid = {**validation, field: value}
+            with self.subTest(field=field), self.assertRaises(gate.GateError):
+                gate.verify_documentation_worker_check([message], invalid)
+        gate.verify_documentation_worker_check([message], validation)
+
     def test_validation_timeout_kills_process_group(self):
         self.start()
         self.finish(self.prepare())
@@ -1513,6 +1755,151 @@ class GateTests(unittest.TestCase):
                 other.command_json(["opencode", "api"])
 
 
+class RestartTests(unittest.TestCase):
+    def setUp(self):
+        self.temp = tempfile.TemporaryDirectory()
+        self.addCleanup(self.temp.cleanup)
+        self.root = Path(self.temp.name)
+        self.root_patch = patch.object(gate, "ROOT", self.root)
+        self.root_patch.start()
+        self.addCleanup(self.root_patch.stop)
+        subprocess.run(["git", "init", "-q"], cwd=self.root, check=True)
+        (self.root / "source.txt").write_text("original\n")
+        subprocess.run(["git", "add", "source.txt"], cwd=self.root, check=True)
+        (self.root / "unrelated.txt").write_text("keep\n")
+        self.path = self.root / "openspec/changes/example"
+        (self.path / "reports").mkdir(parents=True)
+        (self.path / "specs/demo").mkdir(parents=True)
+        for name, text in {".openspec.yaml": "schema: spec-driven\n", "proposal.md": "proposal\n",
+                           "design.md": "design\n", "tasks.md": TASKS_WITH_DOCUMENTATION,
+                           "specs/demo/spec.md": "delta\n"}.items():
+            (self.path / name).write_text(text)
+        self.initial = gate.source_snapshot()
+        (self.root / "source.txt").write_text("changed\n")
+        (self.root / "added.txt").write_text("added\n")
+        self.last = gate.source_snapshot()
+        self.journal = {
+            "version": 1, "change": "example", "plan_fingerprint": "old",
+            "supervisor_sessions": ["ses_apply"], "validations": [],
+            "initial_snapshot": self.initial, "last_snapshot": self.last,
+            "task_runs": [{"task_id": "T01", "complete": False,
+                           "required_validations": ["go test ./old"], "max_rounds": 2,
+                           "estimate_rationale": "test", "rounds": [{
+                               "round": 1, "launch_index": 1, "prepared_at": 1,
+                               "supervisor_session_id": "ses_apply", "session_id": "ses_worker",
+                               "tree_before": gate.tree_hash(self.initial),
+                               "files_changed": ["added.txt", "source.txt"], "finished_at": 2}]}],
+        }
+        (self.path / "reports/execution.json").write_text(json.dumps(self.journal))
+        (self.path / "reports/plan.json").write_text('{"decision":"old"}')
+        (self.path / "reports/review.json").write_text('{"decision":"old"}')
+        self.patch(gate, "command_json", return_value={"data": {}})
+        self.patch(gate, "session_info", return_value={
+            "parentID": "ses_apply", "outcome": "interrupted", "time": {"idle": 2}})
+        self.patch(gate, "no_background_work")
+        self.patch(gate, "supervisor_info", return_value={})
+        env = patch.dict(os.environ, {"OPENCODE_SESSION_ID": "ses_primary"})
+        env.start()
+        self.addCleanup(env.stop)
+
+    def patch(self, target, name, **kwargs):
+        patcher = patch.object(target, name, **kwargs)
+        result = patcher.start()
+        self.addCleanup(patcher.stop)
+        return result
+
+    def preview(self):
+        return gate.execution("example", "restart-preview", {})
+
+    def restart(self, preview, **changes):
+        data = {"confirmation": "restart example", "token": preview["token"],
+                "reason": "User requested restart", "external_effects_resolved": True}
+        data.update(changes)
+        return gate.execution("example", "restart", data)
+
+    def test_restart_restores_index_baseline_and_retires_evidence(self):
+        tasks = self.path / "tasks.md"
+        tasks.write_text(tasks.read_text().replace("- [ ] T01:", "- [x] T01:"))
+        preview = self.preview()
+        self.assertEqual([(item["path"], item["action"]) for item in preview["files"]],
+                         [("added.txt", "remove"), ("source.txt", "restore")])
+        result = self.restart(preview)
+        self.assertEqual((self.root / "source.txt").read_text(), "original\n")
+        self.assertFalse((self.root / "added.txt").exists())
+        self.assertEqual((self.root / "unrelated.txt").read_text(), "keep\n")
+        self.assertIn("- [ ] T01:", tasks.read_text())
+        retired = self.root / result["retired_evidence"]
+        self.assertEqual(json.loads((retired / "execution.json").read_text()), self.journal)
+        self.assertTrue((retired / "plan.json").exists())
+        self.assertFalse((self.path / "reports/review.json").exists())
+        self.assertFalse((self.path / "reports/restart-in-progress.json").exists())
+
+    def test_restart_requires_confirmation_and_current_preview(self):
+        preview = self.preview()
+        for changes in ({"confirmation": "yes"}, {"external_effects_resolved": False},
+                        {"token": "outdated"}, {"reason": ""}):
+            with self.subTest(changes=changes), self.assertRaises(gate.GateError):
+                self.restart(preview, **changes)
+        self.assertEqual((self.root / "source.txt").read_text(), "changed\n")
+        self.assertTrue((self.path / "reports/execution.json").exists())
+
+    def test_restart_blocks_unaccounted_changes_and_active_worker(self):
+        (self.root / "unrelated.txt").write_text("user edit\n")
+        with self.assertRaisesRegex(gate.GateError, "unaccounted"):
+            self.preview()
+        (self.root / "unrelated.txt").write_text("keep\n")
+        with patch.object(gate, "command_json", return_value={"data": {"ses_worker": {"type": "running"}}}):
+            with self.assertRaisesRegex(gate.GateError, "termination"):
+                self.preview()
+
+    def test_restart_refuses_unrecoverable_initial_content(self):
+        subprocess.run(["git", "add", "source.txt"], cwd=self.root, check=True)
+        with self.assertRaisesRegex(gate.GateError, "original file"):
+            self.preview()
+        self.assertEqual((self.root / "source.txt").read_text(), "changed\n")
+
+    def test_legacy_added_only_baseline_is_verified(self):
+        (self.root / "source.txt").write_text("original\n")
+        self.journal.pop("initial_snapshot")
+        self.journal["last_snapshot"] = gate.source_snapshot()
+        self.journal["task_runs"][0]["rounds"][0]["files_changed"] = ["added.txt"]
+        (self.path / "reports/execution.json").write_text(json.dumps(self.journal))
+        preview = self.preview()
+        self.assertEqual([item["path"] for item in preview["files"]], ["added.txt"])
+        self.restart(preview)
+        self.assertFalse((self.root / "added.txt").exists())
+
+    def test_interrupted_restart_blocks_all_phases(self):
+        (self.path / "reports/restart-in-progress.json").write_text("{}")
+        with self.assertRaisesRegex(gate.GateError, "interrupted restart"):
+            self.preview()
+        with self.assertRaisesRegex(gate.GateError, "interrupted restart"):
+            gate.record_phase_locked(self.path, "plan", {"decision": "BLOCKED", "reason": "test"})
+
+    def test_partial_rollback_leaves_marker_and_retains_approvals(self):
+        preview = self.preview()
+        original = Path.unlink
+        def fail_on_source(file, *args, **kwargs):
+            if file.name == "added.txt":
+                raise OSError("simulated failure")
+            return original(file, *args, **kwargs)
+        with patch.object(Path, "unlink", fail_on_source), self.assertRaises(OSError):
+            self.restart(preview)
+        self.assertTrue((self.path / "reports/restart-in-progress.json").exists())
+        self.assertTrue((self.path / "reports/execution.json").exists())
+        with self.assertRaisesRegex(gate.GateError, "interrupted restart"):
+            self.preview()
+
+    def test_staged_added_file_and_background_work_block_restart(self):
+        subprocess.run(["git", "add", "added.txt"], cwd=self.root, check=True)
+        with self.assertRaisesRegex(gate.GateError, "staged"):
+            self.preview()
+        subprocess.run(["git", "rm", "--cached", "-q", "added.txt"], cwd=self.root, check=True)
+        with patch.object(gate, "no_background_work", side_effect=gate.GateError("background")):
+            with self.assertRaisesRegex(gate.GateError, "background"):
+                self.preview()
+
+
 class AgentContractTests(unittest.TestCase):
     def agent(self, name):
         text = (Path(__file__).resolve().parent.parent / ".opencode/agents" / f"{name}.md").read_text()
@@ -1580,6 +1967,29 @@ class AgentContractTests(unittest.TestCase):
             self.assertEqual(self.effect(rules, "shell", command), "allow")
         self.assertEqual(self.effect(rules, "shell", "sh -c true"), "deny")
         self.assertEqual(self.effect(rules, "read", ".env"), "deny")
+
+    def test_worker_documentation_permissions_are_narrow(self):
+        _, rules = self.agent("ops-task")
+        allowed = (
+            "scripts/check-docs.sh", "chmod +x scripts/check-docs.sh",
+            "docker run --rm example jekyll build",
+        )
+        denied = ("scripts/check-docs.sh --skip-build", "chmod +x scripts/other.sh",
+                  "chmod 777 scripts/check-docs.sh", "chmod +x scripts/check-docs.sh other",
+                  "python3 -c pass", "ruby -e pass",
+                  "ruby --version", "bundle --version", "bundle install", "bundle lock",
+                  "bundle check", "bundle exec jekyll build --baseurl /example",
+                  "bundle exec jekyll serve", "bundle exec ruby -e pass",
+                  "bundle config set path elsewhere", "npm install")
+        for command in allowed:
+            with self.subTest(command=command):
+                self.assertEqual(self.effect(rules, "shell", command), "allow")
+        for command in denied:
+            with self.subTest(command=command):
+                self.assertEqual(self.effect(rules, "shell", command), "deny")
+        self.assertEqual(self.effect(rules, "webfetch",
+                         "https://docs.kernel.org/admin-guide/cgroup-v2.html"), "allow")
+        self.assertEqual(self.effect(rules, "webfetch", "https://example.com/"), "deny")
 
     def test_worker_allows_git_docker_and_go_development(self):
         commands = (

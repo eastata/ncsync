@@ -94,6 +94,10 @@ execution platform before implementation.
 - **WHEN** a test is excluded by build constraints or skipped because its required platform is absent
 - **THEN** that run SHALL NOT be reported as evidence that the excluded test passed.
 
+#### Scenario: Documentation site build
+- **WHEN** a check builds and verifies a documentation site using an externally provisioned toolchain
+- **THEN** it is classified separately from host unit tests, declares its tool prerequisites and reports missing tools or skipped builds rather than claiming a pass.
+
 ### Requirement: Functional and milestone checks
 Functional tests SHALL verify cross-component behavior, with one ordered list
 of commands and scenarios in this specification. Run the functional suite when
@@ -139,10 +143,10 @@ scenarios SHALL be tested.
 
 ### Requirement: Documentation safety
 The root README and examples SHALL remain short, accurate and focused on
-end-user setup, configuration and behavior. `docs/` SHALL contain only
-user-facing guides. Permanent internal constraints SHALL live in OpenSpec.
-Review the README and examples even for internal changes; update affected
-content without irrelevant churn.
+end-user setup, configuration and behavior. `docs/` SHALL contain user-facing
+and contributor-facing practical guides, not permanent internal constraints.
+Permanent internal constraints SHALL live in OpenSpec. Review the README and
+examples even for internal changes; update affected content without irrelevant churn.
 
 #### Scenario: Preparing an example
 - **WHEN** documentation or test examples are written
@@ -151,6 +155,15 @@ content without irrelevant churn.
 #### Scenario: Reporting verification
 - **WHEN** an agent reports work or validation results
 - **THEN** it does not expose credentials or destructive commands and explains meaningful verification limitations.
+
+### Requirement: Final documentation reconciliation
+Each proposed change SHALL finish its task list by comparing the proposal and
+implemented changes with `docs/`, updating affected guides or recording why
+none need changes, and building the site.
+
+#### Scenario: Completing a change
+- **WHEN** implementation tasks are complete
+- **THEN** the final documentation task reconciles guides with the proposal and actual implementation and runs the site build and link checks, even if no documentation edit is needed.
 
 ## Functional test plan and evidence
 
@@ -162,6 +175,7 @@ content without irrelevant churn.
 | Linux storage regression | `cmd/ncsync/storage_linux_test.go`, real guarded storage and cross-component recovery with disposable local directories; Linux and filesystem guard prerequisites, no Compose or external service | `go test -race ./cmd/ncsync` on Linux |
 | Workflow controls | `scripts/test_openspec_gate.py`; Python and mocked OpenCode APIs, no external service | `make workflow-test` |
 | Compose functional | `scripts/integration.sh`; disposable Nextcloud, dependencies and TLS proxy, local Docker/Compose | `scripts/integration.sh` when relevant and at milestones |
+| Documentation build | `scripts/check-docs.sh` when present; local Docker and a pinned prebuilt documentation image, with source inputs read-only and disposable output; image acquisition may need network, but checks run offline | `scripts/check-docs.sh` for every proposed change |
 | Resource/performance/soak | Profile and seven-day scenarios in resources specification; not implemented | Not represented as passing suite commands |
 
 Go package commands may include more than one category depending on build tags.

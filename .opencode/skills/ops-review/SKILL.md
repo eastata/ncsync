@@ -16,6 +16,12 @@ feasibility. Check supported validations and all applicable final checks.
 Verify each test category, required platform and actual execution route;
 excluded/skipped Linux tests are not evidence, and Compose is not required for
 Docker-free Linux storage regressions.
+Documentation builds are not host unit tests: require the supported
+`documentation-build`/`host-toolchain` contract, local Docker and the pinned
+prebuilt documentation image; no host Ruby, Bundler, Node or npm installation.
+Require the last implementation task to reconcile the proposal and actual
+implementation with `docs/`, update affected guides or explain no changes, and
+build the site; verify the task scope and final-tree check as well as structure.
 Require portable checkout references and no personal paths in new workflow
 instructions, artifacts and evidence; historical archives remain unchanged.
 Run `openspec validate CHANGE --strict --no-interactive`. If anything material

@@ -1,0 +1,56 @@
+{
+  "change": "documentation-site",
+  "token": "462d439daefae402cc2c0311c9a432fbf12e3b4902f5823071969bdfbbc26cbd",
+  "session_id": "ses_daf752ad2ffeETc617pG8MkAr5",
+  "reason": "User explicitly requested rollback of the prior implementation and a fresh review and apply for the container-only documentation plan.",
+  "files": [
+    {
+      "path": "docs/Gemfile",
+      "action": "remove",
+      "current": "3cf217d4e107720c9a2cf7fe20bdcad00eed609e00f28a780b7dd42103db9e59"
+    },
+    {
+      "path": "docs/Gemfile.lock",
+      "action": "remove",
+      "current": "1bdde13c9175de2f3c36ca9f9673e853db4f31a30558f67f4b8a66f8f790fe7a"
+    },
+    {
+      "path": "docs/_config.yml",
+      "action": "remove",
+      "current": "85e437d6dfed6f45ac61053696593e13f296df03078c8084f9d286c3f2b25312"
+    },
+    {
+      "path": "docs/_layouts/default.html",
+      "action": "remove",
+      "current": "41d3da33ab474abab9e1a0967a51bde6bdb49cbc7774daab75ad33518d797da2"
+    },
+    {
+      "path": "docs/assets/site.css",
+      "action": "remove",
+      "current": "7f697e6fdc81080ee6cf3fef23f1b306d094def6a54eed357b4c65df78a1536f"
+    },
+    {
+      "path": "docs/index.md",
+      "action": "remove",
+      "current": "cfb3ce7bd88ed0be8d0f6c16d8011527851fe25a7448a0a28ba65f37824d913c"
+    },
+    {
+      "path": "docs/usage/index.md",
+      "action": "remove",
+      "current": "904c03a9a2da18d85c7616bbebaa8785064f9c1adeeda49f95133fb493019a54"
+    },
+    {
+      "path": "internal/documentation/doc.go",
+      "action": "remove",
+      "current": "f0ea9f8dbbf04256ddc5934d608bff6ee78950b7cbd25bae46eb25ca092b0be9"
+    },
+    {
+      "path": "internal/documentation/site_test.go",
+      "action": "remove",
+      "current": "545a8ae293e1b607b0e53fb13069aef5b53edcf45a56f6d21b27e34494f1e481"
+    }
+  ],
+  "external_effects_resolved": true,
+  "before_tree": "8f417a8cf3547cb7516dbdb55e3199fd70f6fe55d70d2221103c50aa88c4b816",
+  "after_tree": "a2c54581bc8dc0048407ca7843bd43d4f03de4c1b99f0f6c4b2c332695933a82"
+}

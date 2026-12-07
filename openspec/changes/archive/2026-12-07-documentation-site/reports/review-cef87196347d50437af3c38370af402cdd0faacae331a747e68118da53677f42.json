@@ -1,0 +1,27 @@
+{
+  "decision": "APPROVED",
+  "next_phase": "apply",
+  "inputs": [
+    "planning artifacts",
+    "relevant implementation"
+  ],
+  "actions": [
+    "self-reviewed unchanged task contracts, tool prerequisites and workflow-only transition"
+  ],
+  "outputs": [
+    "review"
+  ],
+  "validations": [
+    {
+      "command": "openspec validate documentation-site --strict --no-interactive",
+      "result": "PASS"
+    }
+  ],
+  "unresolved_issues": [],
+  "change": "documentation-site",
+  "phase": "review",
+  "agent": "build",
+  "model": "openai/gpt-6.1-terra-flex",
+  "session_id": "ses_daf1bb545ffeRc8HtAvtntOGus",
+  "plan_fingerprint": "e912bd13b49dea3ef17cf33030cc581f66a497ad0c2a640ef47eccdd08d978f5"
+}

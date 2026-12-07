@@ -11,6 +11,7 @@ import os
 import re
 import shlex
 import signal
+import stat
 import subprocess
 import sys
 import tempfile
@@ -35,6 +36,9 @@ WORKER_STEPS = 24
 MAX_TASK_PROMPT_CHARS = 16000
 CHECK_TIMEOUT = 900
 COMMON_CHECKS = {"go vet ./...", "make lint", "make workflow-test"}
+DOCS_CHECK = "scripts/check-docs.sh"
+DOCS_ACCEPTANCE = ("Compare the proposal and implemented changes with `docs/`; "
+                   "update affected guides or record why no update is needed; build the site.")
 RECOVERABLE = {"MISSING_CONTEXT", "ENVIRONMENT_BLOCKED"}
 STOP_REASONS = {"NEEDS_DECOMPOSITION", "REQUIREMENT_CONFLICT", "UNSAFE_SCOPE", "NEEDS_USER_DIRECTION"}
 CONTROL_PATTERNS = (
@@ -176,6 +180,10 @@ def verify_linux_worker_check(messages, validation):
                  and actual[-len(expected):] == expected
                  and actual.index("golang:1.27.4") == len(actual) - len(expected) - 1)
     require(native or container, "Linux check must run natively on Linux or in the pinned Linux container")
+    verify_worker_shell_evidence(messages, invocation, "Linux")
+
+
+def verify_worker_shell_evidence(messages, invocation, label):
     found = any(part.get("type") == "tool" and part.get("name") == "shell"
                 and isinstance(part.get("state"), dict)
                 and part["state"].get("status") == "completed"
@@ -183,7 +191,14 @@ def verify_linux_worker_check(messages, validation):
                 and part["state"].get("metadata", {}).get("exit") == 0
                 for message in messages if isinstance(message, dict)
                 for part in message.get("content", []) if isinstance(part, dict))
-    require(found, "Linux check lacks matching successful worker shell evidence")
+    require(found, f"{label} check lacks matching successful worker shell evidence")
+
+
+def verify_documentation_worker_check(messages, validation):
+    require(validation.get("environment") == "host-toolchain"
+            and validation.get("invocation") == DOCS_CHECK,
+            "documentation check needs its exact host-toolchain invocation")
+    verify_worker_shell_evidence(messages, DOCS_CHECK, "documentation")
 
 
 def task_contracts(tasks):
@@ -207,12 +222,17 @@ def task_contracts(tasks):
                     f"{match[1]} has unsafe scope")
         for command in checks:
             allowed_check(command)
-        require(fields["Category"] in {"host-unit", "linux-storage", "workflow-control", "compose-functional"}
-                and fields["Environment"] in {"host", "linux", "compose"},
+        require(fields["Category"] in {"host-unit", "linux-storage", "workflow-control",
+                                       "compose-functional", "documentation-build"}
+                and fields["Environment"] in {"host", "linux", "compose", "host-toolchain"},
                 f"{match[1]} needs a supported test category and environment")
         require((fields["Category"] == "linux-storage") == (fields["Environment"] == "linux")
-                and (fields["Category"] == "compose-functional") == (fields["Environment"] == "compose"),
+                and (fields["Category"] == "compose-functional") == (fields["Environment"] == "compose")
+                and (fields["Category"] == "documentation-build") == (fields["Environment"] == "host-toolchain"),
                 f"{match[1]} test category and environment disagree")
+        require((checks == [DOCS_CHECK]) if fields["Category"] == "documentation-build"
+                else DOCS_CHECK not in checks,
+                f"{match[1]} documentation-build needs the exact supported documentation check")
         contracts[match[1]] = {"scope": scope, "checks": checks, "acceptance": fields["Acceptance"],
                                "category": fields["Category"], "environment": fields["Environment"]}
     final = re.search(r"(?m)^## Final validation\s*$", tasks)
@@ -238,6 +258,20 @@ def linux_checks(tasks, contracts):
     if section:
         commands.update(re.findall(r"(?m)^- `([^`]+)`\s*$", section.group(1)))
     return commands
+
+
+def require_final_documentation_task(tasks, contracts, final_checks):
+    task_id = next(reversed(contracts))
+    lines = re.findall(r"(?m)^\s*[-*]\s+\[[ xX]\]\s+T\d{2,}:.*$", tasks)
+    require(lines and re.fullmatch(r"\s*[-*]\s+\[[ xX]\]\s+" + re.escape(task_id)
+                                   + r": Reconcile documentation\s*", lines[-1]),
+            "last implementation task must be titled Reconcile documentation")
+    last = contracts[task_id]
+    require("docs/**" in last["scope"] and DOCS_ACCEPTANCE in last["acceptance"]
+            and last["category"] == "documentation-build"
+            and last["environment"] == "host-toolchain" and last["checks"] == [DOCS_CHECK],
+            "last documentation task needs the required scope, acceptance and build check")
+    require(DOCS_CHECK in final_checks, "final validation must include the documentation site check")
 
 
 def source_snapshot():
@@ -445,7 +479,9 @@ def verify_plan(name):
     if status.get("isPlanningComplete") is not True:
         raise GateError("OpenSpec planning artifacts are incomplete")
     try:
-        task_contracts((change_dir(name) / "tasks.md").read_text(encoding="utf-8"))
+        tasks = (change_dir(name) / "tasks.md").read_text(encoding="utf-8")
+        contracts, checks = task_contracts(tasks)
+        require_final_documentation_task(tasks, contracts, checks)
     except OSError as exc:
         raise GateError(f"cannot read implementation tasks: {exc}") from exc
     try:
@@ -636,6 +672,12 @@ def verify_task_session(record, task_id, round_number, max_rounds, seen_sessions
                 require(matching is not None,
                         f"{task_id} Linux validation needs platform and actual invocation evidence")
                 verify_linux_worker_check(messages, matching)
+        if environment == "host-toolchain":
+            for command in required_checks:
+                matching = next((v for v in worker_report["validations"]
+                                 if v["command"] == command and v["result"] == "PASS"), None)
+                require(matching is not None, f"{task_id} documentation check is missing")
+                verify_documentation_worker_check(messages, matching)
     elif status == "IN_PROGRESS":
         if not worker_report["remaining_work"] or worker_report["blockers"]:
             raise GateError(f"{task_id} IN_PROGRESS report needs remaining work and no blocker")
@@ -712,6 +754,17 @@ def verify_task_runs(apply, tasks, phase_sessions):
             require(isinstance(record.get("launch_index"), int)
                     and isinstance(record.get("finished_at"), (int, float)),
                     "round lacks launch order or completion time")
+            if "human_reconciliation" in record:
+                reconciliation = record["human_reconciliation"]
+                # The chronological bridge below verifies the trees and any
+                # approved control-only transitions between these adjacent rounds.
+                require(valid_human_reconciliation(record, supervisors)
+                        and number < len(rounds)
+                        and not record.get("recovery")
+                        and len(rounds) <= max_rounds
+                        and rounds[number].get("prepared_at", 0) >= reconciliation["recorded_at"]
+                        and rounds[number].get("launch_index") == record.get("launch_index") + 1,
+                        "human reconciliation must authorize only a linked initial continuation")
             chronological.append(record)
             recovery = record.get("recovery")
             if recovery is not None:
@@ -742,12 +795,25 @@ def verify_task_runs(apply, tasks, phase_sessions):
                     require(recovery.get("kind") == "CORRECTION", "invalid corrective recovery")
                     require((prior.get("report") or {}).get("reason") not in STOP_REASONS,
                             "requirements, scope and user-decision blockers cannot be retried")
-                require(number == len(rounds), "recovery must be the final task round")
+                if number < len(rounds):
+                    require(recovery.get("kind") == "CORRECTION"
+                            and status == "SUCCESS" and record.get("acceptance_rejection")
+                            and record.get("tree_before") != record.get("tree_after")
+                            and number < max_rounds,
+                            "only a rejected corrective success with progress can use an initial continuation")
             elif statuses:
                 prior = rounds[number - 2]
                 rejected = statuses[-1] == "SUCCESS" and prior.get("acceptance_rejection")
-                require(number <= max_rounds and (statuses[-1] == "IN_PROGRESS" or rejected),
-                        f"{task_id} continuation requires documented recovery")
+                invalid_progress = (not recoveries and prior.get("worker_failure") == "INVALID_REPORT"
+                                    and (prior.get("invalid_report") or {}).get("reason") not in STOP_REASONS
+                                    and prior.get("tree_before") != prior.get("tree_after"))
+                human_reconciled = valid_human_reconciliation(prior, supervisors)
+                require(number <= max_rounds and (statuses[-1] == "IN_PROGRESS" or rejected
+                                                  or invalid_progress or human_reconciled),
+                         f"{task_id} continuation requires documented recovery")
+                if human_reconciled:
+                    require(not recovery and not recoveries and number <= max_rounds,
+                            "human reconciliation cannot restore or extend a recovery budget")
                 if rejected:
                     rejection = prior["acceptance_rejection"]
                     require(isinstance(rejection, dict)
@@ -813,6 +879,8 @@ def verify_task_runs(apply, tasks, phase_sessions):
 
 def check_review(name):
     path = change_dir(name)
+    require(not safe_runtime_path(path, "restart-in-progress.json").exists(),
+            "interrupted restart requires human reconciliation")
     verify_plan(name)
     value = fingerprint(path)
     plan = report(path, name, "plan", value)
@@ -885,6 +953,8 @@ def record_phase(name, phase, data):
 
 def record_phase_locked(path, phase, data):
     require(phase in DECISIONS and isinstance(data, dict), "invalid phase report")
+    require(not safe_runtime_path(path, "restart-in-progress.json").exists(),
+            "interrupted restart requires human reconciliation")
     sid = os.environ.get("OPENCODE_SESSION_ID")
     require(nonempty(sid), "recording requires OPENCODE_SESSION_ID")
     session = supervisor_info(sid)
@@ -931,7 +1001,7 @@ def record_phase_locked(path, phase, data):
     return {"phase": phase, "decision": result["decision"], "path": str(target.relative_to(ROOT))}
 
 
-def read_execution(path, require_current=True):
+def read_execution(path, require_current=True, validate_contracts=True):
     file = safe_runtime_path(path, "execution.json")
     try:
         data = json.loads(file.read_text(encoding="utf-8"))
@@ -950,12 +1020,15 @@ def read_execution(path, require_current=True):
                                                for sid in data["supervisor_sessions"])
             and len(data["supervisor_sessions"]) == len(set(data["supervisor_sessions"])),
             "invalid persisted supervisor sessions")
-    contracts, _ = task_contracts((path / "tasks.md").read_text(encoding="utf-8"))
-    require([run.get("task_id") if isinstance(run, dict) else None for run in data["task_runs"]]
-            == list(contracts), "journal task order does not match approved tasks")
+    contracts = task_contracts((path / "tasks.md").read_text(encoding="utf-8"))[0] if validate_contracts else None
+    if contracts is not None:
+        require([run.get("task_id") if isinstance(run, dict) else None for run in data["task_runs"]]
+                == list(contracts), "journal task order does not match approved tasks")
     for run in data["task_runs"]:
-        require(type(run.get("complete")) is bool and isinstance(run.get("rounds"), list)
-                and run.get("required_validations") == contracts[run["task_id"]]["checks"],
+        require(isinstance(run, dict) and nonempty(run.get("task_id"))
+                and type(run.get("complete")) is bool and isinstance(run.get("rounds"), list)
+                and isinstance(run.get("required_validations"), list)
+                and (contracts is None or run.get("required_validations") == contracts[run["task_id"]]["checks"]),
                 "invalid journal task entry")
         if run["rounds"]:
             require(type(run.get("max_rounds")) is int and 1 <= run["max_rounds"] <= MAX_INITIAL_ROUNDS
@@ -1188,20 +1261,50 @@ def task_next_action(run):
         return "RECONCILE_PENDING"
     previous = prior.get("report") or {}
     status = previous.get("status")
+    used_recovery = any(record.get("recovery") for record in run["rounds"])
+    reconciled = valid_human_reconciliation(prior)
     if status == "SUCCESS" and not prior.get("acceptance_rejection"):
         return "VERIFY_ACCEPTANCE"
-    if prior.get("recovery") or previous.get("reason") in STOP_REASONS:
+    if (previous.get("reason") in STOP_REASONS
+            or (prior.get("invalid_report") or {}).get("reason") in STOP_REASONS):
+        if reconciled and not used_recovery and len(run["rounds"]) < run["max_rounds"]:
+            return "CONTINUE"
         return "STOP"
     if len(run["rounds"]) < run["max_rounds"]:
         if status == "SUCCESS" and prior.get("acceptance_rejection"):
+            if (prior["tree_before"] != prior["tree_after"]
+                    and (not prior.get("recovery") or prior["recovery"].get("kind") == "CORRECTION")):
+                return "CONTINUE"
+        elif not used_recovery and prior.get("worker_failure") == "INVALID_REPORT":
             if prior["tree_before"] != prior["tree_after"]:
                 return "CONTINUE"
-        elif status == "IN_PROGRESS":
+        elif not used_recovery and status == "IN_PROGRESS":
             before = run["rounds"][-2].get("report") or {} if len(run["rounds"]) >= 2 else None
             if before is None or (previous.get("tree_hash"), previous.get("remaining_work")) != (
                     before.get("tree_hash"), before.get("remaining_work")):
                 return "CONTINUE"
+    if used_recovery:
+        return "STOP"
     return "DIAGNOSE_OR_RECOVER"
+
+
+def valid_human_reconciliation(record, supervisors=None):
+    reconciliation = record.get("human_reconciliation")
+    report_data = record.get("report") or {}
+    return (
+        isinstance(reconciliation, dict)
+        and report_data.get("status") == "BLOCKED"
+        and report_data.get("reason") == "REQUIREMENT_CONFLICT"
+        and reconciliation.get("resolution") == "FALSE_HANDOFF"
+        and reconciliation.get("requirements_unchanged") is True
+        and reconciliation.get("user_authorized") is True
+        and nonempty(reconciliation.get("evidence"))
+        and nonempty(reconciliation.get("authorization_evidence"))
+        and reconciliation.get("tree_hash") == record.get("tree_after")
+        and isinstance(reconciliation.get("recorded_at"), (int, float))
+        and reconciliation["recorded_at"] >= record.get("finished_at", float("inf"))
+        and (supervisors is None or reconciliation.get("supervisor_session_id") in supervisors)
+    )
 
 
 def execution_usage(path, journal):
@@ -1247,12 +1350,29 @@ def prepare_round(journal, data, contracts):
         require(nonempty(data.get("estimate_rationale")), "missing pre-launch estimate rationale")
         run.update(max_rounds=maximum, estimate_rationale=data["estimate_rationale"])
     else:
-        require(not any(record.get("recovery") for record in run["rounds"]),
-                "recovery already used; needs replanning")
         previous = prior.get("report") or {}
         status = previous.get("status", "INTERRUPTED")
-        require(previous.get("reason") not in STOP_REASONS, "this blocker requires replanning or user direction")
-        if status == "SUCCESS":
+        if not run["complete"]:
+            pending = next(item["task_id"] for item in journal["task_runs"] if not item["complete"])
+            require(task_id == pending, "tasks must proceed in dependency order")
+        used_recovery = any(record.get("recovery") for record in run["rounds"])
+        reconciled = valid_human_reconciliation(prior, journal.get("supervisor_sessions", []))
+        if used_recovery:
+            require(recovery is None and not run["complete"]
+                    and len(run["rounds"]) < run["max_rounds"]
+                    and status == "SUCCESS" and prior.get("acceptance_rejection")
+                    and prior.get("tree_before") != prior.get("tree_after")
+                    and (not prior.get("recovery") or prior["recovery"].get("kind") == "CORRECTION"),
+                    "recovery already used; no eligible initial continuation")
+        require((previous.get("reason") not in STOP_REASONS
+                 and (prior.get("invalid_report") or {}).get("reason") not in STOP_REASONS)
+                or reconciled,
+                "this blocker requires replanning or user direction")
+        if reconciled:
+            require(not used_recovery and recovery is None and not run["complete"]
+                    and len(run["rounds"]) < run["max_rounds"],
+                    "human reconciliation permits only a remaining initial round")
+        elif status == "SUCCESS":
             if not run["complete"]:
                 rejection = prior.get("acceptance_rejection")
                 require(isinstance(rejection, dict)
@@ -1278,6 +1398,11 @@ def prepare_round(journal, data, contracts):
                 if not all_complete:
                     require(failed.get("early") is True,
                             "early repair requires an early validation failure")
+        elif (prior.get("worker_failure") == "INVALID_REPORT"
+              and prior.get("tree_before") != prior.get("tree_after")
+              and len(run["rounds"]) < run["max_rounds"] and recovery is None):
+            pending = next(item["task_id"] for item in journal["task_runs"] if not item["complete"])
+            require(task_id == pending, "tasks must proceed in dependency order")
         elif status != "IN_PROGRESS" or len(run["rounds"]) >= run["max_rounds"]:
             require(isinstance(recovery, dict), "blocked/exhausted work requires one corrective recovery")
         elif len(run["rounds"]) >= 2:
@@ -1315,6 +1440,59 @@ def prepare_round(journal, data, contracts):
     return {"task_id": task_id, **record, "worker_steps": WORKER_STEPS}
 
 
+def reconcile_blocker(journal, data, sid):
+    require(not any("finished_at" not in record for record in all_rounds(journal)),
+            "human reconciliation requires no pending workers")
+    task_id = data.get("task_id")
+    run = task_run(journal, task_id)
+    pending = next(item["task_id"] for item in journal["task_runs"] if not item["complete"])
+    require(task_id == pending and run["rounds"] and not run["complete"],
+            "only the current unfinished task can be reconciled")
+    prior = run["rounds"][-1]
+    report_data = prior.get("report") or {}
+    require(report_data.get("status") == "BLOCKED"
+            and report_data.get("reason") == "REQUIREMENT_CONFLICT"
+            and not prior.get("human_reconciliation"),
+            "only an unreconciled REQUIREMENT_CONFLICT report can be reconciled")
+    require(not any(record.get("recovery") for record in run["rounds"])
+            and len(run["rounds"]) < run.get("max_rounds", 0),
+            "human reconciliation cannot restore or extend task budgets")
+    require(data.get("resolution") == "FALSE_HANDOFF"
+            and data.get("requirements_unchanged") is True
+            and data.get("user_authorized") is True,
+            "reconciliation must establish a false handoff, unchanged approved requirements, and user authority")
+    evidence = data.get("evidence")
+    authorization = data.get("authorization_evidence")
+    require(nonempty(evidence) and len(evidence) <= 1600
+            and nonempty(authorization) and len(authorization) <= 800,
+            "reconciliation and authorization evidence must be concise")
+    require(source_snapshot() == journal["last_snapshot"]
+            and blocked_round_tree_is_current(journal, prior),
+            "source changed since the blocked worker; reconciliation cannot account for source changes")
+    reconciliation = {
+        "resolution": "FALSE_HANDOFF",
+        "requirements_unchanged": True,
+        "user_authorized": True,
+        "evidence": evidence,
+        "authorization_evidence": authorization,
+        "supervisor_session_id": sid,
+        "recorded_at": time.time() * 1000,
+        "tree_hash": prior["tree_after"],
+    }
+    prior["human_reconciliation"] = reconciliation
+    return {"task_id": task_id, **reconciliation, "next_action": task_next_action(run)}
+
+
+def blocked_round_tree_is_current(journal, record):
+    current = record.get("tree_after")
+    for transition in journal.get("approval_transitions", []):
+        if transition.get("after_launch") == record.get("launch_index"):
+            if transition.get("tree_before") != current:
+                return False
+            current = transition.get("tree_after")
+    return current == tree_hash(journal["last_snapshot"])
+
+
 def allowed_check(command):
     require(nonempty(command), "validation command must be a nonempty string")
     try:
@@ -1329,6 +1507,7 @@ def allowed_check(command):
         or (len(args) == 2 and args[0] == "make"
             and args[1] in {"lint", "vet", "test", "workflow-test", "check-toolchain"})
         or args == ["scripts/integration.sh"]
+        or command == DOCS_CHECK
         or args == ["python3", "-m", "unittest", "scripts/test_openspec_gate.py"]
     )
     require(allowed, "check is not in the setup-managed command allowlist")
@@ -1450,7 +1629,7 @@ def run_validation(path, journal, command, required, environment="host"):
 
 
 def execution(name, operation, data):
-    """Single-writer, crash-safe task state; no operation resets an existing budget."""
+    """Single-writer task state; only explicit restart retires an existing budget."""
     path = change_dir(name)
     lockfile = safe_runtime_path(path, "execution.lock")
     lockfile.parent.mkdir(parents=True, exist_ok=True)
@@ -1462,8 +1641,189 @@ def execution(name, operation, data):
         return execution_locked(path, operation, data)
 
 
+def git_index_entries():
+    try:
+        raw = subprocess.run(["git", "ls-files", "--stage", "-z"], cwd=ROOT, check=True,
+                             capture_output=True, timeout=30).stdout
+    except (OSError, subprocess.SubprocessError) as exc:
+        raise GateError("cannot inspect Git index for rollback") from exc
+    entries = {}
+    for item in raw.split(b"\0"):
+        if not item:
+            continue
+        header, name = item.split(b"\t", 1)
+        mode, oid, stage = header.decode("ascii").split()
+        require(stage == "0", "unmerged index prevents restart")
+        entries[os.fsdecode(name)] = (mode, oid)
+    return entries
+
+
+def restart_preview(path):
+    """Verify rollback without relying on the current task contract."""
+    journal = read_execution(path, require_current=False, validate_contracts=False)
+    rounds = all_rounds(journal)
+    active = command_json(["opencode", "api", "get", "/api/session/active"]).get("data")
+    require(isinstance(active, dict), "cannot verify active sessions")
+    for record in rounds:
+        sid = record.get("session_id")
+        require(nonempty(sid) and sid not in active, "worker identity or termination is unknown")
+        worker = session_info(sid, *TASK_AGENT)
+        require(worker.get("parentID") == record["supervisor_session_id"]
+                and worker.get("outcome") in {"succeeded", "failed", "interrupted"}
+                and isinstance((worker.get("time") or {}).get("idle"), (int, float)),
+                "worker is not confirmed stopped")
+        no_background_work(sid)
+    last = journal["last_snapshot"]
+    require(all(isinstance(k, str) and isinstance(v, str) for k, v in last.items()),
+            "invalid recorded source snapshot")
+    current = source_snapshot()
+    drifted = [name for name in set(last) | set(current)
+               if last.get(name) != current.get(name) and not workflow_control_file(name)
+               and name != "openspec/specs/engineering/spec.md"]
+    require(not drifted, "unaccounted source changes prevent restart")
+    baseline = journal.get("initial_snapshot")
+    index = git_index_entries()
+    if baseline is None:
+        # Older journals lack a start manifest. Reconstruct only an all-added
+        # execution, and prove the result against its first recorded tree hash.
+        baseline = dict(last)
+        for record in rounds:
+            files = record.get("files_changed", [])
+            require(isinstance(files, list), "cannot reconstruct legacy start")
+            for name in files:
+                require(isinstance(name, str) and name not in index and name in baseline,
+                        "legacy baseline can only reconstruct added untracked files")
+                baseline.pop(name)
+        if rounds:
+            require(tree_hash(baseline) == rounds[0].get("tree_before"),
+                    "legacy baseline cannot be verified")
+    require(isinstance(baseline, dict) and all(isinstance(k, str) and isinstance(v, str)
+                                               for k, v in baseline.items()),
+            "invalid execution baseline")
+    require(not rounds or tree_hash(baseline) == rounds[0].get("tree_before"),
+            "execution baseline does not match the first worker")
+    files = []
+    for name in sorted(set(baseline) | set(last)):
+        if baseline.get(name) == last.get(name) or workflow_control_file(name) or name == "openspec/specs/engineering/spec.md":
+            continue
+        rel = Path(name)
+        require(not rel.is_absolute() and ".." not in rel.parts and not name.startswith("openspec/changes/"),
+                "unsafe rollback path")
+        target = ROOT / rel
+        require(target.parent.resolve().is_relative_to(ROOT.resolve()) and not target.is_symlink(),
+                "unsafe rollback target")
+        if name not in baseline:
+            require(name not in index and name in current and target.is_file(),
+                    "added file is staged, missing or unsafe")
+            files.append({"path": name, "action": "remove", "current": current[name]})
+        else:
+            require(name in index, "original file cannot be reconstructed from the Git index")
+            mode, oid = index[name]
+            require(mode in {"100644", "100755"}, "unsupported original file mode")
+            try:
+                content = subprocess.run(["git", "cat-file", "blob", oid], cwd=ROOT, check=True,
+                                         capture_output=True, timeout=30).stdout
+            except (OSError, subprocess.SubprocessError) as exc:
+                raise GateError("cannot reconstruct original file") from exc
+            original_mode = stat.S_IFREG | (0o755 if mode == "100755" else 0o644)
+            digest = hashlib.sha256(str(original_mode).encode() + content).hexdigest()
+            require(digest == baseline[name], "Git index does not match the original file")
+            files.append({"path": name, "action": "restore", "current": current.get(name),
+                          "original": digest, "mode": mode, "oid": oid})
+    pending = [record for record in rounds if "finished_at" not in record]
+    require(not pending or (len(pending) == 1 and pending[0].get("tree_before") == tree_hash(last)),
+            "pending worker source state cannot be verified")
+    evidence = {"journal": hashlib.sha256(safe_runtime_path(path, "execution.json").read_bytes()).hexdigest(),
+                "current_tree": tree_hash(current), "baseline_tree": tree_hash(baseline),
+                "plan_fingerprint": fingerprint(path), "files": files}
+    token = hashlib.sha256(json.dumps(evidence, sort_keys=True).encode()).hexdigest()
+    return {**evidence, "token": token, "pending_stopped": len(pending)}
+
+
+def restart_execution(path, preview, data, sid):
+    require(data.get("confirmation") == f"restart {path.name}"
+            and data.get("token") == preview["token"] and nonempty(data.get("reason"))
+            and data.get("external_effects_resolved") is True,
+            "restart requires explicit confirmation, current preview token, reason and resolved external effects")
+    reports = path / "reports"
+    retired = safe_runtime_path(path, f'retired/{preview["token"]}')
+    require(not retired.exists(), "restart evidence already exists")
+    evidence_files = []
+    for file in reports.iterdir():
+        if file.name in {"execution.json", "plan.json", "review.json", "apply.json", "checks"} or re.fullmatch(
+                r"(?:plan|review|apply)-[0-9a-f]{64}\.json", file.name):
+            require(not file.is_symlink(), "unsafe restart evidence")
+            if file.is_dir():
+                require(file.name == "checks" and not any(item.is_symlink() for item in file.rglob("*")),
+                        "unsafe restart check logs")
+            evidence_files.append(file)
+    require(any(file.name == "execution.json" for file in evidence_files), "missing execution evidence")
+    before = source_snapshot()
+    require(tree_hash(before) == preview["current_tree"], "source changed after restart preview")
+    marker = safe_runtime_path(path, "restart-in-progress.json")
+    atomic_json(marker, {"change": path.name, "token": preview["token"], "session_id": sid,
+                         "reason": data["reason"], "files": preview["files"]})
+    retired.mkdir(parents=True)
+    def sync_directory(directory):
+        descriptor = os.open(directory, os.O_RDONLY)
+        try:
+            os.fsync(descriptor)
+        finally:
+            os.close(descriptor)
+    sync_directory(retired.parent)
+    for entry in preview["files"]:
+        target = ROOT / entry["path"]
+        require(source_snapshot().get(entry["path"]) == entry.get("current"),
+                "source changed during rollback")
+        require(not target.is_symlink() and target.parent.resolve().is_relative_to(ROOT.resolve()),
+                "unsafe rollback target")
+        if entry["action"] == "remove":
+            require(entry["path"] not in git_index_entries(), "added file became staged during rollback")
+            target.unlink()
+        else:
+            content = subprocess.run(["git", "cat-file", "blob", entry["oid"]], cwd=ROOT,
+                                     check=True, capture_output=True, timeout=30).stdout
+            original_mode = stat.S_IFREG | (0o755 if entry["mode"] == "100755" else 0o644)
+            require(hashlib.sha256(str(original_mode).encode() + content).hexdigest() == entry["original"],
+                    "original blob changed during rollback")
+            target.parent.mkdir(parents=True, exist_ok=True)
+            with tempfile.NamedTemporaryFile(dir=target.parent, delete=False) as stream:
+                temporary = Path(stream.name)
+                stream.write(content)
+                stream.flush()
+                os.fsync(stream.fileno())
+            os.chmod(temporary, 0o755 if entry["mode"] == "100755" else 0o644)
+            os.replace(temporary, target)
+        sync_directory(target.parent)
+    after = source_snapshot()
+    expected = dict(before)
+    for entry in preview["files"]:
+        require(after.get(entry["path"]) == entry.get("original"), "rollback verification failed")
+        if entry["action"] == "remove":
+            expected.pop(entry["path"])
+        else:
+            expected[entry["path"]] = entry["original"]
+    require(after == expected, "source changed during rollback")
+    for file in evidence_files:
+        os.replace(file, retired / file.name)
+    sync_directory(retired)
+    sync_directory(reports)
+    contracts, _ = task_contracts((path / "tasks.md").read_text(encoding="utf-8"))
+    sync_checkboxes(path, {"task_runs": [{"task_id": key, "complete": False} for key in contracts]})
+    atomic_json(retired / "restart.json", {"change": path.name, "token": preview["token"],
+                "session_id": sid, "reason": data["reason"], "files": preview["files"],
+                "external_effects_resolved": True, "before_tree": preview["current_tree"],
+                "after_tree": tree_hash(after)})
+    marker.unlink()
+    sync_directory(reports)
+    return {"restarted": True, "retired_evidence": str(retired.relative_to(ROOT)),
+            "files": preview["files"], "next_phase": "plan"}
+
+
 def execution_locked(path, operation, data):
     require(isinstance(data, dict), "execution payload must be an object")
+    require(not safe_runtime_path(path, "restart-in-progress.json").exists(),
+            "interrupted restart requires human reconciliation")
     file = safe_runtime_path(path, "execution.json")
     tasks = (path / "tasks.md").read_text(encoding="utf-8")
     contracts, final_checks = task_contracts(tasks)
@@ -1473,6 +1833,9 @@ def execution_locked(path, operation, data):
         require(not actual_sid or actual_sid == sid, "cannot impersonate another supervisor")
         supervisor_info(sid)
         data = {**data, "supervisor_session_id": sid}
+    if operation in {"restart-preview", "restart"}:
+        preview = restart_preview(path)
+        return preview if operation == "restart-preview" else restart_execution(path, preview, data, sid)
     if operation == "reconcile-stale":
         journal = read_execution(path, require_current=False)
         require(journal["plan_fingerprint"] != fingerprint(path)
@@ -1531,6 +1894,7 @@ def execution_locked(path, operation, data):
                               for task_id, contract in contracts.items()],
                 "validations": [], "last_snapshot": source_snapshot(),
             }
+            journal["initial_snapshot"] = dict(journal["last_snapshot"])
         else:
             journal = read_execution(path, require_current=False)
             if journal["plan_fingerprint"] != value:
@@ -1549,7 +1913,11 @@ def execution_locked(path, operation, data):
         require(sid in journal["supervisor_sessions"], "start/resume execution in this session first")
         rounds = all_rounds(journal)
         pending = [record for record in rounds if "finished_at" not in record]
-        if operation == "prepare":
+        if operation == "reconcile-blocker":
+            require(source_snapshot() == journal["last_snapshot"],
+                    "unaccounted implementation changes; stop before reconciliation")
+            output = reconcile_blocker(journal, data, sid)
+        elif operation == "prepare":
             require(source_snapshot() == journal["last_snapshot"], "unaccounted implementation changes; stop")
             output = prepare_round(journal, data, contracts)
         elif operation == "diagnose":
@@ -1656,7 +2024,8 @@ def execution_locked(path, operation, data):
                         and any(run["complete"] for run in journal["task_runs"]),
                         "early validation requires accepted and unfinished tasks")
             required = set(final_checks) | {cmd for contract in contracts.values() for cmd in contract["checks"]}
-            environment = "linux" if data.get("command") in linux_checks(tasks, contracts) else "host"
+            environment = ("linux" if data.get("command") in linux_checks(tasks, contracts)
+                           else "host-toolchain" if data.get("command") == DOCS_CHECK else "host")
             output = run_validation(path, journal, data.get("command"), required, environment)
             if operation == "validate-early":
                 output["early"] = True
@@ -1672,6 +2041,9 @@ def execution_locked(path, operation, data):
             require(linux_checks(tasks, contracts) <= {v["command"] for v in validations
                     if v["result"] == "PASS" and v.get("environment") == "linux"},
                     "required Linux validations have not passed on Linux")
+            require(DOCS_CHECK not in required or any(v["command"] == DOCS_CHECK
+                    and v["result"] == "PASS" and v.get("environment") == "host-toolchain"
+                    for v in validations), "required documentation validation has not passed with its toolchain")
             output = {
                 "review_session_id": journal["review_session_id"], "tree_hash": current,
                 "supervisor_sessions": journal["supervisor_sessions"], "task_runs": public_runs(journal),
@@ -1722,8 +2094,11 @@ def check_archive(name):
     require(apply["validations"] == validations
             and required <= {v["command"] for v in validations if v["result"] == "PASS"}
             and linux_checks(tasks, contracts) <= {v["command"] for v in validations
-                                                  if v["result"] == "PASS"
-                                                  and v.get("environment") == "linux"}
+                                                   if v["result"] == "PASS"
+                                                   and v.get("environment") == "linux"}
+            and (DOCS_CHECK not in required or any(v["command"] == DOCS_CHECK
+                 and v["result"] == "PASS" and v.get("environment") == "host-toolchain"
+                 for v in validations))
             and all(v["result"] == "PASS" for v in validations), "missing final-tree validation evidence")
     for validation in validations:
         log = safe_runtime_path(path, validation["log"])
@@ -1736,7 +2111,7 @@ def main():
     parser.add_argument("action", choices=("fingerprint", "tree", "drift", "execution", "record",
                                            "check-review", "check-apply", "check-archive"))
     parser.add_argument("change")
-    parser.add_argument("--op", choices=("start", "status", "usage", "prepare", "diagnose", "attach", "finish",
+    parser.add_argument("--op", choices=("start", "status", "usage", "restart-preview", "restart", "prepare", "reconcile-blocker", "diagnose", "attach", "finish",
                                         "worker-failed", "reconcile-stale", "reject-task", "complete-task", "validate", "validate-early", "report"))
     parser.add_argument("--data", default="{}", help="JSON execution payload; never a shell program")
     parser.add_argument("--phase", choices=("plan", "review", "apply"))
