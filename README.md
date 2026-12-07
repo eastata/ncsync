@@ -7,7 +7,7 @@ policy. A mirror is not a versioned or immutable backup.
 
 The goals are low CPU, memory and bandwidth use and maintenance-free routine
 operation after provisioning. Production support targets **Linux ARM64 only**.
-See [requirements and implementation assessments](docs/requirements.md) for the
+See [resource requirements and implementation assessments](openspec/specs/resources/spec.md) for the
 default (1 GiB), minimal (256 MiB) and max (uncapped) resource test profiles and
 remaining gaps. These envelopes are not yet validated, and uncapped memory is
 not implemented. Maintenance-free does not mean automatic recovery from failed
@@ -72,7 +72,7 @@ Configuration comes from built-in defaults, then a strict versioned JSON file,
 then explicit `NC_*` environment overrides. Put the Nextcloud app password in a
 private regular secret file; it is never accepted as a configuration value.
 See [`.env.example`](.env.example) for the environment fields and
-[`docs/architecture.md`](docs/architecture.md) for current runtime boundaries.
+the [architecture specification](openspec/specs/architecture/spec.md) for current runtime boundaries.
 
 Configuration uses schema version 2 and requires an existing storage directory:
 
@@ -210,7 +210,7 @@ For runtime deployment, use the directory storage example above and mount
 configuration and secret files read-only.
 
 The repository Compose project is for isolated development and integration.
-See [`docs/integration.md`](docs/integration.md) for its current limitations.
+See the [functional test plan](openspec/specs/engineering/spec.md#functional-test-plan-and-evidence) for its current limitations.
 
 ## Settings and checks
 
@@ -242,5 +242,5 @@ Unknown/duplicate JSON keys, unknown/duplicate `NC_*` overrides, plaintext
 make check
 ```
 
-This runs the pinned `golangci-lint`, `go vet` and race tests using the Go version
-in `.go-version` and `go.mod`.
+This runs the pinned `golangci-lint`, `go vet`, race tests and workflow gate
+tests using the Go version in `.go-version` and `go.mod` and Python 3.9+.

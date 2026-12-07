@@ -80,30 +80,74 @@ type progress struct {
 	Retired       state.IntentCursor            `json:"retired"`
 }
 
-// Reclaimer removes bounded pages of stale provisional scan observations. The
-// cutoff is fixed at runtime start minus the stale age, so scans created by this
-// process remain protected even during a long-running scan.
+// Reclaimer removes bounded pages of aged, abandoned artifacts. Each batch
+// computes its cutoff from elapsed monotonic time, bounded by the current wall
+// clock, so newly created artifacts can age into eligibility while running.
 type Reclaimer struct {
-	mu        sync.Mutex
-	storage   storage
-	repo      repository
-	staging   stagingReclaimer
-	publisher publisherReclaimer
-	cutoffNS  int64
+	mu           sync.Mutex
+	storage      storage
+	repo         repository
+	staging      stagingReclaimer
+	publisher    publisherReclaimer
+	age          time.Duration
+	startWall    time.Time
+	startElapsed time.Duration
+	maxElapsed   time.Duration
+	wallNow      func() time.Time
+	elapsedNow   func() time.Duration
 }
 
-func New(guard *volume.Guard, repo *state.Repository, stage *staging.Manager, published *publisher.Publisher, cutoffNS int64) (*Reclaimer, error) {
-	if guard == nil || repo == nil || stage == nil || published == nil || cutoffNS < 0 {
-		return nil, errors.New("maintenance reclaimer requires a guarded volume, repository, staging manager, publisher and valid cutoff")
+func New(guard *volume.Guard, repo *state.Repository, stage *staging.Manager, published *publisher.Publisher, age time.Duration) (*Reclaimer, error) {
+	if guard == nil || repo == nil || stage == nil || published == nil || age < 0 {
+		return nil, errors.New("maintenance reclaimer requires a guarded volume, repository, staging manager, publisher and valid age")
 	}
-	return newReclaimer(guardedStorage{guard: guard}, repo, stage, published, cutoffNS)
+	startWall := time.Now()
+	return newReclaimerAt(guardedStorage{guard: guard}, repo, stage, published, age, startWall, 0,
+		time.Now, func() time.Duration { return time.Since(startWall) })
 }
 
-func newReclaimer(storage storage, repo repository, stage stagingReclaimer, published publisherReclaimer, cutoffNS int64) (*Reclaimer, error) {
-	if storage == nil || repo == nil || stage == nil || published == nil || cutoffNS < 0 {
-		return nil, errors.New("maintenance reclaimer requires storage, repository, staging manager, publisher and valid cutoff")
+func newReclaimer(storage storage, repo repository, stage stagingReclaimer, published publisherReclaimer, age time.Duration, wallNow func() time.Time, elapsedNow func() time.Duration) (*Reclaimer, error) {
+	if storage == nil || repo == nil || stage == nil || published == nil || age < 0 || wallNow == nil || elapsedNow == nil {
+		return nil, errors.New("maintenance reclaimer requires storage, repository, staging manager, publisher and valid age and clock")
 	}
-	return &Reclaimer{storage: storage, repo: repo, staging: stage, publisher: published, cutoffNS: cutoffNS}, nil
+	return newReclaimerAt(storage, repo, stage, published, age, wallNow(), elapsedNow(), wallNow, elapsedNow)
+}
+
+func newReclaimerAt(storage storage, repo repository, stage stagingReclaimer, published publisherReclaimer, age time.Duration, startWall time.Time, startElapsed time.Duration, wallNow func() time.Time, elapsedNow func() time.Duration) (*Reclaimer, error) {
+	if storage == nil || repo == nil || stage == nil || published == nil || age < 0 || wallNow == nil || elapsedNow == nil {
+		return nil, errors.New("maintenance reclaimer requires storage, repository, staging manager, publisher and valid age and clock")
+	}
+	return &Reclaimer{
+		storage: storage, repo: repo, staging: stage, publisher: published, age: age,
+		startWall: startWall, startElapsed: startElapsed, wallNow: wallNow, elapsedNow: elapsedNow,
+	}, nil
+}
+
+func (r *Reclaimer) cutoff() int64 {
+	elapsed := r.elapsedNow()
+	if elapsed <= r.startElapsed {
+		elapsed = 0
+	} else {
+		elapsed -= r.startElapsed
+	}
+	if elapsed < r.maxElapsed {
+		elapsed = r.maxElapsed
+	} else {
+		r.maxElapsed = elapsed
+	}
+	// Strip monotonic readings before comparing: eligibility must honor wall
+	// clock corrections while elapsed progression remains independently bounded.
+	elapsedWall := r.startWall.Round(0).Add(elapsed)
+	currentWall := r.wallNow().Round(0)
+	if currentWall.After(elapsedWall) {
+		currentWall = elapsedWall
+	}
+	cutoff := currentWall.Add(-r.age)
+	epoch := time.Unix(0, 0)
+	if cutoff.Before(epoch) {
+		return 0
+	}
+	return cutoff.UnixNano()
 }
 
 // RunBatch advances one bounded page in each maintenance class. Filesystem cursor
@@ -118,7 +162,8 @@ func (r *Reclaimer) RunBatch(ctx context.Context) (bool, error) {
 	if err != nil {
 		return false, err
 	}
-	stageOffset, stageDone, _, _, err := r.staging.ReclaimOrphans(ctx, current.StagingOffset, time.Unix(0, r.cutoffNS), reclaimPageSize, stagingMaxBytes, stagingMaxInodes)
+	cutoffNS := r.cutoff()
+	stageOffset, stageDone, _, _, err := r.staging.ReclaimOrphans(ctx, current.StagingOffset, time.Unix(0, cutoffNS), reclaimPageSize, stagingMaxBytes, stagingMaxInodes)
 	if err != nil {
 		return false, fmt.Errorf("reclaim aged unreferenced staging artifacts: %w", err)
 	}
@@ -127,7 +172,7 @@ func (r *Reclaimer) RunBatch(ctx context.Context) (bool, error) {
 	} else {
 		current.StagingOffset = stageOffset
 	}
-	checkpoints, checkpointsDone, _, _, err := r.staging.ReclaimAbandonedCheckpoints(ctx, current.Checkpoints, r.cutoffNS, reclaimPageSize, stagingMaxBytes, stagingMaxInodes)
+	checkpoints, checkpointsDone, _, _, err := r.staging.ReclaimAbandonedCheckpoints(ctx, current.Checkpoints, cutoffNS, reclaimPageSize, stagingMaxBytes, stagingMaxInodes)
 	if err != nil {
 		return false, fmt.Errorf("reclaim abandoned staging checkpoints: %w", err)
 	}
@@ -136,7 +181,7 @@ func (r *Reclaimer) RunBatch(ctx context.Context) (bool, error) {
 	} else {
 		current.Checkpoints = checkpoints
 	}
-	retired, retiredDone, err := r.publisher.ReclaimPublished(ctx, current.Retired, r.cutoffNS, retiredMaxIntents, stagingMaxBytes, stagingMaxInodes)
+	retired, retiredDone, err := r.publisher.ReclaimPublished(ctx, current.Retired, cutoffNS, retiredMaxIntents, stagingMaxBytes, stagingMaxInodes)
 	if err != nil {
 		return false, fmt.Errorf("reclaim completed retirement artifacts: %w", err)
 	}
@@ -145,7 +190,7 @@ func (r *Reclaimer) RunBatch(ctx context.Context) (bool, error) {
 	} else {
 		current.Retired = retired
 	}
-	next, scansDone, err := r.repo.ReclaimAbandonedScanPage(ctx, r.cutoffNS, current.Scans, reclaimPageSize)
+	next, scansDone, err := r.repo.ReclaimAbandonedScanPage(ctx, cutoffNS, current.Scans, reclaimPageSize)
 	if err != nil {
 		return false, err
 	}

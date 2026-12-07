@@ -26,6 +26,7 @@ var ErrIncomplete = errors.New("reconciliation has unresolved work")
 // Repository is the small persistence boundary used by the reconciler.
 type Repository interface {
 	StartScan(context.Context, string, int64) (state.Scan, error)
+	ReleaseScan(state.Scan)
 	PutScanObservations(context.Context, []state.ScanObservation) error
 	CommitDirectoryScan(context.Context, int64, int64, int64) error
 	CommitFullDirectoryScan(context.Context, int64, int64, int64) error
@@ -334,6 +335,7 @@ func (r *Reconciler) scanDirectory(ctx context.Context, work state.Work) error {
 	if err != nil {
 		return fmt.Errorf("start directory scan: %w", err)
 	}
+	defer r.repository.ReleaseScan(scan)
 	if err := r.listIntoScan(ctx, scan, 1); err != nil {
 		return errors.Join(err, r.repository.InvalidateAbsenceScope(ctx, work.Path))
 	}
@@ -374,6 +376,7 @@ func (r *Reconciler) checkDirectory(ctx context.Context, work state.Work) error 
 	if err != nil {
 		return fmt.Errorf("start post-child directory check: %w", err)
 	}
+	defer r.repository.ReleaseScan(check)
 	if err := r.listIntoScan(ctx, check, 0); err != nil {
 		return errors.Join(err, r.repository.InvalidateAbsenceScope(ctx, work.Path))
 	}

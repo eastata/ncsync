@@ -3,9 +3,9 @@ GO_VERSION := 1.27.4
 GOLANGCI_LINT_VERSION := v2.15.0
 export GOTOOLCHAIN := go$(GO_VERSION)
 
-.PHONY: check check-toolchain lint vet test integration-smoke
+.PHONY: check check-toolchain lint vet test workflow-test integration-smoke
 
-check: lint vet test
+check: lint vet test workflow-test
 
 check-toolchain:
 	@read pinned < .go-version; test "$$pinned" = "$(GO_VERSION)"
@@ -22,3 +22,6 @@ vet: check-toolchain
 test: check-toolchain
 	go test -race ./...
 
+workflow-test:
+	PYTHONDONTWRITEBYTECODE=1 python3 -m unittest scripts/test_openspec_gate.py scripts/test_workflow_paths.py
+	PYTHONDONTWRITEBYTECODE=1 python3 scripts/workflow_paths.py

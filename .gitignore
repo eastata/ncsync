@@ -38,3 +38,7 @@ data/
 # .vscode/
 
 .DS_Store
+
+# Python workflow tooling
+__pycache__/
+*.pyc

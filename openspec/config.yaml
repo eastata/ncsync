@@ -1,0 +1,17 @@
+schema: spec-driven
+
+context: |
+  ncsync is a one-way Nextcloud-to-local mirror targeting Linux ARM64.
+  Permanent project constraints are organized by capability in openspec/specs/.
+  Distinguish desired requirements from implemented and validated behavior.
+  Preserve user data, credentials, one-way operation and safe recovery.
+
+operations:
+  apply:
+    guidance:
+      - Do not implement a change without a current APPROVED self-review.
+      - Use the ops-apply skill in the primary session and fresh Luna ops-task workers; follow the bounded persistent execution protocol in openspec/specs/workflow/spec.md.
+      - Respect CLI apply state and initial lifecycle actions; do not reset execution budgets on resume or change approved acceptance to make implementation fit.
+  archive:
+    guidance:
+      - Do not archive without current self-review, completed implementation, and successful required validation.

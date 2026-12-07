@@ -194,7 +194,6 @@ func isStorageSessionFailure(err error) bool {
 }
 
 func openEngine(ctx context.Context, generation config.Generation) (*engine, error) {
-	processStarted := time.Now()
 	plan, err := resource.Derive(generation.ResourceRequest(), resource.Detect())
 	if err != nil {
 		return nil, fmt.Errorf("derive runtime resource plan: %w", err)
@@ -219,10 +218,6 @@ func openEngine(ctx context.Context, generation config.Generation) (*engine, err
 		if err != nil {
 			return fail(fmt.Errorf("open or safely initialize state repository: %w", errors.Join(openErr, err)))
 		}
-	}
-	cutoff := processStarted.Add(-abandonedScanAge).UnixNano()
-	if cutoff < 0 {
-		cutoff = 0
 	}
 	password, err := config.ReadSecretFile(generation.Source().SecretFile)
 	if err != nil {
@@ -253,7 +248,7 @@ func openEngine(ctx context.Context, generation config.Generation) (*engine, err
 	if err := instance.publisher.Replay(ctx); err != nil {
 		return fail(fmt.Errorf("replay durable publication intents: %w", err))
 	}
-	instance.reclaimer, err = maintenance.New(guard, instance.repository, manager, instance.publisher, cutoff)
+	instance.reclaimer, err = maintenance.New(guard, instance.repository, manager, instance.publisher, abandonedScanAge)
 	if err != nil {
 		return fail(fmt.Errorf("create bounded artifact reclaimer: %w", err))
 	}

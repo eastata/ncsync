@@ -276,6 +276,9 @@ func (m *Manager) ReclaimOrphans(ctx context.Context, cursor int64, cutoff time.
 		if !validArtifactName(ref) {
 			continue
 		}
+		if m.activeArtifacts[ref] > 0 {
+			continue
+		}
 		opened, err := m.storage.OpenFile(ref, unix.O_RDONLY, 0)
 		if errors.Is(err, fs.ErrNotExist) || errors.Is(err, unix.ELOOP) || errors.Is(err, fs.ErrPermission) {
 			continue

@@ -1,12 +1,15 @@
 # Agent instructions
 
-Start with [docs/README.md](docs/README.md), then load only the documents and
-code relevant to the task. Follow [docs/agent-rules.md](docs/agent-rules.md) and
-[docs/coding-standards.md](docs/coding-standards.md). The documentation separates
-project requirements from the current implementation; inspect the code before
-assuming a requirement is already implemented.
+Start with [engineering](openspec/specs/engineering/spec.md), then read the
+relevant [permanent specifications](openspec/specs/), implementation and
+tests. Desired requirements and current implementation assessments differ.
+Project configuration is in [openspec/config.yaml](openspec/config.yaml);
+active changes are in [openspec/changes/](openspec/changes/) and completed
+changes are archived under `openspec/changes/archive/`.
 
-Run the most relevant, likely-to-fail focused check first, then the required
-common and task-specific gates in `docs/agent-rules.md`. Do not rerun an
-identical check on the same tree and environment in the same session; keep its
-result as evidence. Never substitute a focused check for a required gate.
+Follow the focused, common and task-specific checks in the engineering spec.
+Use the project `ops-plan`, `ops-review`, `ops-apply`, and
+`ops-archive` skills in the current primary session. Only apply delegates
+to `ops-task` workers. Follow the
+[workflow specification](openspec/specs/workflow/spec.md); generated OpenSpec
+apply/archive skills alone do not enforce its gates.

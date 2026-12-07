@@ -57,12 +57,14 @@ const maxCacheKiB = int64(1<<31 - 1)
 // the volume guard; the caller must keep that guard open for this repository's
 // entire lifetime.
 type Repository struct {
-	mu       sync.Mutex
-	db       *sql.DB
-	fs       *registeredVFS
-	storage  *indexVFS
-	identity Identity
-	closed   bool
+	mu          sync.Mutex
+	scanMu      sync.Mutex
+	activeScans map[int64]int64
+	db          *sql.DB
+	fs          *registeredVFS
+	storage     *indexVFS
+	identity    Identity
+	closed      bool
 }
 
 // Entry is a remote observation and optional local ownership proof. Digest is
@@ -870,14 +872,19 @@ func boundedPageSize(limit int) int {
 
 // StartScan allocates a durable scan ID and monotonically increasing generation
 // for prefix. A prior incomplete scan for that prefix is restarted in place
-// after its provisional observations are discarded; it never represented
-// complete coverage, and repeated failures do not grow the scans table.
+// only after its previous owner has released it. It never represented complete
+// coverage, and repeated failures do not grow the scans table.
 func (r *Repository) StartScan(ctx context.Context, prefix string, startedNS int64) (Scan, error) {
 	if err := validatePath(prefix); err != nil {
 		return Scan{}, err
 	}
 	if startedNS < 0 {
 		return Scan{}, errors.New("scan start time is invalid")
+	}
+	r.scanMu.Lock()
+	defer r.scanMu.Unlock()
+	if r.activeScans == nil {
+		r.activeScans = make(map[int64]int64)
 	}
 	var scan Scan
 	err := r.withTx(ctx, func(tx *sql.Tx) error {
@@ -890,6 +897,9 @@ func (r *Repository) StartScan(ctx context.Context, prefix string, startedNS int
 		err := tx.QueryRowContext(ctx, `SELECT id FROM scans WHERE prefix=? AND state=0 ORDER BY id DESC LIMIT 1`, prefix).Scan(&openID)
 		if err == nil {
 			scan.ID = openID
+			if _, active := r.activeScans[scan.ID]; active {
+				return errors.New("cannot restart an incomplete scan that is still owned")
+			}
 			if _, err := tx.ExecContext(ctx, `DELETE FROM scan_observations WHERE scan_id=?`, scan.ID); err != nil {
 				return fmt.Errorf("discard prior provisional scan observations: %w", err)
 			}
@@ -909,7 +919,21 @@ func (r *Repository) StartScan(ctx context.Context, prefix string, startedNS int
 		}
 		return nil
 	})
+	if err == nil {
+		r.activeScans[scan.ID] = scan.Generation
+	}
 	return scan, err
+}
+
+// ReleaseScan relinquishes in-memory ownership only when scan still identifies
+// the generation registered by StartScan. A stale release cannot release a
+// newer generation that reused the same durable scan ID.
+func (r *Repository) ReleaseScan(scan Scan) {
+	r.scanMu.Lock()
+	defer r.scanMu.Unlock()
+	if generation, ok := r.activeScans[scan.ID]; ok && generation == scan.Generation {
+		delete(r.activeScans, scan.ID)
+	}
 }
 
 // PutScanObservations stores a bounded batch in one transaction. Observations

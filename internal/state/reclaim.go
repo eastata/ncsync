@@ -28,6 +28,8 @@ func (r *Repository) ReclaimAbandonedScanPage(ctx context.Context, cutoffNS int6
 	if limit < 1 || limit > maxPageSize {
 		return ScanReclaimCursor{}, false, fmt.Errorf("abandoned-scan page must contain between 1 and %d observations", maxPageSize)
 	}
+	r.scanMu.Lock()
+	defer r.scanMu.Unlock()
 	if err := r.ensureOpen(); err != nil {
 		return ScanReclaimCursor{}, false, err
 	}
@@ -45,8 +47,15 @@ func (r *Repository) ReclaimAbandonedScanPage(ctx context.Context, cutoffNS int6
 			if err != nil {
 				return fmt.Errorf("select abandoned provisional scan: %w", err)
 			}
+			if _, active := r.activeScans[scanID]; active {
+				result = ScanReclaimCursor{AfterID: scanID}
+				return nil
+			}
 			cursor.AfterPath = ""
 			cursor.PathValid = false
+		} else if _, active := r.activeScans[scanID]; active {
+			result = ScanReclaimCursor{AfterID: scanID}
+			return nil
 		}
 
 		var startedNS int64
