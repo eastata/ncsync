@@ -1,0 +1,48 @@
+name: Build documentation
+
+# Deliberately no pull_request, pull_request_target, dispatch, or schedule.
+on:
+  push:
+    branches:
+      - dev
+
+permissions: {}
+
+jobs:
+  build:
+    if: >-
+      github.repository == 'eastata/ncsync' &&
+      github.actor_id == '45335213' &&
+      github.triggering_actor == 'eastata'
+    runs-on: ubuntu-24.04
+    timeout-minutes: 20
+    steps:
+      # The repository is public; no checkout action or token is needed.
+      - name: Fetch the pushed commit
+        run: |
+          git init .
+          git remote add origin https://github.com/eastata/ncsync.git
+          git fetch --depth=1 origin "$GITHUB_SHA"
+          git checkout --detach FETCH_HEAD
+          test "$(git rev-parse HEAD)" = "$GITHUB_SHA"
+
+      - name: Check placeholder prerequisites
+        run: |
+          if [ ! -f docs/Gemfile ] || [ ! -f docs/Gemfile.lock ]; then
+            echo "::error::Add the Jekyll site, Gemfile, and Gemfile.lock under docs/ before building."
+            exit 1
+          fi
+
+      # This build intentionally has no Cloudflare credentials or deployment.
+      # Cloudflare Pages: root docs, build jekyll build, output _site.
+      - name: Build Jekyll documentation
+        working-directory: docs
+        env:
+          BUNDLE_FROZEN: "true"
+          BUNDLE_PATH: ${{ runner.temp }}/docs-gems
+        run: |
+          ruby --version
+          bundle --version
+          bundle install
+          bundle exec jekyll build
+          test -d _site
