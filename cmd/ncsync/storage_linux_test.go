@@ -823,7 +823,11 @@ func linuxScanObservationCount(t *testing.T, root string, scanID int64) int {
 	if err != nil {
 		t.Fatal(err)
 	}
-	defer db.Close()
+	defer func() {
+		if err := db.Close(); err != nil {
+			t.Errorf("close read-only index database: %v", err)
+		}
+	}()
 	var count int
 	if err := db.QueryRow(`SELECT count(*) FROM scan_observations WHERE scan_id=?`, scanID).Scan(&count); err != nil {
 		t.Fatal(err)

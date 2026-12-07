@@ -1,0 +1,35 @@
+{
+  "decision": "READY_FOR_REVIEW",
+  "next_phase": "review",
+  "inputs": [
+    "planning artifacts",
+    "GitHub Actions linter diagnostic",
+    "storage specification and implementation/tests"
+  ],
+  "actions": [
+    "planned a focused test-cleanup fix and classified focused/final checks",
+    "validated OpenSpec artifacts"
+  ],
+  "outputs": [
+    "planning artifacts"
+  ],
+  "validations": [
+    {
+      "command": "openspec validate check-storage-test-db-close --strict --no-interactive",
+      "result": "PASS"
+    }
+  ],
+  "unresolved_issues": [],
+  "change": "check-storage-test-db-close",
+  "phase": "plan",
+  "agent": "build",
+  "model": "openai/gpt-6-luna-flex",
+  "session_id": "ses_dafe3f4d0ffeMmNjrjens1Iv1u",
+  "plan_fingerprint": "6b0f4e19ff7c3435eb6dc8ebaf43c965a2ae562e3af608ad1470449ea8173648",
+  "planning_snapshot": {
+    ".openspec.yaml": "03bc9407a686342d888e519fcf7343ce7706113867137a1ab7a39fe1111eda28",
+    "design.md": "8213267928a547ed27c7ad06805cd6d46b5e86c47fb07431c56f839e30b42fb0",
+    "proposal.md": "a6463f65af2e7bac942f05b80b7880ab7edcaea7f8399f1ae32fb65f78951607",
+    "tasks.md": "b4e42dbc8a7688589c5fd7e733435fbd48c7743d07bde01489b8e09c656f7756"
+  }
+}

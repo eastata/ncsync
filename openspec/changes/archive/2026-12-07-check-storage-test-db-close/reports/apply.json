@@ -1,0 +1,149 @@
+{
+  "decision": "COMPLETED",
+  "next_phase": "archive",
+  "inputs": [
+    "approved plan",
+    "worker evidence"
+  ],
+  "actions": [
+    "supervised and validated implementation"
+  ],
+  "outputs": [
+    "implemented T01"
+  ],
+  "validations": [
+    {
+      "command": "go test -race ./cmd/ncsync",
+      "result": "PASS",
+      "detail": "exit 0",
+      "tree_hash": "316f719933419cc2d03ea10bc5b8cded63649495af00a38d4c83869cbe7d9b15",
+      "environment": "linux",
+      "invocation": "docker run --rm --name ncsync-check-45827-1796640855067220000 --platform linux/arm64 -v \"$PWD:/workspace:ro\" -w /workspace -e GOCACHE=/tmp/ncsync-gocache -e GOMODCACHE=/tmp/ncsync-gomodcache golang:1.27.4 go test -race ./cmd/ncsync",
+      "started_at": 1796640854953.645,
+      "finished_at": 1796640880464.74,
+      "log": "checks/0001.log",
+      "log_hash": "deeff08f177545e974f0a0de0298d41e315d9ce8ac7e843d8a38b7da296abb78"
+    },
+    {
+      "command": "go vet ./...",
+      "result": "PASS",
+      "detail": "exit 0",
+      "tree_hash": "316f719933419cc2d03ea10bc5b8cded63649495af00a38d4c83869cbe7d9b15",
+      "environment": "host",
+      "invocation": "go vet ./...",
+      "started_at": 1796640883528.0981,
+      "finished_at": 1796640883884.753,
+      "log": "checks/0002.log",
+      "log_hash": "8d5ac7785c9c95da33d57cfee1370a05dcd84a9358924f04cdd6eea8c7a0ca59"
+    },
+    {
+      "command": "make lint",
+      "result": "PASS",
+      "detail": "exit 0",
+      "tree_hash": "316f719933419cc2d03ea10bc5b8cded63649495af00a38d4c83869cbe7d9b15",
+      "environment": "host",
+      "invocation": "make lint",
+      "started_at": 1796640885144.381,
+      "finished_at": 1796640886971.701,
+      "log": "checks/0003.log",
+      "log_hash": "ea9f64bb0ffd2c780bbd77215fd85ebe77a8e99d9ef9d962a70240f42ac5cfa2"
+    },
+    {
+      "command": "make workflow-test",
+      "result": "PASS",
+      "detail": "exit 0",
+      "tree_hash": "316f719933419cc2d03ea10bc5b8cded63649495af00a38d4c83869cbe7d9b15",
+      "environment": "host",
+      "invocation": "make workflow-test",
+      "started_at": 1796640888208.035,
+      "finished_at": 1796640890275.4878,
+      "log": "checks/0004.log",
+      "log_hash": "2c7f2cbd71fba120bfc666ddce535e8cc805b97e3416d4250433afbd1ac23190"
+    },
+    {
+      "command": "go test -race ./...",
+      "result": "PASS",
+      "detail": "exit 0",
+      "tree_hash": "316f719933419cc2d03ea10bc5b8cded63649495af00a38d4c83869cbe7d9b15",
+      "environment": "linux",
+      "invocation": "docker run --rm --name ncsync-check-46066-1796640891668601000 --platform linux/arm64 -v \"$PWD:/workspace:ro\" -w /workspace -e GOCACHE=/tmp/ncsync-gocache -e GOMODCACHE=/tmp/ncsync-gomodcache golang:1.27.4 go test -race ./...",
+      "started_at": 1796640891555.764,
+      "finished_at": 1796640917491.4958,
+      "log": "checks/0005.log",
+      "log_hash": "1ba2addf6014cf3df6bd7fdce6aa63954449b15b020bab31e13f66964a680930"
+    }
+  ],
+  "unresolved_issues": [],
+  "change": "check-storage-test-db-close",
+  "phase": "apply",
+  "agent": "build",
+  "model": "openai/gpt-6-luna-flex",
+  "session_id": "ses_dafdf8dfcffeWDu0rTX7VGA8ub",
+  "plan_fingerprint": "6b0f4e19ff7c3435eb6dc8ebaf43c965a2ae562e3af608ad1470449ea8173648",
+  "review_session_id": "ses_dafe098a1ffegewrja8PRFqtmJ",
+  "tree_hash": "316f719933419cc2d03ea10bc5b8cded63649495af00a38d4c83869cbe7d9b15",
+  "supervisor_sessions": [
+    "ses_dafdf8dfcffeWDu0rTX7VGA8ub"
+  ],
+  "task_runs": [
+    {
+      "task_id": "T01",
+      "rounds": [
+        {
+          "launch_index": 1,
+          "prepared_at": 1796640668195.7952,
+          "supervisor_session_id": "ses_dafdf8dfcffeWDu0rTX7VGA8ub",
+          "handoff_from": null,
+          "handoff_summary": "Implement only T01 in cmd/ncsync/storage_linux_test.go: linuxScanObservationCount must report db.Close errors from deferred cleanup on both normal and query-failure paths, preserving query/count behavior. Run make lint and the exact Linux check go test -race ./cmd/ncsync in Linux. On macOS, report invocation: docker run --rm --platform linux/arm64 -v \"$PWD:/workspace:ro\" -w /workspace golang:1.27.4 go test -race ./cmd/ncsync. No changes to OpenSpec controls.",
+          "tree_before": "3399a575e05b9279cee6fe82e93f665fa0c1c11dec3170ce6d00c28915855345",
+          "round": 1,
+          "max_rounds": 1,
+          "session_id": "ses_dafdee99dffeFbtuIELnqZCn3Y",
+          "report": {
+            "task_id": "T01",
+            "round": 1,
+            "max_rounds": 1,
+            "status": "SUCCESS",
+            "reason": "COMPLETED",
+            "summary": "In cmd/ncsync/storage_linux_test.go:826-830, deferred cleanup now reports db.Close errors through t.Errorf; it still runs if the query assertion calls t.Fatal. The query and count behavior is unchanged. Linux storage assertions in TestStorageReclaimsReleasedScans verify counts of 2 and 0 across reclaim transitions; the Linux regression passed. make lint reports 0 issues.",
+            "tree_hash": "316f719933419cc2d03ea10bc5b8cded63649495af00a38d4c83869cbe7d9b15",
+            "files_changed": [
+              "cmd/ncsync/storage_linux_test.go"
+            ],
+            "validations": [
+              {
+                "command": "go test -race ./cmd/ncsync",
+                "environment": "linux",
+                "invocation": "docker run --rm --platform linux/arm64 -v \"$PWD:/workspace:ro\" -w /workspace golang:1.27.4 go test -race ./cmd/ncsync",
+                "result": "PASS"
+              },
+              {
+                "command": "make lint",
+                "result": "PASS"
+              },
+              {
+                "command": "go vet ./...",
+                "result": "PASS"
+              }
+            ],
+            "remaining_work": [],
+            "blockers": []
+          },
+          "finished_at": 1796640828748,
+          "files_changed": [
+            "cmd/ncsync/storage_linux_test.go"
+          ],
+          "tree_after": "316f719933419cc2d03ea10bc5b8cded63649495af00a38d4c83869cbe7d9b15",
+          "acceptance_evidence": "Inspected the sole scoped diff: linuxScanObservationCount now checks db.Close in deferred cleanup and reports failures with t.Errorf, which executes after t.Fatal on the query path; query/count statements and signature are unchanged. Worker reported Linux ARM64 go test -race ./cmd/ncsync PASS with required container invocation, make lint PASS, and go vet ./... PASS."
+        }
+      ],
+      "required_validations": [
+        "go test -race ./cmd/ncsync"
+      ],
+      "max_rounds": 1,
+      "estimate_rationale": "Single-file, test-only cleanup fix with an explicit deferred close-error report; acceptance is directly inspectable and focused Linux test plus lint verify it."
+    }
+  ],
+  "approval_transitions": [],
+  "execution_journal": "reports/execution.json"
+}
