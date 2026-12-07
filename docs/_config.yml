@@ -1,0 +1,8 @@
+title: ncsync documentation
+description: User guides and contributor notes for ncsync
+url: "https://example.invalid"
+baseurl: ""
+markdown: kramdown
+permalink: pretty
+exclude:
+  - README.md

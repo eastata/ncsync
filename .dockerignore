@@ -1,0 +1,10 @@
+.git
+.env
+.env.*
+!.env.example
+.integration.env
+.integration/
+data/
+state/
+*.test
+coverage.*

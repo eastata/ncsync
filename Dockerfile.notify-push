@@ -1,0 +1,17 @@
+FROM alpine:3.21.3 AS download
+ARG TARGETOS TARGETARCH
+ARG NOTIFY_PUSH_VERSION=1.4.2
+RUN apk add --no-cache ca-certificates
+RUN set -eu; \
+    case "${TARGETOS}/${TARGETARCH}" in \
+      linux/arm64) asset=notify_push-aarch64-unknown-linux-musl; sha=35cd050a0d9da4d3910298d30b4a186496accc4402ea251561744dc9e1e062da ;; \
+      *) echo "unsupported notify_push target: ${TARGETOS}/${TARGETARCH}" >&2; exit 1 ;; \
+    esac; \
+    wget -q "https://github.com/nextcloud/notify_push/releases/download/v${NOTIFY_PUSH_VERSION}/${asset}" -O /notify_push; \
+    echo "${sha}  /notify_push" | sha256sum -c -; \
+    chmod 0555 /notify_push
+
+FROM scratch
+COPY --from=download /notify_push /notify_push
+EXPOSE 7867
+ENTRYPOINT ["/notify_push"]

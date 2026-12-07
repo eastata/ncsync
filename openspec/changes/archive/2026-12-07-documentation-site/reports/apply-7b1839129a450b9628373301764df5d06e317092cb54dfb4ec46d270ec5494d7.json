@@ -1,0 +1,1233 @@
+{
+  "decision": "COMPLETED",
+  "next_phase": "archive",
+  "inputs": [
+    "approved plan",
+    "worker evidence",
+    "user-authorized false-handoff reconciliation"
+  ],
+  "actions": [
+    "completed all 12 approved documentation tasks while preserving reports, source changes and budgets",
+    "validated documentation accuracy and final tree"
+  ],
+  "outputs": [
+    "completed documentation-site implementation"
+  ],
+  "validations": [
+    {
+      "command": "scripts/check-docs.sh",
+      "result": "PASS",
+      "detail": "exit 0",
+      "tree_hash": "4d432275b589ced5c441690b5cd48d48518d33a4a1735eda60cd7f62622a646e",
+      "environment": "host-toolchain",
+      "invocation": "scripts/check-docs.sh",
+      "started_at": 1796660577552.692,
+      "finished_at": 1796660580323.3438,
+      "log": "checks/0001.log",
+      "log_hash": "73feaad5c7c70d1234a95e0d70afd58b2272ec74496deaae598b9d450afe195a"
+    },
+    {
+      "command": "go vet ./...",
+      "result": "PASS",
+      "detail": "exit 0",
+      "tree_hash": "4d432275b589ced5c441690b5cd48d48518d33a4a1735eda60cd7f62622a646e",
+      "environment": "host",
+      "invocation": "go vet ./...",
+      "started_at": 1796660589584.2332,
+      "finished_at": 1796660590002.623,
+      "log": "checks/0002.log",
+      "log_hash": "8d5ac7785c9c95da33d57cfee1370a05dcd84a9358924f04cdd6eea8c7a0ca59"
+    },
+    {
+      "command": "make lint",
+      "result": "PASS",
+      "detail": "exit 0",
+      "tree_hash": "4d432275b589ced5c441690b5cd48d48518d33a4a1735eda60cd7f62622a646e",
+      "environment": "host",
+      "invocation": "make lint",
+      "started_at": 1796660598198.3281,
+      "finished_at": 1796660600293.8308,
+      "log": "checks/0003.log",
+      "log_hash": "ea9f64bb0ffd2c780bbd77215fd85ebe77a8e99d9ef9d962a70240f42ac5cfa2"
+    },
+    {
+      "command": "make workflow-test",
+      "result": "PASS",
+      "detail": "exit 0",
+      "tree_hash": "4d432275b589ced5c441690b5cd48d48518d33a4a1735eda60cd7f62622a646e",
+      "environment": "host",
+      "invocation": "make workflow-test",
+      "started_at": 1796660608693.524,
+      "finished_at": 1796660611636.532,
+      "log": "checks/0004.log",
+      "log_hash": "75bba67ca29181b959f1a4e1c1c4042664b6c59610ce2991b269b136ff4f4d13"
+    },
+    {
+      "command": "go test -race ./...",
+      "result": "PASS",
+      "detail": "exit 0",
+      "tree_hash": "4d432275b589ced5c441690b5cd48d48518d33a4a1735eda60cd7f62622a646e",
+      "environment": "linux",
+      "invocation": "docker run --rm --name ncsync-check-75392-1796660622284373000 --platform linux/arm64 -v \"$PWD:/workspace:ro\" -w /workspace -e GOCACHE=/tmp/ncsync-gocache -e GOMODCACHE=/tmp/ncsync-gomodcache golang:1.27.4 go test -race ./...",
+      "started_at": 1796660622129.386,
+      "finished_at": 1796660648928.907,
+      "log": "checks/0005.log",
+      "log_hash": "3a13fcd24e1c3c5a867d25638bf697a78467e5f21feec4e573d2fb1feee434ff"
+    },
+    {
+      "command": "scripts/integration.sh",
+      "result": "PASS",
+      "detail": "exit 0",
+      "tree_hash": "4d432275b589ced5c441690b5cd48d48518d33a4a1735eda60cd7f62622a646e",
+      "environment": "host",
+      "invocation": "scripts/integration.sh",
+      "started_at": 1796660660238.963,
+      "finished_at": 1796660703578.2458,
+      "log": "checks/0006.log",
+      "log_hash": "27e92a7fca7c5931933296e16e4c8da6d0249a732abd7247cc9db78dd983f360"
+    }
+  ],
+  "unresolved_issues": [],
+  "change": "documentation-site",
+  "phase": "apply",
+  "agent": "build",
+  "model": "openai/gpt-6-luna-flex",
+  "session_id": "ses_daf04b79bffeBqpfGZMLuo2f4O",
+  "plan_fingerprint": "ecf0351f231e205d77872260071da8f9f993e37d863b9ccc92e48de6fc6e72e8",
+  "review_session_id": "ses_daf04b79bffeBqpfGZMLuo2f4O",
+  "tree_hash": "4d432275b589ced5c441690b5cd48d48518d33a4a1735eda60cd7f62622a646e",
+  "supervisor_sessions": [
+    "ses_daf3fbd74ffekQl1ik1g13FySv",
+    "ses_daf1bb545ffeRc8HtAvtntOGus",
+    "ses_daf17af91ffew7KacBd6edloOD",
+    "ses_daf04b79bffeBqpfGZMLuo2f4O"
+  ],
+  "task_runs": [
+    {
+      "task_id": "T01",
+      "rounds": [
+        {
+          "launch_index": 1,
+          "prepared_at": 1796651123598.1482,
+          "supervisor_session_id": "ses_daf3fbd74ffekQl1ik1g13FySv",
+          "handoff_from": null,
+          "handoff_summary": "Fresh execution after approved rollback; no site files exist. Local Docker and pinned Jekyll image are present on Linux ARM64. Implement only T01, with read-only source mounts and isolated scratch. The documentation check must prove root/subpath local link, asset and supported fragment failures using passing and broken fixtures.",
+          "tree_before": "c6b31a3b2b8156cb2c4a94e2e3086b1ff303d6885197ee9402256e671626e980",
+          "round": 1,
+          "max_rounds": 3,
+          "session_id": "ses_daf3f6a70ffehh6yxFJMYBOZNX",
+          "worker_failure": "INVALID_REPORT",
+          "failure_evidence": "Worker session completed and returned JSON without a valid tree hash and with a non-enumerated validation result; finish rejected it with T01 needs a source tree hash. Its exact report is retained in session evidence.",
+          "report": null,
+          "invalid_report": {
+            "task_id": "T01",
+            "round": 1,
+            "max_rounds": 3,
+            "status": "IN_PROGRESS",
+            "reason": "BUDGET_EXHAUSTED",
+            "summary": "Created the Jekyll layout, responsive CSS, navigation, and all planned route targets under docs/. The home and Usage overview explain ncsync\u2019s one-way mirror and not-a-backup limitation; unfinished pages are labeled. Added the pinned-image Docker wrapper. Its root and subpath builds and HTML Proofer checks passed, but the overall check stopped at a shell syntax error in the fixture section before fixture and README-link checks completed.",
+            "tree_hash": "NOT_RUN \u2014 step limit reached before the required command",
+            "files_changed": [
+              "docs/_config.yml",
+              "docs/_layouts/default.html",
+              "docs/assets/site.css",
+              "docs/index.md",
+              "docs/usage/index.md",
+              "docs/usage/getting-started.md",
+              "docs/usage/configuration.md",
+              "docs/usage/deployment.md",
+              "docs/usage/behavior.md",
+              "docs/usage/operations.md",
+              "docs/usage/troubleshooting.md",
+              "docs/usage/reference.md",
+              "docs/usage/platforms/index.md",
+              "docs/usage/platforms/raspberry-pi.md",
+              "docs/developer/index.md",
+              "docs/developer/local-stack.md",
+              "docs/developer/testing.md",
+              "docs/developer/architecture.md",
+              "docs/developer/contributing.md",
+              "scripts/check-docs.sh"
+            ],
+            "validations": [
+              {
+                "command": "scripts/check-docs.sh",
+                "result": "FAIL \u2014 both Jekyll builds and their HTML Proofer checks passed; fixture parsing then failed with `/bin/sh: 44: Syntax error: end of file unexpected (expecting \"}\")`.",
+                "environment": "host-toolchain",
+                "invocation": "scripts/check-docs.sh"
+              }
+            ],
+            "remaining_work": [
+              "Fix the quoting in scripts/check-docs.sh\u2019s embedded fixture commands; the single-quoted printf on line 69 is inside the single-quoted Docker shell argument.",
+              "Run scripts/check-docs.sh to verify passing and intentionally broken root/subpath link and fragment fixtures, README checkout links, and complete end-to-end success.",
+              "Run the required tree hash command after the final edit/check and inspect assertions for all acceptance scenarios."
+            ],
+            "blockers": []
+          },
+          "finished_at": 1796651419462,
+          "files_changed": [
+            "docs/_config.yml",
+            "docs/_layouts/default.html",
+            "docs/assets/site.css",
+            "docs/developer/architecture.md",
+            "docs/developer/contributing.md",
+            "docs/developer/index.md",
+            "docs/developer/local-stack.md",
+            "docs/developer/testing.md",
+            "docs/index.md",
+            "docs/usage/behavior.md",
+            "docs/usage/configuration.md",
+            "docs/usage/deployment.md",
+            "docs/usage/getting-started.md",
+            "docs/usage/index.md",
+            "docs/usage/operations.md",
+            "docs/usage/platforms/index.md",
+            "docs/usage/platforms/raspberry-pi.md",
+            "docs/usage/reference.md",
+            "docs/usage/troubleshooting.md",
+            "scripts/check-docs.sh"
+          ],
+          "tree_after": "d48dac37b02ee2454da50166c86e50878b27a9b7e5ed880558e4825d43a10b66"
+        },
+        {
+          "launch_index": 2,
+          "prepared_at": 1796651441318.349,
+          "supervisor_session_id": "ses_daf3fbd74ffekQl1ik1g13FySv",
+          "handoff_from": "ses_daf3f6a70ffehh6yxFJMYBOZNX",
+          "handoff_summary": "Correct the existing site shell/check in scope and finish all T01 acceptance. Fix shell quoting in fixture code; ensure deliberately broken root/subpath links, assets and fragments fail for the intended reason, not a broken fixture path. Complete a successful scripts/check-docs.sh and return a valid report including the real tree hash and enum-only results.",
+          "tree_before": "d48dac37b02ee2454da50166c86e50878b27a9b7e5ed880558e4825d43a10b66",
+          "round": 2,
+          "max_rounds": 3,
+          "recovery": {
+            "kind": "CORRECTION",
+            "diagnosis": "Worker exhausted its step limit and returned invalid report; check stopped at embedded shell quote error before fixtures.",
+            "adjustment": "Use one fresh bounded recovery to finish T01, fix fixture logic and verify all acceptance, reserving time for the exact tree hash and structured report.",
+            "evidence": "Retained worker report and scripts/check-docs.sh line 69 show single quotes nested in single-quoted Docker script; fixture loop also needs careful subpath and asset-failure verification."
+          },
+          "session_id": "ses_daf3a90dbffexJUYAer5Xs1qqQ",
+          "report": {
+            "task_id": "T01",
+            "round": 2,
+            "max_rounds": 3,
+            "status": "SUCCESS",
+            "reason": "COMPLETED",
+            "summary": "Fixed scripts/check-docs.sh quoting and corrected fixture root paths. The check passed root and /ncsync-test builds, unresolved-Liquid scans, and HTML Proofer checks. Passing fixtures verified local links, assets, and supported fragments; broken link, asset, and fragment fixtures in both paths failed for their intended reasons. Inspected the planned route targets and navigation in docs/_layouts/default.html; docs/index.md and docs/usage/index.md explain the one-way mirror and backup limitation.",
+            "tree_hash": "bda8990b7949ffe9ec79a4bcc804d124b1473cf10e987ec5c6c34edff45db75a",
+            "files_changed": [
+              "scripts/check-docs.sh"
+            ],
+            "validations": [
+              {
+                "command": "scripts/check-docs.sh",
+                "environment": "host-toolchain",
+                "invocation": "scripts/check-docs.sh",
+                "result": "PASS"
+              }
+            ],
+            "remaining_work": [],
+            "blockers": []
+          },
+          "finished_at": 1796651669694,
+          "files_changed": [
+            "scripts/check-docs.sh"
+          ],
+          "tree_after": "bda8990b7949ffe9ec79a4bcc804d124b1473cf10e987ec5c6c34edff45db75a",
+          "acceptance_evidence": "Inspected pinned-image offline Docker wrapper, read-only checkout and isolated scratch, root/subpath builds, Liquid scan and passing plus reason-checked broken link/image/fragment fixtures. Independently probed missing stylesheet detection in pinned HTML Proofer. Verified planned route permalinks, shared relative_url navigation, unfinished labels and landing-page one-way/not-backup warnings. Worker successfully ran scripts/check-docs.sh on the accounted tree; only docs and the wrapper changed."
+        }
+      ],
+      "required_validations": [
+        "scripts/check-docs.sh"
+      ],
+      "max_rounds": 3,
+      "estimate_rationale": "Site shell, portable builds and proven offline link/fragment checking require several bounded implementation and verification steps.",
+      "diagnostic_pass": {
+        "started_at": 1796651433562.26,
+        "supervisor_session_id": "ses_daf3fbd74ffekQl1ik1g13FySv",
+        "cause": "The stopped worker exhausted its steps before producing a valid report; the documentation check failed before completing fixture checks.",
+        "evidence": "The retained worker JSON lacks a valid source hash and uses a non-enumerated validation result. Its check reported a shell syntax error in the embedded fixture section; scripts/check-docs.sh line 69 uses unescaped single quotes inside a single-quoted Docker shell command.",
+        "max_inspections": 3
+      }
+    },
+    {
+      "task_id": "T02",
+      "rounds": [
+        {
+          "launch_index": 3,
+          "prepared_at": 1796651691928.3992,
+          "supervisor_session_id": "ses_daf3fbd74ffekQl1ik1g13FySv",
+          "handoff_from": null,
+          "handoff_summary": "T01 site and offline check are accepted. Replace only the getting-started placeholder with an accurate end-to-end beginner guide. Compare README recipes, Dockerfile and CLI behavior. Protect secrets, preserve allocation/state and explain check/readiness exit results and their limits.",
+          "tree_before": "bda8990b7949ffe9ec79a4bcc804d124b1473cf10e987ec5c6c34edff45db75a",
+          "round": 1,
+          "max_rounds": 3,
+          "session_id": "ses_daf36c084ffeMgnTkuG84VUCUi",
+          "worker_failure": "INVALID_REPORT",
+          "failure_evidence": "The child stopped successfully but its exact JSON has tree_hash NOT_COMPUTED; finish rejected it as missing a source tree hash. The child claimed the focused check passed, but the report is invalid.",
+          "report": null,
+          "invalid_report": {
+            "task_id": "T02",
+            "round": 1,
+            "max_rounds": 3,
+            "status": "IN_PROGRESS",
+            "reason": "CONTINUABLE",
+            "summary": "Completed the beginner setup path in docs/usage/getting-started.md, including protected secret entry, consistent host/container paths, storage safeguards, expected command outcomes, first sync, and running status/log instructions. Compared the recipe with README.md, Dockerfile, cmd/ncsync/cli.go, cmd/ncsync/runtime.go, internal/config/secret.go, and storage guidance. The documentation build and link checks passed.",
+            "tree_hash": "NOT_COMPUTED",
+            "files_changed": [
+              "docs/usage/getting-started.md"
+            ],
+            "validations": [
+              {
+                "command": "scripts/check-docs.sh",
+                "result": "PASS",
+                "environment": "host-toolchain",
+                "invocation": "scripts/check-docs.sh"
+              }
+            ],
+            "remaining_work": [
+              "Compute the required documentation-site tree hash after the completed check; no further edits are currently needed."
+            ],
+            "blockers": []
+          },
+          "finished_at": 1796651914072,
+          "files_changed": [
+            "docs/usage/getting-started.md"
+          ],
+          "tree_after": "616729c8eaedf20437f014b7b1e87779dd4a34af0597822b392e78268899fa68"
+        },
+        {
+          "launch_index": 4,
+          "prepared_at": 1796651932847.204,
+          "supervisor_session_id": "ses_daf3fbd74ffekQl1ik1g13FySv",
+          "handoff_from": "ses_daf36c084ffeMgnTkuG84VUCUi",
+          "handoff_summary": "The stopped invalid-report round wrote the guide and claimed the check passed but omitted tree hash. Inspect the guide against T02; improve the direct serve example with bounded logging and explicit lack of supervisor or link to supervised deployment. Run the focused check, tree hash and valid full report within the worker step budget.",
+          "tree_before": "616729c8eaedf20437f014b7b1e87779dd4a34af0597822b392e78268899fa68",
+          "round": 2,
+          "max_rounds": 3,
+          "recovery": {
+            "kind": "CORRECTION",
+            "diagnosis": "The prior child failed to calculate and report the source tree hash; no valid worker report can be accepted.",
+            "adjustment": "One final corrective worker must verify and finish the guide, perform its own successful documentation check, calculate the tree hash, and return exact JSON before its step limit.",
+            "evidence": "Prior report tree_hash NOT_COMPUTED was rejected by finish. docs/usage/getting-started.md contains the setup path; its optional detached serve example currently has no bounded Docker logging or supervisor warning."
+          },
+          "session_id": "ses_daf33143dffekm8e2xXeVIG6kH",
+          "report": {
+            "task_id": "T02",
+            "round": 2,
+            "max_rounds": 3,
+            "status": "SUCCESS",
+            "reason": "COMPLETED",
+            "summary": "Updated docs/usage/getting-started.md: sections 1\u20135 give the Linux ARM64 build, safe storage and private-credential setup, configuration check, enrollment, readiness exit-3 explanation, and first-sync outcomes; section 6 adds bounded local Docker log rotation and warns the detached example is not supervised. Reviewed command behavior against README.md, Dockerfile, cmd/ncsync/cli.go, and internal/config/secret.go. The documentation build and link checks passed.",
+            "tree_hash": "c4cbede801474203b79ad97a5b87bb557fdfc2cd9a7a08e3806cda9559aca2d0",
+            "files_changed": [
+              "docs/usage/getting-started.md"
+            ],
+            "validations": [
+              {
+                "command": "scripts/check-docs.sh",
+                "invocation": "scripts/check-docs.sh",
+                "environment": "host-toolchain",
+                "result": "PASS"
+              }
+            ],
+            "remaining_work": [],
+            "blockers": []
+          },
+          "finished_at": 1796652080902,
+          "files_changed": [
+            "docs/usage/getting-started.md"
+          ],
+          "tree_after": "c4cbede801474203b79ad97a5b87bb557fdfc2cd9a7a08e3806cda9559aca2d0",
+          "acceptance_rejection": {
+            "reason": "The setup recipe can weaken permissions on an existing configuration directory despite its preservation guidance.",
+            "evidence": "docs/usage/getting-started.md:85-90 says to preserve existing files but runs sudo install -d -o root -g root -m 0755 /etc/ncsync before checking them. An isolated container probe confirmed install -d changes an existing 0700 directory to 0755, exposing directory listings and changing pre-existing owner/mode. T02 requires protected permissions and safe beginner steps. This SUCCESS followed the task\u2019s only corrective recovery.",
+            "supervisor_session_id": "ses_daf3fbd74ffekQl1ik1g13FySv",
+            "recorded_at": 1796652095215.57
+          }
+        },
+        {
+          "launch_index": 5,
+          "prepared_at": 1796653595002.2148,
+          "supervisor_session_id": "ses_daf1bb545ffeRc8HtAvtntOGus",
+          "handoff_from": "ses_daf33143dffekm8e2xXeVIG6kH",
+          "handoff_summary": "Continue the existing T02 guide using its remaining initial round. The prior corrective round made useful progress but its success was rejected because install -d can change owner and permissions of an existing /etc/ncsync. Preserve existing directory metadata and files; fix the safe setup recipe and verify the entire unchanged acceptance, focused check and exact JSON report.",
+          "tree_before": "d8136bd4746d25394f5b7e8dbe42615b9cfaf333796f8195c3d4e2fa457843bb",
+          "round": 3,
+          "max_rounds": 3,
+          "session_id": "ses_daf19b18bffe3cfvWN3F12i6E7",
+          "report": {
+            "task_id": "T02",
+            "round": 3,
+            "max_rounds": 3,
+            "status": "SUCCESS",
+            "reason": "COMPLETED",
+            "summary": "Updated only docs/usage/getting-started.md: creating /etc/ncsync now fails safely if the path exists, with beginner-readable inspection and stop guidance; existing directory metadata and existing files are preserved. Reviewed the complete setup path, including ARM64 build, credentials, storage, config, check, enrollment, readiness, first sync, and optional operation links, against Dockerfile:15-19, cmd/ncsync/cli.go:75-88, and internal/config/secret.go:25-27. The documentation build passed for root and subpath sites, including link and fragment checks.",
+            "tree_hash": "3458429e824d1ca01dd8dbd2b913ff260323ea10c78141598d80ce837179333f",
+            "files_changed": [
+              "docs/usage/getting-started.md"
+            ],
+            "validations": [
+              {
+                "command": "scripts/check-docs.sh",
+                "invocation": "scripts/check-docs.sh",
+                "environment": "host-toolchain",
+                "result": "PASS"
+              }
+            ],
+            "remaining_work": [],
+            "blockers": []
+          },
+          "finished_at": 1796653833404,
+          "files_changed": [
+            "docs/usage/getting-started.md"
+          ],
+          "tree_after": "3458429e824d1ca01dd8dbd2b913ff260323ea10c78141598d80ce837179333f",
+          "acceptance_evidence": "Independently reviewed the entire beginner setup journey against the unchanged T02 contract, README, Dockerfile, CLI and secret handling. The configuration directory now uses mkdir without -p, so an existing directory, file or symlink is not modified; the guide requires inspection of ownership, writable bits and symlinks before reuse. New configuration and secret files use noclobber, private modes and safe entry. Verified storage ownership, consistent bind paths, readiness exit 3, first-sync outcomes, bounded logs and supervision caveat. The stopped worker successfully ran the exact documentation check on the accounted tree, including root/subpath links and fixtures."
+        }
+      ],
+      "required_validations": [
+        "scripts/check-docs.sh"
+      ],
+      "max_rounds": 3,
+      "estimate_rationale": "Complete safe beginner setup involves coordinated container paths, credential permissions, storage, CLI behavior and documentation verification.",
+      "diagnostic_pass": {
+        "started_at": 1796651922913.846,
+        "supervisor_session_id": "ses_daf3fbd74ffekQl1ik1g13FySv",
+        "cause": "The worker did not calculate the required tree hash before reporting, making its otherwise structured report invalid.",
+        "evidence": "The retained stopped-child JSON has tree_hash NOT_COMPUTED, and finish rejected it. The report claims the documentation build passed and names the guide as changed.",
+        "max_inspections": 3
+      }
+    },
+    {
+      "task_id": "T03",
+      "rounds": [
+        {
+          "launch_index": 6,
+          "prepared_at": 1796654119577.976,
+          "supervisor_session_id": "ses_daf17af91ffew7KacBd6edloOD",
+          "handoff_from": null,
+          "handoff_summary": "T01 and T02 are accepted. Replace only docs/usage/configuration.md and docs/usage/reference.md; verify every listed field, NC_* override, command, default, precedence, rejection rule and resource limit against current code and .env.example. Keep claims to implemented behavior and do not change application files or tests.",
+          "tree_before": "3458429e824d1ca01dd8dbd2b913ff260323ea10c78141598d80ce837179333f",
+          "round": 1,
+          "max_rounds": 3,
+          "session_id": "ses_daf116fd9ffe7tOzY2453eIf1n",
+          "report": {
+            "task_id": "T03",
+            "round": 1,
+            "max_rounds": 3,
+            "status": "SUCCESS",
+            "reason": "COMPLETED",
+            "summary": "Replaced both placeholder guides with approachable configuration guidance and a detailed reference. The guides cover every JSON field and NC_* override, precedence and strict validation, command behavior, units, resource-limit distinctions, and unmeasured profile targets. Verified settings against internal/config/, cmd/ncsync/, internal/resource/, and .env.example; the documentation build and link checks passed.",
+            "tree_hash": "31ae62656ba746cf8e577b6c8a0ff180b3cef2c0118312df9c375949c854e5a8",
+            "files_changed": [
+              "docs/usage/configuration.md",
+              "docs/usage/reference.md"
+            ],
+            "validations": [
+              {
+                "command": "scripts/check-docs.sh",
+                "environment": "host-toolchain",
+                "invocation": "scripts/check-docs.sh",
+                "result": "PASS"
+              }
+            ],
+            "remaining_work": [],
+            "blockers": []
+          },
+          "finished_at": 1796654444003,
+          "files_changed": [
+            "docs/usage/configuration.md",
+            "docs/usage/reference.md"
+          ],
+          "tree_after": "31ae62656ba746cf8e577b6c8a0ff180b3cef2c0118312df9c375949c854e5a8",
+          "acceptance_rejection": {
+            "reason": "The reference overstates strict null rejection for optional JSON fields, so it does not yet match the current decoder behavior.",
+            "evidence": "docs/usage/reference.md:24-29 says the decoder rejects null fields. In internal/config/generation.go:110-142, optional objects and fields are represented by pointers; encoding/json leaves these nil when given JSON null. The loader at lines 195-200 decodes and checks unknown fields/JSON errors but has no null rejection. Thus optional values such as policy.delete_remote, resources.worker_limit, or the resources object can be null and are treated as omitted. Update the reference to explain the exact implemented behavior (or otherwise establish rejection without changing out-of-scope application code), then rerun the unchanged focused check.",
+            "supervisor_session_id": "ses_daf17af91ffew7KacBd6edloOD",
+            "recorded_at": 1796654528210.2302
+          }
+        },
+        {
+          "launch_index": 7,
+          "prepared_at": 1796654585315.543,
+          "supervisor_session_id": "ses_daf17af91ffew7KacBd6edloOD",
+          "handoff_from": "ses_daf116fd9ffe7tOzY2453eIf1n",
+          "handoff_summary": "The prior round replaced both placeholders and covered the full field/override/command inventories and resource distinctions; its site check passed. Fix the specific acceptance gap: docs/usage/reference.md:24-29 claims JSON nulls are rejected, but optional pointer-valued fields/objects decode as omitted; required null values fail later as missing required settings. Correct the wording to match implementation without changing application code. Recheck the full unchanged acceptance and rerun scripts/check-docs.sh; return the exact structured report and current tree hash.",
+          "tree_before": "31ae62656ba746cf8e577b6c8a0ff180b3cef2c0118312df9c375949c854e5a8",
+          "round": 2,
+          "max_rounds": 3,
+          "session_id": "ses_daf0a686cffe0u5qRJ5wKUxV3S",
+          "report": {
+            "task_id": "T03",
+            "round": 2,
+            "max_rounds": 3,
+            "status": "BLOCKED",
+            "reason": "REQUIREMENT_CONFLICT",
+            "summary": "Clarified null handling in both guides to match the inspected implementation. However, the handoff says optional JSON nulls are omitted, while internal/config/generation.go:578-585 explicitly rejects null tokens during the pre-decode scan. The requested behavior cannot be documented accurately without resolving this conflict.",
+            "tree_hash": "4c1f5984baad0e9df287cb89dde03d129eb1e0c1399c713e759e5c95a3944e64",
+            "files_changed": [
+              "docs/usage/configuration.md",
+              "docs/usage/reference.md"
+            ],
+            "validations": [
+              {
+                "command": "scripts/check-docs.sh",
+                "environment": "host-toolchain",
+                "invocation": "scripts/check-docs.sh",
+                "result": "PASS"
+              }
+            ],
+            "remaining_work": [],
+            "blockers": [
+              "Resolve whether the implementation or the handoff\u2019s null-semantics description is authoritative before completing the documentation correction. The docs site check passed."
+            ]
+          },
+          "finished_at": 1796654784271,
+          "files_changed": [
+            "docs/usage/configuration.md",
+            "docs/usage/reference.md"
+          ],
+          "tree_after": "4c1f5984baad0e9df287cb89dde03d129eb1e0c1399c713e759e5c95a3944e64",
+          "human_reconciliation": {
+            "resolution": "FALSE_HANDOFF",
+            "requirements_unchanged": true,
+            "user_authorized": true,
+            "evidence": "The approved T03 contract requires strict rejection consistent with implementation. internal/config/generation.go scans JSON values before decode and rejects every null token at scanJSONValue. The optional-null omission claim appeared only in the continuation handoff, which the user explicitly identified as wrong; both current guides accurately state that optional nulls are rejected. No approved task requirement or application behavior is being changed.",
+            "authorization_evidence": "The user explicitly directed human reconciliation, identified the handoff as wrong, and authorized a direct workflow or step fix to continue.",
+            "supervisor_session_id": "ses_daf04b79bffeBqpfGZMLuo2f4O",
+            "recorded_at": 1796656180443.067,
+            "tree_hash": "4c1f5984baad0e9df287cb89dde03d129eb1e0c1399c713e759e5c95a3944e64"
+          }
+        },
+        {
+          "launch_index": 8,
+          "prepared_at": 1796656207033.6692,
+          "supervisor_session_id": "ses_daf04b79bffeBqpfGZMLuo2f4O",
+          "handoff_from": "ses_daf0a686cffe0u5qRJ5wKUxV3S",
+          "handoff_summary": "User reconciliation established that the round-2 handoff was factually wrong: generation.go rejects all JSON null tokens before decode, including optional fields/objects. The approved T03 contract remains unchanged and both guides should reflect strict rejection; omitted optional fields use defaults. Review existing edits in configuration.md/reference.md, verify the full approved inventory of JSON fields, NC_* overrides, commands, defaults, precedence, strict rejection, units/examples and resource distinctions against implementation and .env.example. Change only those two docs if needed; no application or test edits. Run scripts/check-docs.sh as host-toolchain with exact invocation. This is round 3/3, no recovery remains; return a valid exact report and tree hash.",
+          "tree_before": "e993cc0d865b206249f8ef9627bbf2a45caf6f5317455e0b8f30927bc30f9507",
+          "round": 3,
+          "max_rounds": 3,
+          "session_id": "ses_daef1a668ffeKXcm3twIeHHtR0",
+          "report": {
+            "task_id": "T03",
+            "round": 3,
+            "max_rounds": 3,
+            "status": "SUCCESS",
+            "reason": "COMPLETED",
+            "summary": "Reviewed both guides against internal/config/generation.go, cmd/ncsync/cli.go, and .env.example. Confirmed explicit JSON nulls are rejected, including optional fields; omitted optional fields use defaults. The reference covers all current JSON fields, NC_* overrides, commands, validation, units, resource distinctions, and unmeasured profiles. Updated docs/usage/reference.md to include the -h alias and clarify that source.root defaults to the account files root. The documentation build and link checks passed.",
+            "tree_hash": "fa33ad97f707a5154af6f1682c0afd424796c14beb9ebe7ca6a686355501fcb8",
+            "files_changed": [
+              "docs/usage/reference.md"
+            ],
+            "validations": [
+              {
+                "command": "scripts/check-docs.sh",
+                "result": "PASS",
+                "category": "documentation-build",
+                "environment": "host-toolchain",
+                "invocation": "scripts/check-docs.sh"
+              }
+            ],
+            "remaining_work": [],
+            "blockers": []
+          },
+          "finished_at": 1796656431707,
+          "files_changed": [
+            "docs/usage/reference.md"
+          ],
+          "tree_after": "fa33ad97f707a5154af6f1682c0afd424796c14beb9ebe7ca6a686355501fcb8",
+          "acceptance_evidence": "Independently compared both guides with generation.go, cli.go and .env.example. The reference enumerates schema_version, all source/storage/policy/resource JSON fields, all 14 current NC_* overrides, and each supported command including help aliases; it states precedence, defaults, formats/units, strict unknown/duplicate/null/type/trailing-data rejection, and resource-profile limitations. Optional JSON null rejection is correct because the pre-decode scan rejects null tokens; omitted optional fields use defaults. Confirmed the new source.root explanation matches default empty-root behavior. Worker ran scripts/check-docs.sh successfully on the accepted tree; helper verified report and tree hash."
+        }
+      ],
+      "required_validations": [
+        "scripts/check-docs.sh"
+      ],
+      "max_rounds": 3,
+      "estimate_rationale": "This task requires an exhaustive, source-verified inventory across the configuration schema, environment overrides, commands and resource controls, plus two coherent reader-facing guides and a site check. Three initial rounds provide bounded implementation and correction capacity."
+    },
+    {
+      "task_id": "T04",
+      "rounds": [
+        {
+          "launch_index": 9,
+          "prepared_at": 1796656576311.158,
+          "supervisor_session_id": "ses_daf04b79bffeBqpfGZMLuo2f4O",
+          "handoff_from": null,
+          "handoff_summary": "T01-T03 are accepted. Fill only docs/usage/deployment.md unless an optional README link is demonstrably safe; preserve README launcher/profile recipe text and all assertions in internal/deployment/documentation_test.go. Compare site guidance against README sections for storage, hardened launcher, systemd, profiles and recovery plus Dockerfile. Explain non-root/read-only/cap-drop launcher, persistent single-writer storage boundary, private control and mirror-only readers, systemd SIGTERM grace/retry and bounded Docker/journal logs, default/minimal/max profiles and distinctions between hard, planning, soft, CPU and bandwidth limits. Clearly state profile envelopes and actual boot/systemd behavior are unverified. Run scripts/check-docs.sh as host-toolchain with exact invocation; do not change application files/tests.",
+          "tree_before": "fa33ad97f707a5154af6f1682c0afd424796c14beb9ebe7ca6a686355501fcb8",
+          "round": 1,
+          "max_rounds": 2,
+          "session_id": "ses_daeec08beffeuadCi5Ai7CyJCn",
+          "report": {
+            "task_id": "T04",
+            "round": 1,
+            "max_rounds": 2,
+            "status": "SUCCESS",
+            "reason": "COMPLETED",
+            "summary": "Replaced the placeholder with a deployment guide covering the hardened ARM64 launcher, systemd supervision and bounded logs, storage access boundaries, recovery limitations, and default/minimal/max profiles. Compared recipes with the README and Dockerfile; README remains unchanged. The deployment tests\u2019 assertions were inspected and pass, including launcher security, profile settings, and grace/retry/log guidance.",
+            "tree_hash": "67bafa55911f7cd1e899b2b12ba03431bbd8d8e1d875276a23265a8cbd842852",
+            "files_changed": [
+              "docs/usage/deployment.md"
+            ],
+            "validations": [
+              {
+                "command": "go test ./internal/deployment",
+                "result": "PASS"
+              },
+              {
+                "command": "scripts/check-docs.sh",
+                "result": "PASS",
+                "category": "documentation-build",
+                "environment": "host-toolchain",
+                "invocation": "scripts/check-docs.sh"
+              }
+            ],
+            "remaining_work": [],
+            "blockers": []
+          },
+          "finished_at": 1796656767011,
+          "files_changed": [
+            "docs/usage/deployment.md"
+          ],
+          "tree_after": "67bafa55911f7cd1e899b2b12ba03431bbd8d8e1d875276a23265a8cbd842852",
+          "acceptance_rejection": {
+            "reason": "The guide describes Docker --memory-swap as a separate swap ceiling rather than the combined memory-plus-swap limit, so the resource explanation is technically inaccurate.",
+            "evidence": "docs/usage/deployment.md:139 says --memory and --memory-swap set memory and swap ceilings. Docker Engine resource-constraints documentation states --memory-swap represents total memory and swap, while --memory limits non-swap memory; when both values are equal, the container has no swap. Clarify the semantics and the effect in the paired profile examples. The guide is otherwise useful in-scope progress; README and application files remain unchanged.",
+            "supervisor_session_id": "ses_daf04b79bffeBqpfGZMLuo2f4O",
+            "recorded_at": 1796656849703.641
+          }
+        },
+        {
+          "launch_index": 10,
+          "prepared_at": 1796656872668.833,
+          "supervisor_session_id": "ses_daf04b79bffeBqpfGZMLuo2f4O",
+          "handoff_from": "ses_daeec08beffeuadCi5Ai7CyJCn",
+          "handoff_summary": "T04 round 1 delivered the full deployment guide; its docs check and internal/deployment test passed. Independent review found one specific accuracy gap at docs/usage/deployment.md:139: Docker --memory-swap is not a separate swap ceiling. Per Docker resource-constraints documentation it is total memory plus swap; when set equal to --memory, it prevents swap. Correct this explanation and clarify the equal-value effect in profiles without changing commands or README assertions. Recheck the full unchanged T04 acceptance, verify README/test recipes remain intact, rerun scripts/check-docs.sh, and report exact tree hash. This is the last initial round; no recovery remains.",
+          "tree_before": "67bafa55911f7cd1e899b2b12ba03431bbd8d8e1d875276a23265a8cbd842852",
+          "round": 2,
+          "max_rounds": 2,
+          "session_id": "ses_daee78c56ffeE0lSyVHzzTI00J",
+          "report": {
+            "task_id": "T04",
+            "round": 2,
+            "max_rounds": 2,
+            "status": "SUCCESS",
+            "reason": "COMPLETED",
+            "summary": "Corrected Docker memory/swap semantics in docs/usage/deployment.md:137-147: --memory-swap is the combined memory-plus-swap limit, and equal profile values allow no swap. Verified the guide covers launcher security, systemd grace/retry and bounded logs, storage boundaries, profiles, and unverified device/systemd limitations. Recipe commands remain aligned with README; README was unchanged.",
+            "tree_hash": "6d84d835e0a401342e49db0f2af8fe545466e5bbfb85f7c02b90db078c442e96",
+            "files_changed": [
+              "docs/usage/deployment.md"
+            ],
+            "validations": [
+              {
+                "command": "scripts/check-docs.sh",
+                "environment": "host-toolchain",
+                "invocation": "scripts/check-docs.sh",
+                "result": "PASS"
+              }
+            ],
+            "remaining_work": [],
+            "blockers": []
+          },
+          "finished_at": 1796657014722,
+          "files_changed": [
+            "docs/usage/deployment.md"
+          ],
+          "tree_after": "6d84d835e0a401342e49db0f2af8fe545466e5bbfb85f7c02b90db078c442e96",
+          "acceptance_evidence": "Independently reviewed docs/usage/deployment.md against README, Dockerfile, internal/deployment/documentation_test.go and Docker Engine resource-constraints documentation. The guide covers the ARM64/non-root hardened launcher, single-writer persistent allocation and mirror-only readers, systemd stop/retry and bounded Docker/journal logs, all three profiles, and limitations. It now accurately states --memory-swap is combined memory plus swap and equal values disable swap; profile commands still match README, which remains unchanged. Round 1 passed go test ./internal/deployment; round 2 passed scripts/check-docs.sh, with helper-verified invocation and tree hash."
+        }
+      ],
+      "required_validations": [
+        "scripts/check-docs.sh"
+      ],
+      "max_rounds": 2,
+      "estimate_rationale": "T04 is one deployment guide based on an existing tested launcher, systemd recipe and profiles; bounded implementation and one correction pass allow cross-checking wording and the site build without changing runtime code."
+    },
+    {
+      "task_id": "T05",
+      "rounds": [
+        {
+          "launch_index": 11,
+          "prepared_at": 1796657102480.082,
+          "supervisor_session_id": "ses_daf04b79bffeBqpfGZMLuo2f4O",
+          "handoff_from": null,
+          "handoff_summary": "T01-T04 accepted. Replace only docs/usage/behavior.md; remove unfinished labels only if the guide is complete. Explain one-way mirroring, independent backup, polling/full enumeration versus optional push hints, streamed/resumable transfers and separate local/remote audits, complete versus incomplete observations, encrypted scopes, owned versus unknown data, and limitations. Match current sources: deletion off by default; two complete absence observations at least 10 minutes apart; 24h normal or 72h bulk hold; bulk thresholds are implementation details; fresh full scan at expiry for both holds; restart resets proof and repeated short sync-once may prevent elapsed proof; significant clock discontinuity resets proof. Explain reappearance/exclusions/inaccessible scopes, candidate counts not countdown/deletions, and audits are not point-in-time snapshots. Compare behavior with mirror/integrations specs, reconciler/state/audit/push/transfer code and tests; do not modify code/tests. Run exact scripts/check-docs.sh successfully as host-toolchain and return tree hash.",
+          "tree_before": "6d84d835e0a401342e49db0f2af8fe545466e5bbfb85f7c02b90db078c442e96",
+          "round": 1,
+          "max_rounds": 3,
+          "session_id": "ses_daee3e5abffecgPOgoi5F5FTfc",
+          "report": {
+            "task_id": "T05",
+            "round": 1,
+            "max_rounds": 3,
+            "status": "SUCCESS",
+            "reason": "COMPLETED",
+            "summary": "Replaced docs/usage/behavior.md with a complete guide, keeping the mirror-not-backup warning prominent. Reviewed the behavior against internal/reconcile/reconciler.go, internal/state/repository.go, internal/publisher/publisher.go, internal/push/listener.go, internal/transfer/transfer.go, and internal/audit/audit.go. Representative assertions in internal/dav/requirements_test.go and list_test.go cover incomplete and out-of-scope listings; internal/transfer/resume_test.go checks restart/rejection and prevents invalid publication; internal/audit/audit_test.go checks missed items and queued repair. No focused tests for deletion-hold lifecycle or push-hint coalescing were found, so those descriptions reflect implementation, not a test-coverage claim. The documentation build passed.",
+            "tree_hash": "d077ff2f049295cbdde13190fc149141dd83a715854dd4d8d67cb87c77116f53",
+            "files_changed": [
+              "docs/usage/behavior.md"
+            ],
+            "validations": [
+              {
+                "command": "scripts/check-docs.sh",
+                "category": "documentation-build",
+                "environment": "host-toolchain",
+                "invocation": "scripts/check-docs.sh",
+                "result": "PASS"
+              }
+            ],
+            "remaining_work": [],
+            "blockers": []
+          },
+          "finished_at": 1796657467060,
+          "files_changed": [
+            "docs/usage/behavior.md"
+          ],
+          "tree_after": "d077ff2f049295cbdde13190fc149141dd83a715854dd4d8d67cb87c77116f53",
+          "acceptance_evidence": "Reviewed docs/usage/behavior.md against mirror/integrations specs, reconciler.go, state.repository.go, audit.go and push.listener.go. It accurately describes one-way behavior, non-snapshot polling/enumeration and coalesced push hints; bounded transfers and separate audits; incomplete/encrypted scopes, owned versus unknown data and independent backup. It states the two-observation/10-minute plus 24h/72h holds, current bulk triggers as implementation details, fresh post-expiry full scan for both, restart and clock resets, repeated sync-once caveat, reappearance, and deletion_confirmations semantics. No unsupported test-coverage claim. Worker ran scripts/check-docs.sh successfully; helper verified report and tree hash."
+        }
+      ],
+      "required_validations": [
+        "scripts/check-docs.sh"
+      ],
+      "max_rounds": 3,
+      "estimate_rationale": "One behavior guide spans reconciliation, absence persistence, transfer/audit, optional push, and coverage semantics; three rounds allow source comparison, focused documentation correction and final site verification within bounded scope."
+    },
+    {
+      "task_id": "T06",
+      "rounds": [
+        {
+          "launch_index": 12,
+          "prepared_at": 1796657597078.9438,
+          "supervisor_session_id": "ses_daf04b79bffeBqpfGZMLuo2f4O",
+          "handoff_from": null,
+          "handoff_summary": "T01-T05 accepted. Complete docs/usage/operations.md and docs/usage/troubleshooting.md; remove unfinished labels only when content is complete. Cover live `docker exec ... /ncsync status` (no container shell), stopped/offline status with matching config/secret/storage bindings and no writer, logs via Docker/systemd, status field meanings including deletion_confirmations and separate audit coverage, and check/readiness/sync-once exit behavior. Verify runtime: check config-only success exits 0; readiness success intentionally exits 3 and proves only storage identity/enrollment; sync-once exits 0 only when durable reconciliation work/holds clear, exits 3 for unresolved work/holds/failures; status prints JSON. Explain readiness/healthy socket is not remote/repository proof. Address network, credentials, storage identity/mount/access/capacity and corrupt state with safe checks and next steps; preserve mirror/control state; never recommend reset/re-enroll, broad chmod/chown or shell inside distroless image. Compare cmd/ncsync/cli.go, runtime.go, README, deployment/behavior guides and diagnostics/volume code. Run exact scripts/check-docs.sh as host-toolchain.",
+          "tree_before": "d077ff2f049295cbdde13190fc149141dd83a715854dd4d8d67cb87c77116f53",
+          "round": 1,
+          "max_rounds": 3,
+          "session_id": "ses_daedc79c9ffeTRD8R1LkTSrMNy",
+          "report": {
+            "task_id": "T06",
+            "round": 1,
+            "max_rounds": 3,
+            "status": "SUCCESS",
+            "reason": "COMPLETED",
+            "summary": "Completed both beginner-oriented guides. docs/usage/operations.md covers live and offline status with matching mounts, shell-free container commands, logs, command exit behavior, and status-field interpretation. docs/usage/troubleshooting.md provides safe symptom-led network, credential, identity, storage/capacity, and corrupt-state steps while preserving mirror and control data. The documentation site and link checks passed.",
+            "tree_hash": "544c12c0adf2e1839cd081d18663fda1f4f41aa4ca07acef85030fc373e456e8",
+            "files_changed": [
+              "docs/usage/operations.md",
+              "docs/usage/troubleshooting.md"
+            ],
+            "validations": [
+              {
+                "command": "scripts/check-docs.sh",
+                "category": "documentation-build",
+                "environment": "host-toolchain",
+                "invocation": "scripts/check-docs.sh",
+                "result": "PASS"
+              }
+            ],
+            "remaining_work": [],
+            "blockers": []
+          },
+          "finished_at": 1796657901496,
+          "files_changed": [
+            "docs/usage/operations.md",
+            "docs/usage/troubleshooting.md"
+          ],
+          "tree_after": "544c12c0adf2e1839cd081d18663fda1f4f41aa4ca07acef85030fc373e456e8",
+          "acceptance_evidence": "Independently reviewed both guides against cli.go and runtime.go. Operations explains live shell-free docker exec status, stopped status with identical mounts and no writer, Docker/systemd logs, command exit behavior, status fields/candidate counts and separate audits. Troubleshooting gives safe symptom-led steps for network, authentication, identity, access/capacity and corrupt state, while prohibiting reset, re-enrollment and destructive permission/state changes. Readiness and offline status are clearly limited; readiness success intentionally exits 3, check exits 0 when valid, and sync-once exit 3 conditions are consistent with runtime. Worker ran scripts/check-docs.sh successfully; helper verified tree and report."
+        }
+      ],
+      "required_validations": [
+        "scripts/check-docs.sh"
+      ],
+      "max_rounds": 3,
+      "estimate_rationale": "Two guides span command-specific exit/status semantics, live versus offline inspection, safe troubleshooting across network/auth/storage/capacity/corrupt-state failures, and beginner-readable expected outcomes; three rounds bound source verification and correction."
+    },
+    {
+      "task_id": "T07",
+      "rounds": [
+        {
+          "launch_index": 13,
+          "prepared_at": 1796658002647.706,
+          "supervisor_session_id": "ses_daf04b79bffeBqpfGZMLuo2f4O",
+          "handoff_from": null,
+          "handoff_summary": "T01-T06 accepted. Complete docs/usage/platforms/index.md and raspberry-pi.md, and add a contextual memory-limit link/section in docs/usage/troubleshooting.md. Keep Linux ARM64 as production target but do not claim Pi/device/OS support or validated combinations. Follow the design: cite current Raspberry Pi kernel command-line, Linux parameters, cgroup v2 and Docker resource docs; note /boot/firmware/cmdline.txt is current Raspberry Pi OS but older/custom boots differ. Give read-only diagnostics for docker info, /proc/cmdline, findmnt, cgroup.controllers, actual service cgroup memory.max and ancestors/optional swap, and targeted Docker HostConfig.Memory (requested setting only, not proof of enforcement). Distinguish v1/v2; /proc/cgroups alone is not authoritative for v2. Inspect active boot args/config before edits; preserve single-line args/unrelated values; address cgroup_disable=memory and injected conflicts without claiming universal enable flags override them. If kernel/config/boot source is unclear, stop for OS guidance; do not patch device tree or switch cgroup modes blindly. Warn reboot stops services and encrypted volumes may need unlocking; after planned reboot reverify args, docker info, hierarchy and actual container limits, stop if unenforced; no production OOM tests. Preserve existing T06 troubleshooting content and safety. Run exact scripts/check-docs.sh as host-toolchain.",
+          "tree_before": "544c12c0adf2e1839cd081d18663fda1f4f41aa4ca07acef85030fc373e456e8",
+          "round": 1,
+          "max_rounds": 3,
+          "session_id": "ses_daed638feffecgcIbocCQG7OPX",
+          "report": {
+            "task_id": "T07",
+            "round": 1,
+            "max_rounds": 3,
+            "status": "SUCCESS",
+            "reason": "COMPLETED",
+            "summary": "Replaced the unfinished Platforms & devices pages with discoverable, explicitly non-validating guidance and a read-only Raspberry Pi memory-limit diagnostic sequence. Linked the guide from troubleshooting while preserving its existing safety guidance. The site build and link checks passed.",
+            "tree_hash": "7de749734fae0cb165982edc57a1823a0d027ebaee776d733b8bd40730b64811",
+            "files_changed": [
+              "docs/usage/platforms/index.md",
+              "docs/usage/platforms/raspberry-pi.md",
+              "docs/usage/troubleshooting.md"
+            ],
+            "validations": [
+              {
+                "command": "scripts/check-docs.sh",
+                "result": "PASS",
+                "environment": "host-toolchain",
+                "invocation": "scripts/check-docs.sh"
+              }
+            ],
+            "remaining_work": [],
+            "blockers": []
+          },
+          "finished_at": 1796658329612,
+          "files_changed": [
+            "docs/usage/platforms/index.md",
+            "docs/usage/platforms/raspberry-pi.md",
+            "docs/usage/troubleshooting.md"
+          ],
+          "tree_after": "7de749734fae0cb165982edc57a1823a0d027ebaee776d733b8bd40730b64811",
+          "acceptance_rejection": {
+            "reason": "The cgroup v2 diagnostic checks controller availability but does not explicitly verify that memory is enabled through the service cgroup ancestry; it also reads cgroup.controllers at the service cgroup as if it proved enforcement there.",
+            "evidence": "docs/usage/platforms/raspberry-pi.md:66-86 checks cgroup.controllers at the hierarchy root, then reads cgroup.controllers again under service_cgroup. The upstream cgroup v2 documentation distinguishes cgroup.controllers (controllers available to enable) from cgroup.subtree_control (controllers enabled for distribution to children), and controllers start disabled by default. T07 requires inspection of the enabled controller and effective service/ancestor limits. Add read-only checks of relevant ancestor subtree_control files and interpret the service memory.max/swap files without writing to them. The rest of the guide is useful in-scope progress.",
+            "supervisor_session_id": "ses_daf04b79bffeBqpfGZMLuo2f4O",
+            "recorded_at": 1796658416608.7732
+          }
+        },
+        {
+          "launch_index": 14,
+          "prepared_at": 1796658430407.621,
+          "supervisor_session_id": "ses_daf04b79bffeBqpfGZMLuo2f4O",
+          "handoff_from": "ses_daed638feffecgcIbocCQG7OPX",
+          "handoff_summary": "T07 round 1 delivered the platform pages and troubleshooting link; scripts/check-docs.sh passed. Supervisor rejected SUCCESS for a specific cgroup v2 gap: cgroup.controllers lists controllers available to enable, not those enabled for descendants; cgroup.subtree_control records enabled controllers and controllers start disabled. Correct docs/usage/platforms/raspberry-pi.md to explain read-only verification along the service cgroup ancestry (parent subtree_control plus presence/values of service/ancestor memory.max and optional memory.swap.max). Remove or clarify the service_cgroup/cgroup.controllers example so it is not presented as proof of enforcement. Preserve all other approved safety and upstream-reference requirements; no source-code changes. Rerun scripts/check-docs.sh and return exact round-2 report and tree hash.",
+          "tree_before": "7de749734fae0cb165982edc57a1823a0d027ebaee776d733b8bd40730b64811",
+          "round": 2,
+          "max_rounds": 3,
+          "session_id": "ses_daecfc63effe8VUNv1ydhZ4i4i",
+          "report": {
+            "task_id": "T07",
+            "round": 2,
+            "max_rounds": 3,
+            "status": "SUCCESS",
+            "reason": "COMPLETED",
+            "summary": "Corrected cgroup v2 diagnostics in docs/usage/platforms/raspberry-pi.md: it now distinguishes controller availability from enablement, directs read-only inspection of every parent\u2019s cgroup.subtree_control, and checks service/ancestor memory and optional swap interfaces and values. The service-cgroup cgroup.controllers example is clarified as insufficient proof. Reviewed the guide\u2019s v1 distinction, requested-versus-effective limits, boot-source/conflict cautions, reboot and encryption warning, post-reboot verification, no-OOM-testing guidance, and upstream citations; docs/usage/platforms/index.md and troubleshooting.md retain the discoverable, non-support-claiming links and troubleshooting content. The documentation build and link checks passed.",
+            "tree_hash": "abe5e6210fc3279ec089f302dc1579cfb826af683e48ed7435c698cafb4fb8b0",
+            "files_changed": [
+              "docs/usage/platforms/raspberry-pi.md"
+            ],
+            "validations": [
+              {
+                "command": "scripts/check-docs.sh",
+                "category": "documentation-build",
+                "environment": "host-toolchain",
+                "invocation": "scripts/check-docs.sh",
+                "result": "PASS"
+              }
+            ],
+            "remaining_work": [],
+            "blockers": []
+          },
+          "finished_at": 1796658610296,
+          "files_changed": [
+            "docs/usage/platforms/raspberry-pi.md"
+          ],
+          "tree_after": "abe5e6210fc3279ec089f302dc1579cfb826af683e48ed7435c698cafb4fb8b0",
+          "acceptance_rejection": {
+            "reason": "The guide treats a missing memory.max at every ancestor, including the cgroup root, as evidence that enforcement is unestablished; the root cgroup normally has no controller limit files.",
+            "evidence": "docs/usage/platforms/raspberry-pi.md:76-83 says inspect memory.max and memory.swap.max through the mount root and treats missing memory.max as lack of enforcement. The upstream Linux cgroup v2 documentation states memory.max exists on non-root cgroups and that the root cgroup is exempt from resource control. Clarify that absence of those files at the root is expected; require the files/limits on the service and applicable non-root ancestors, with enabled memory propagation along the path, before describing effective enforcement. The rest of T07 remains useful in-scope progress.",
+            "supervisor_session_id": "ses_daf04b79bffeBqpfGZMLuo2f4O",
+            "recorded_at": 1796658685081.331
+          }
+        },
+        {
+          "launch_index": 15,
+          "prepared_at": 1796658701028.4731,
+          "supervisor_session_id": "ses_daf04b79bffeBqpfGZMLuo2f4O",
+          "handoff_from": "ses_daecfc63effe8VUNv1ydhZ4i4i",
+          "handoff_summary": "T07 rounds 1-2 produced useful platform guidance; round-2 site check passed. Round 2 was rejected for one accuracy issue: Linux cgroup v2 root is exempt from resource control and normally lacks memory.max/memory.swap.max, so absence there is expected. Correct docs/usage/platforms/raspberry-pi.md to require enabled memory propagation via each relevant parent cgroup.subtree_control and effective memory.max/optional swap limits on the service cgroup and applicable non-root ancestors; explicitly exclude the hierarchy root from the missing-interface failure rule. Keep requested Docker HostConfig distinct from enforcement. Preserve all other approved cautions and T06 content. This is round 3/3, no recovery remains; rerun scripts/check-docs.sh and report tree hash.",
+          "tree_before": "abe5e6210fc3279ec089f302dc1579cfb826af683e48ed7435c698cafb4fb8b0",
+          "round": 3,
+          "max_rounds": 3,
+          "session_id": "ses_daecbad0fffe04cZXVZYojVkyc",
+          "report": {
+            "task_id": "T07",
+            "round": 3,
+            "max_rounds": 3,
+            "status": "SUCCESS",
+            "reason": "COMPLETED",
+            "summary": "Corrected docs/usage/platforms/raspberry-pi.md:76-111 to state that root-level cgroup v2 limit files are not expected, inspect service and non-root ancestor limits, and verify memory propagation through each parent\u2019s cgroup.subtree_control. The guide retains read-only diagnostics, v1/v2 distinctions, requested-versus-effective limits, boot and reboot cautions, post-reboot verification, and its non-support statement and upstream links. scripts/check-docs.sh passed.",
+            "tree_hash": "d6d51ea60085b9b1a1c2e1fd862cb53823dea63dc939c6e1ab04f710e615e6e9",
+            "files_changed": [
+              "docs/usage/platforms/raspberry-pi.md"
+            ],
+            "validations": [
+              {
+                "command": "scripts/check-docs.sh",
+                "result": "PASS",
+                "category": "documentation-build",
+                "environment": "host-toolchain",
+                "invocation": "scripts/check-docs.sh"
+              }
+            ],
+            "remaining_work": [],
+            "blockers": []
+          },
+          "finished_at": 1796658892165,
+          "files_changed": [
+            "docs/usage/platforms/raspberry-pi.md"
+          ],
+          "tree_after": "d6d51ea60085b9b1a1c2e1fd862cb53823dea63dc939c6e1ab04f710e615e6e9",
+          "acceptance_evidence": "Independently reviewed the platform pages and troubleshooting link against the approved design and upstream Linux cgroup v2 documentation. The guide now distinguishes cgroup.controllers availability from cgroup.subtree_control enablement, checks parent propagation and service/non-root ancestor memory.max and optional swap limits, and explicitly treats missing root limit files as expected. It also preserves v1 guidance, read-only boot/cgroup diagnostics, requested-versus-effective Docker settings, boot conflict and encryption cautions, post-reboot verification, no-support claims and no-OOM-testing limits. The platform area links to and from general troubleshooting; worker ran scripts/check-docs.sh successfully and helper verified tree/report."
+        }
+      ],
+      "required_validations": [
+        "scripts/check-docs.sh"
+      ],
+      "max_rounds": 3,
+      "estimate_rationale": "The Raspberry Pi guidance combines a discoverable platform section, version-aware upstream-cited read-only diagnostics, cgroup v1/v2 distinctions, and safe boot-change boundaries; three rounds allow source review and documentation correction with a bounded site check."
+    },
+    {
+      "task_id": "T08",
+      "rounds": [
+        {
+          "launch_index": 16,
+          "prepared_at": 1796658961788.037,
+          "supervisor_session_id": "ses_daf04b79bffeBqpfGZMLuo2f4O",
+          "handoff_from": null,
+          "handoff_summary": "T01-T07 accepted. Complete docs/developer/index.md and testing.md; replace placeholders without copying permanent internal constraints. State Go 1.27.4 from .go-version/go.mod, repo build/test workflow, and link authoritative OpenSpec. Categorize host unit, Linux storage regression (not on macOS), local workflow (`make workflow-test`), disposable Compose (`scripts/integration.sh` and prerequisites), and documentation build (`scripts/check-docs.sh`, Docker plus pinned image). Distinguish checks and limitations; do not claim skipped Linux tests pass or unsupported test coverage. Explain containerized Jekyll build/serve, preprovisioned image, read-only source, disposable output, root/subpath `--baseurl`, no host Ruby/Bundler/Node/npm. Verify all commands against Makefile, engineering spec and CI. Run exact scripts/check-docs.sh as host-toolchain.",
+          "tree_before": "d6d51ea60085b9b1a1c2e1fd862cb53823dea63dc939c6e1ab04f710e615e6e9",
+          "round": 1,
+          "max_rounds": 2,
+          "session_id": "ses_daec7962cffe99kN5MPZNnQJk5",
+          "report": {
+            "task_id": "T08",
+            "round": 1,
+            "max_rounds": 2,
+            "status": "SUCCESS",
+            "reason": "COMPLETED",
+            "summary": "Replaced the placeholders with contributor setup and categorized testing guidance in docs/developer/index.md and docs/developer/testing.md. Covered Go 1.27.4, Docker-free tests, Linux-only storage coverage, workflow tests, Compose prerequisites and limits, CI coverage, and pinned-container site preview/provisioning. The site check passed root and subpath builds and link checks.",
+            "tree_hash": "40764b68205e882b30801e227040f38f4431133abb336dc64093390bc188e6fd",
+            "files_changed": [
+              "docs/developer/index.md",
+              "docs/developer/testing.md"
+            ],
+            "validations": [
+              {
+                "command": "scripts/check-docs.sh",
+                "category": "documentation-build",
+                "environment": "host-toolchain",
+                "invocation": "scripts/check-docs.sh",
+                "result": "PASS"
+              }
+            ],
+            "remaining_work": [],
+            "blockers": []
+          },
+          "finished_at": 1796659182667,
+          "files_changed": [
+            "docs/developer/index.md",
+            "docs/developer/testing.md"
+          ],
+          "tree_after": "40764b68205e882b30801e227040f38f4431133abb336dc64093390bc188e6fd",
+          "acceptance_evidence": "Reviewed both developer guides against .go-version/go.mod, Makefile, CI, engineering test classifications and site-check behavior. They state Go 1.27.4, Docker-free host tests, Linux-only storage coverage (not counted on macOS), make workflow-test with mocked APIs, Compose prerequisites/cleanup/coverage limits, and the separate pinned-container documentation build. They link authoritative OpenSpec rather than duplicating internal constraints and explain read-only source, disposable output, image provisioning, root/subpath baseurl, and no host Ruby/Bundler/Node/npm. Worker ran scripts/check-docs.sh successfully; helper verified report and tree hash."
+        }
+      ],
+      "required_validations": [
+        "scripts/check-docs.sh"
+      ],
+      "max_rounds": 2,
+      "estimate_rationale": "Two contributor guides need verified setup/toolchain commands and categorized test prerequisites, including Docker-only site instructions and subpath preview; one implementation round plus one bounded correction is sufficient."
+    },
+    {
+      "task_id": "T09",
+      "rounds": [
+        {
+          "launch_index": 17,
+          "prepared_at": 1796659268759.1628,
+          "supervisor_session_id": "ses_daf04b79bffeBqpfGZMLuo2f4O",
+          "handoff_from": null,
+          "handoff_summary": "T01-T08 accepted. Replace only docs/developer/local-stack.md. Describe the actual `scripts/integration.sh` and docker-compose.yml: prerequisites (Linux ARM64 or macOS ARM64 with Docker Desktop, Compose v2, openssl, network for images/Go dependencies), unique project and temporary random credentials, disposable Nextcloud/DB/Redis/TLS proxy, fixtures, enrollment/one-shot byte checks, default/minimal/max profile startup-stop-restart/offline-status tests, and automatic teardown/removal of volumes/local images. Be precise: runner is non-interactive and not a persistent developer stack; no host boot/systemd proof, push/outage/interrupted-transfer or soak coverage unless actually in script. Startup diagnostics should use only observed runner/Compose output and known prerequisites; do not invent troubleshooting commands. Link testing/setup docs. Run scripts/check-docs.sh as host-toolchain; no application/test edits.",
+          "tree_before": "40764b68205e882b30801e227040f38f4431133abb336dc64093390bc188e6fd",
+          "round": 1,
+          "max_rounds": 2,
+          "session_id": "ses_daec2f394ffeNborU4UYOLYZRQ",
+          "report": {
+            "task_id": "T09",
+            "round": 1,
+            "max_rounds": 2,
+            "status": "SUCCESS",
+            "reason": "COMPLETED",
+            "summary": "Replaced the unfinished page with an accurate guide to the disposable runner, its prerequisites, fixtures, covered scenarios, limits, failure review, and automatic cleanup. Verified its coverage against scripts/integration.sh and docker-compose.yml, including byte comparisons, profile lifecycle assertions, persisted state, and offline status. The page explicitly disclaims a persistent interactive stack and host boot/systemd coverage, avoids unsupported troubleshooting commands, and links the testing guide and developer overview.",
+            "tree_hash": "68a1580ef4ea2d5aa932340dba58617b2203a716bdc0eb17be8c997c4db242ee",
+            "files_changed": [
+              "docs/developer/local-stack.md"
+            ],
+            "validations": [
+              {
+                "command": "scripts/check-docs.sh",
+                "result": "PASS",
+                "category": "documentation-build",
+                "environment": "host-toolchain",
+                "invocation": "scripts/check-docs.sh"
+              }
+            ],
+            "remaining_work": [],
+            "blockers": []
+          },
+          "finished_at": 1796659412525,
+          "files_changed": [
+            "docs/developer/local-stack.md"
+          ],
+          "tree_after": "68a1580ef4ea2d5aa932340dba58617b2203a716bdc0eb17be8c997c4db242ee",
+          "acceptance_evidence": "Compared docs/developer/local-stack.md with scripts/integration.sh, docker-compose.yml and engineering test plan. It accurately describes supported host/platform prerequisites, unique project and temporary credentials, disposable services, polling/restart fixtures, profile lifecycle assertions, automatic cleanup, and observed-output-only failure review. It explicitly disclaims a persistent interactive stack, host boot/systemd, push/outage/interrupted-transfer and soak coverage. README/application/tests remain unchanged. Worker ran scripts/check-docs.sh successfully; helper verified report and tree hash."
+        }
+      ],
+      "required_validations": [
+        "scripts/check-docs.sh"
+      ],
+      "max_rounds": 2,
+      "estimate_rationale": "T09 is one focused guide based on a single disposable integration runner and Compose file; two rounds cover accurate behavior mapping, troubleshooting limits and site verification."
+    },
+    {
+      "task_id": "T10",
+      "rounds": [
+        {
+          "launch_index": 18,
+          "prepared_at": 1796659506815.884,
+          "supervisor_session_id": "ses_daf04b79bffeBqpfGZMLuo2f4O",
+          "handoff_from": null,
+          "handoff_summary": "T01-T09 accepted. Complete docs/developer/architecture.md and contributing.md. Map major repo areas (`cmd/ncsync`, `internal/config`, volume/state, reconcile/transfer/publisher/audit, resource/diagnostics, scripts, docs, openspec) to responsibilities, clearly labeling this as an orientation rather than a complete architecture or acceptance proof. Explain where permanent specs, active changes and archive live; give a safe high-level plan\u2192review\u2192apply\u2192archive path using project ops skills/OpenSpec CLI, linking authoritative OpenSpec specs and avoiding duplicated internal constraints. Ensure links are suitable in generated docs (GitHub source URLs or clearly labeled source paths), and crosslink developer/testing and getting-started. No code/test/workflow changes. Run scripts/check-docs.sh as host-toolchain.",
+          "tree_before": "68a1580ef4ea2d5aa932340dba58617b2203a716bdc0eb17be8c997c4db242ee",
+          "round": 1,
+          "max_rounds": 2,
+          "session_id": "ses_daebf4f1cffeUURKSePGqGMFCa",
+          "report": {
+            "task_id": "T10",
+            "round": 1,
+            "max_rounds": 2,
+            "status": "SUCCESS",
+            "reason": "COMPLETED",
+            "summary": "Replaced both placeholders with contributor guides. architecture.md maps the requested repository areas and links authoritative specifications while labeling change paths as repository-only; contributing.md explains the ops-plan \u2192 ops-review \u2192 ops-apply \u2192 ops-archive progression. Both crosslink testing and getting-started guides. Reviewed the map against the architecture specification; scripts/check-docs.sh passed root and subpath builds and link checks.",
+            "tree_hash": "ee9b5f18c1facf23fb4b0e2ae8285da67df1c63ae1ef31d30a1f7f3c45aa2a67",
+            "files_changed": [
+              "docs/developer/architecture.md",
+              "docs/developer/contributing.md"
+            ],
+            "validations": [
+              {
+                "command": "scripts/check-docs.sh",
+                "result": "PASS",
+                "environment": "host-toolchain",
+                "invocation": "scripts/check-docs.sh"
+              }
+            ],
+            "remaining_work": [],
+            "blockers": []
+          },
+          "finished_at": 1796659658821,
+          "files_changed": [
+            "docs/developer/architecture.md",
+            "docs/developer/contributing.md"
+          ],
+          "tree_after": "ee9b5f18c1facf23fb4b0e2ae8285da67df1c63ae1ef31d30a1f7f3c45aa2a67",
+          "acceptance_evidence": "Independently checked architecture.md against the permanent architecture map and contributing.md against workflow. The map covers all required repository areas, explicitly calls itself an orientation, and links authoritative specs using generated-site-safe source URLs while identifying active/archive paths as source-checkout-only. The contribution page gives plan\u2192review\u2192apply\u2192archive using the project ops skills without copying internal constraints and crosslinks setup/testing. Worker ran scripts/check-docs.sh successfully; helper verified report and tree hash."
+        }
+      ],
+      "required_validations": [
+        "scripts/check-docs.sh"
+      ],
+      "max_rounds": 2,
+      "estimate_rationale": "Two contributor pages need a concise source-checked repository map and a clear high-level OpenSpec lifecycle without duplicating permanent requirements; two rounds bound corrections and site verification."
+    },
+    {
+      "task_id": "T11",
+      "rounds": [
+        {
+          "launch_index": 19,
+          "prepared_at": 1796659754772.706,
+          "supervisor_session_id": "ses_daf04b79bffeBqpfGZMLuo2f4O",
+          "handoff_from": null,
+          "handoff_summary": "T01-T10 accepted. Independently audit the complete site and docs against the approved proposal/design and implementation. Check navigation and crosslinks, README source links, root/subpath output, local assets/fragments, unresolved Liquid and retained intentionally broken fixtures through scripts/check-docs.sh. Review examples for unsafe/destructive commands and secrets; preserve README tested recipes/assertions. Remove unfinished labels only where associated content is actually complete; do not present empty future pages. Correct only specific in-scope docs/** or checker issues, no application/tests/controls. Note limitations and do not claim user testing, external link availability, hardware support, or broader behavior evidence than exists. Run exact scripts/check-docs.sh as host-toolchain and report the final source tree hash.",
+          "tree_before": "ee9b5f18c1facf23fb4b0e2ae8285da67df1c63ae1ef31d30a1f7f3c45aa2a67",
+          "round": 1,
+          "max_rounds": 3,
+          "session_id": "ses_daebb80b4ffeXS5gbp8wAU0WVu",
+          "report": {
+            "task_id": "T11",
+            "round": 1,
+            "max_rounds": 3,
+            "status": "SUCCESS",
+            "reason": "COMPLETED",
+            "summary": "Reconciled finished Usage and Developer guides with the proposal and implementation. Removed stale unfinished-page warnings, clarified that enrollment is for a deliberately empty allocation, and documented checker limitations. Reviewed guide and README examples for unsafe commands and credential exposure; preserved README content. The checker passed root and subpath builds, local links/assets/fragments, unresolved-Liquid checks, broken-fixture rejection, and README source-link checks. No external-link availability, independent user testing, hardware compatibility, or runtime coverage is claimed.",
+            "tree_hash": "f810db3bb9fdafee36e5fc655958150897af805758fe1aa87616d17cbb4fa84b",
+            "files_changed": [
+              "docs/usage/index.md",
+              "docs/usage/getting-started.md",
+              "docs/usage/deployment.md",
+              "docs/developer/contributing.md",
+              "docs/assets/site.css"
+            ],
+            "validations": [
+              {
+                "command": "scripts/check-docs.sh",
+                "result": "PASS",
+                "category": "documentation-build",
+                "environment": "host-toolchain",
+                "invocation": "scripts/check-docs.sh"
+              }
+            ],
+            "remaining_work": [],
+            "blockers": []
+          },
+          "finished_at": 1796660015739,
+          "files_changed": [
+            "docs/assets/site.css",
+            "docs/developer/contributing.md",
+            "docs/usage/deployment.md",
+            "docs/usage/getting-started.md",
+            "docs/usage/index.md"
+          ],
+          "tree_after": "f810db3bb9fdafee36e5fc655958150897af805758fe1aa87616d17cbb4fa84b",
+          "acceptance_evidence": "Independently reviewed the site-wide QA result and changed Usage/Developer pages. Confirmed stale unfinished warnings are gone from completed material, the Usage overview now routes through the finished guides, getting-started clearly limits enrollment to a deliberately empty allocation, and contributing.md states checker limitations without claiming user testing or external availability. Worker verified root/subpath builds, README local links, local links/assets/fragments, unresolved Liquid, and that intentionally broken fixtures still fail; scripts/check-docs.sh passed with host-toolchain evidence. README recipe text was preserved."
+        }
+      ],
+      "required_validations": [
+        "scripts/check-docs.sh"
+      ],
+      "max_rounds": 3,
+      "estimate_rationale": "T11 is a site-wide independent QA pass across all completed operator and contributor guides, the README source links, root/subpath rendering, link/fragment fixtures, unsafe examples and unresolved Liquid; three rounds provide bounded time for identified in-scope corrections and a final repeat check."
+    },
+    {
+      "task_id": "T12",
+      "rounds": [
+        {
+          "launch_index": 20,
+          "prepared_at": 1796660176095.0889,
+          "supervisor_session_id": "ses_daf04b79bffeBqpfGZMLuo2f4O",
+          "handoff_from": null,
+          "handoff_summary": "T01-T11 accepted. Reconcile the completed proposal and implementation with docs/** and README. Walk the operator path from Usage overview/getting-started through configuration, deployment, behavior, operations/troubleshooting and platform guidance; walk contributor overview, testing, local stack, architecture and OpenSpec workflow. Check beginner clarity, substitutions/expected outcomes, safety, navigation, current behavior and limitations against source/tests. Preserve README recipe assertions. Make only necessary docs/** or README edits; otherwise record why none. Do not claim independent user testing, external-link availability or hardware/runtime validation not performed. Run exact scripts/check-docs.sh as host-toolchain; no code/test/control edits.",
+          "tree_before": "f810db3bb9fdafee36e5fc655958150897af805758fe1aa87616d17cbb4fa84b",
+          "round": 1,
+          "max_rounds": 3,
+          "session_id": "ses_daeb521f5ffeXweYFFD05xVJfB",
+          "report": {
+            "task_id": "T12",
+            "round": 1,
+            "max_rounds": 3,
+            "status": "SUCCESS",
+            "reason": "COMPLETED",
+            "summary": "Walked the Usage and Developer journeys across docs/, checking examples and navigation against the proposal, implementation, tests, and README. Updated docs/usage/deployment.md to distinguish README text assertions from Compose profile coverage and unverified host boot/systemd behavior. Reviewed the unchanged README recipes and their assertions in internal/deployment/documentation_test.go; checked command behavior in cmd/ncsync/cli.go, deletion policy in internal/reconcile/reconciler.go, and profile coverage in scripts/integration.sh. The site check passed root and subpath builds, local-link checks, broken-link fixtures, and README source-link checks. No independent user testing, external-link availability, hardware compatibility, or runtime/host-boot validation is claimed.",
+            "tree_hash": "4d432275b589ced5c441690b5cd48d48518d33a4a1735eda60cd7f62622a646e",
+            "files_changed": [
+              "docs/usage/deployment.md"
+            ],
+            "validations": [
+              {
+                "command": "scripts/check-docs.sh",
+                "category": "documentation-build",
+                "environment": "host-toolchain",
+                "invocation": "scripts/check-docs.sh",
+                "result": "PASS"
+              }
+            ],
+            "remaining_work": [],
+            "blockers": []
+          },
+          "finished_at": 1796660461385,
+          "files_changed": [
+            "docs/usage/deployment.md"
+          ],
+          "tree_after": "4d432275b589ced5c441690b5cd48d48518d33a4a1735eda60cd7f62622a646e",
+          "acceptance_evidence": "Independently reviewed the final deployment reconciliation: README recipe wording remains unchanged; internal/deployment/documentation_test.go asserts README text rather than executing host systemd, while scripts/integration.sh exercises container profile lifecycle but not host boot/systemd. docs/usage/deployment.md now clearly distinguishes these evidence types and keeps accurate limits. Together with T11 review, the operator and contributor journeys are reconciled with the proposal, source, tests and navigation; no independent user testing or hardware/runtime validation is claimed. T12 worker successfully ran scripts/check-docs.sh on its tree; helper verified report and hash."
+        }
+      ],
+      "required_validations": [
+        "scripts/check-docs.sh"
+      ],
+      "max_rounds": 3,
+      "estimate_rationale": "Final documentation reconciliation requires a full operator and contributor walkthrough against proposal, implementation, tests and README, plus site validation and any small scoped corrections; three bounded rounds allow review, correction and a passing final documentation build."
+    }
+  ],
+  "approval_transitions": [
+    {
+      "after_launch": 4,
+      "recorded_at": 1796653590678.215,
+      "supervisor_session_id": "ses_daf1bb545ffeRc8HtAvtntOGus",
+      "old_fingerprint": "e18a158d40d6e25e0a8bb2364666ee33ca741cc9ed5cc742c557bc279f554cc1",
+      "new_fingerprint": "e912bd13b49dea3ef17cf33030cc581f66a497ad0c2a640ef47eccdd08d978f5",
+      "old_review_session_id": "ses_daf44150effev4JkDQjio0C7HZ",
+      "new_review_session_id": "ses_daf1bb545ffeRc8HtAvtntOGus",
+      "old_plan": "plan-cb91fb629b0109e19e117ebd870d1fad30a4eb80dcfbaa4861b39895736a3f7e.json",
+      "old_review": "review-5993ad14ed807ac56126242dc043ddd0d1aa7bbffe80abdf35fa49eb5cd5b254.json",
+      "reauthorization_evidence": "Compared all four original T01 and T02 worker prompts with the unchanged approved tasks, proposal, documentation delta and design. T01 scope, pin, site and checker acceptance and T02 scope, safety, journey and checks are unchanged. Only workflow controls changed; there are no pending workers or unaccounted implementation edits. The original round budgets and rejected T02 report remain intact.",
+      "accepted_tasks": [
+        "T01"
+      ],
+      "accepted_tasks_evidence": "Reinspected T01 layout, navigation, route targets, landing pages and read-only pinned offline checker and fixtures. Ran scripts/check-docs.sh successfully on the current tree: root and subpath builds, local links, assets and fragments, deliberately broken fixtures and README source links passed. Historical worker and acceptance evidence are retained.",
+      "engineering_reconciliation_evidence": null,
+      "tree_before": "c4cbede801474203b79ad97a5b87bb557fdfc2cd9a7a08e3806cda9559aca2d0",
+      "tree_after": "d8136bd4746d25394f5b7e8dbe42615b9cfaf333796f8195c3d4e2fa457843bb",
+      "changed_controls": [
+        ".opencode/agents/ops-task.md",
+        ".opencode/skills/ops-apply/SKILL.md",
+        "openspec/specs/workflow/spec.md",
+        "scripts/openspec-gate.py",
+        "scripts/test_openspec_gate.py"
+      ]
+    },
+    {
+      "after_launch": 7,
+      "recorded_at": 1796655992299.899,
+      "supervisor_session_id": "ses_daf04b79bffeBqpfGZMLuo2f4O",
+      "old_fingerprint": "e912bd13b49dea3ef17cf33030cc581f66a497ad0c2a640ef47eccdd08d978f5",
+      "new_fingerprint": "eee2d0a4e8476c646012174c9a31314ec18ee8d9f3aabc2924fc8b89a704d47b",
+      "old_review_session_id": "ses_daf1bb545ffeRc8HtAvtntOGus",
+      "new_review_session_id": "ses_daf04b79bffeBqpfGZMLuo2f4O",
+      "old_plan": "plan-b0743688c46fb5fbd2c4b0f0d6bed88e8bb6dcb4cd78b34f494803618f8b001b.json",
+      "old_review": "review-cef87196347d50437af3c38370af402cdd0faacae331a747e68118da53677f42.json",
+      "reauthorization_evidence": "The original T03 contract and round-1 prompt remain unchanged: document configuration/reference behavior consistently with code. The round-2 handoff claim that optional nulls are omitted was a false factual premise, explicitly resolved by the user; generation.go pre-decode scanning rejects every null token. No approved acceptance changed. The blocked report is retained, no worker is pending, and this control-only transition changes no application or documentation source.",
+      "accepted_tasks": [
+        "T01",
+        "T02"
+      ],
+      "accepted_tasks_evidence": "Independently rechecked accepted T01/T02 against their unchanged contracts: the pinned digest, read-only source/isolated scratch, root/subpath and Liquid checks, passing/broken local-link fixtures, routes/navigation and one-way/not-a-backup landing content; and the complete beginner setup guide covering storage, private credentials, ARM64 build, config check, enrollment, readiness, first sync and operational caveats. Their source files are unchanged since acceptance.",
+      "engineering_reconciliation_evidence": null,
+      "tree_before": "4c1f5984baad0e9df287cb89dde03d129eb1e0c1399c713e759e5c95a3944e64",
+      "tree_after": "a922b5ba91d1335175d2cc87a1f25113028cf4db130f791ebff2d9a80a21b49c",
+      "changed_controls": [
+        ".opencode/skills/ops-apply/SKILL.md",
+        "openspec/specs/workflow/spec.md",
+        "scripts/openspec-gate.py",
+        "scripts/test_openspec_gate.py"
+      ]
+    },
+    {
+      "after_launch": 7,
+      "recorded_at": 1796656156926.408,
+      "supervisor_session_id": "ses_daf04b79bffeBqpfGZMLuo2f4O",
+      "old_fingerprint": "eee2d0a4e8476c646012174c9a31314ec18ee8d9f3aabc2924fc8b89a704d47b",
+      "new_fingerprint": "ecf0351f231e205d77872260071da8f9f993e37d863b9ccc92e48de6fc6e72e8",
+      "old_review_session_id": "ses_daf04b79bffeBqpfGZMLuo2f4O",
+      "new_review_session_id": "ses_daf04b79bffeBqpfGZMLuo2f4O",
+      "old_plan": "plan-74eb8a1daf6fdeb97e617cec9bb616ea126e160dcf6f4b1b8131075e5593a079.json",
+      "old_review": "review-8733fcae7393a7ca3bee807f887685b761b3ea121ac06b9b91161003c68e3bcf.json",
+      "reauthorization_evidence": "The original T03 contract and round-1 prompt remain unchanged: document configuration/reference behavior consistently with code. The round-2 handoff claim that optional nulls are omitted was a false factual premise, explicitly resolved by the user; generation.go pre-decode scanning rejects every null token. No approved acceptance changed. The blocked report is retained, no worker is pending, and the latest source transition contains only audited workflow-control files; application and documentation source remain accounted and unchanged.",
+      "accepted_tasks": [
+        "T01",
+        "T02"
+      ],
+      "accepted_tasks_evidence": "Independently rechecked accepted T01/T02 against their unchanged contracts: the pinned digest, read-only source/isolated scratch, root/subpath and Liquid checks, passing/broken local-link fixtures, routes/navigation and one-way/not-a-backup landing content; and the complete beginner setup guide covering storage, private credentials, ARM64 build, config check, enrollment, readiness, first sync and operational caveats. Their source files are unchanged since acceptance.",
+      "engineering_reconciliation_evidence": null,
+      "tree_before": "a922b5ba91d1335175d2cc87a1f25113028cf4db130f791ebff2d9a80a21b49c",
+      "tree_after": "e993cc0d865b206249f8ef9627bbf2a45caf6f5317455e0b8f30927bc30f9507",
+      "changed_controls": [
+        "openspec/specs/workflow/spec.md",
+        "scripts/openspec-gate.py",
+        "scripts/test_openspec_gate.py"
+      ]
+    }
+  ],
+  "execution_journal": "reports/execution.json"
+}

@@ -1,0 +1,10 @@
+{
+  "decision": "BLOCKED",
+  "reason": "T01 requires directly executing scripts/check-docs.sh, but .opencode/agents/ops-task.md denies chmod +x scripts/check-docs.sh; the retired workers were blocked on this exact permission and AgentContractTests.test_worker_documentation_permissions_are_narrow fails because it expects that command to be allowed. The workflow control needs an authorized correction before a fresh implementation can be feasible.",
+  "change": "documentation-site",
+  "phase": "plan",
+  "agent": "build",
+  "model": "openai/gpt-6.1-terra-flex",
+  "session_id": "ses_daf44150effev4JkDQjio0C7HZ",
+  "plan_fingerprint": "d79683d013fe758bdb38d742b140e9f2a9ada33d61105262e8c64474f4605dba"
+}

@@ -1,0 +1,31 @@
+{
+  "decision": "APPROVED",
+  "next_phase": "apply",
+  "inputs": [
+    "planning artifacts",
+    "relevant implementation"
+  ],
+  "actions": [
+    "self-reviewed plan and feasibility"
+  ],
+  "outputs": [
+    "review"
+  ],
+  "validations": [
+    {
+      "command": "python3 scripts/openspec-gate.py check-review documentation-site",
+      "result": "PASS"
+    },
+    {
+      "command": "openspec validate documentation-site --strict --no-interactive",
+      "result": "PASS"
+    }
+  ],
+  "unresolved_issues": [],
+  "change": "documentation-site",
+  "phase": "review",
+  "agent": "build",
+  "model": "openai/gpt-6-luna-flex",
+  "session_id": "ses_daf67ce7effemckPeIrddg0jtl",
+  "plan_fingerprint": "781708b96ff8ded6198cd030d7f16755cda319b5d5f8769934e3ac98c75654af"
+}

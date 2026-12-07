@@ -1,0 +1,116 @@
+{
+  "change": "documentation-site",
+  "token": "1d7ca4f5c7cf0399df4b5c9c72dd672b855e7cebe527894c45cda6306d33bef4",
+  "session_id": "ses_daf44150effev4JkDQjio0C7HZ",
+  "reason": "User requested removal of previewed implementation and a fresh plan and review",
+  "files": [
+    {
+      "path": "docs/_config.yml",
+      "action": "remove",
+      "current": "751a654089ccfc11abaa47ad15ab019cb3d51b408d0b15cdeeaf56c5dee8a4f2"
+    },
+    {
+      "path": "docs/_includes/navigation.html",
+      "action": "remove",
+      "current": "d1f26384c6b8ddf7bb569f36a091514236e4b5857653d29bc461289366603aa6"
+    },
+    {
+      "path": "docs/_layouts/default.html",
+      "action": "remove",
+      "current": "592ad18f42fea65d410715199c4f749ac7b9ca578a6bfd68ea221cd8f1aff289"
+    },
+    {
+      "path": "docs/assets/site.css",
+      "action": "remove",
+      "current": "7ed774824d3c2229a4fcb5124ae9e8a3716a59639d72b76ab626c4dd43494d31"
+    },
+    {
+      "path": "docs/developer/architecture.md",
+      "action": "remove",
+      "current": "7ad3b9bb5bd03b1affa8b44bbc2b41a17a01194d128691e8e8efe88ce02b8745"
+    },
+    {
+      "path": "docs/developer/contributing.md",
+      "action": "remove",
+      "current": "a4ea87bc6a142baa86ac9647de321af14158fc1d17f2dcc513fb6df725e865d9"
+    },
+    {
+      "path": "docs/developer/index.md",
+      "action": "remove",
+      "current": "131dc6b52609b38b18b593d04f910151ffd009238b6e5e1cee83ac79fb975c24"
+    },
+    {
+      "path": "docs/developer/local-stack.md",
+      "action": "remove",
+      "current": "2a3bccdb9038f0472e812f38ce04f441d2a9f1e21a3ef1af1fe6e4ea2689bbd5"
+    },
+    {
+      "path": "docs/developer/testing.md",
+      "action": "remove",
+      "current": "32d07c5b3b49e16441447cb8d5179bd6a2606c32f748ce053bd80a8b27e38789"
+    },
+    {
+      "path": "docs/index.md",
+      "action": "remove",
+      "current": "532e9094df77047367da577756103819b6f28e2f5781c5c44ec347d1e095daf1"
+    },
+    {
+      "path": "docs/usage/behavior.md",
+      "action": "remove",
+      "current": "691448d52ab68b8fb4f95d2ecadb2f3503dd8c5fd60a0afd8d9313791729da5b"
+    },
+    {
+      "path": "docs/usage/configuration.md",
+      "action": "remove",
+      "current": "9c75f9e3c21e544d9c423262675060844dc2490e6bff0b5b6ce846642ea0aa7b"
+    },
+    {
+      "path": "docs/usage/deployment.md",
+      "action": "remove",
+      "current": "30d42b522dc710abff1c57c04f3a18124afc206892f91e25a22209ede3cc9a81"
+    },
+    {
+      "path": "docs/usage/getting-started.md",
+      "action": "remove",
+      "current": "beeb50bfdaa9534109eaad0c38df9a67ec6f550723abdc41b1960c43282ed545"
+    },
+    {
+      "path": "docs/usage/index.md",
+      "action": "remove",
+      "current": "64f2cd8fe383ff2497312324c723c07e62859dbf59a50f37d5a8c6776947c9a2"
+    },
+    {
+      "path": "docs/usage/operations.md",
+      "action": "remove",
+      "current": "b4d997a591d726f6be5daad2bc389e6fbf620c18617ec18a20e2798291884e84"
+    },
+    {
+      "path": "docs/usage/platforms/index.md",
+      "action": "remove",
+      "current": "6951830ca368f98780f917279f6834ee07c406fabf6b1406cbe173a6465f1149"
+    },
+    {
+      "path": "docs/usage/platforms/raspberry-pi.md",
+      "action": "remove",
+      "current": "ebf9bf77f2812c50e660c09ce6bc02b02941ca3257e75bf7188aa0c75aac46f7"
+    },
+    {
+      "path": "docs/usage/reference.md",
+      "action": "remove",
+      "current": "4970e5522834546dab2a9fde9d87114d30909ef44a12f927f605d36651700752"
+    },
+    {
+      "path": "docs/usage/troubleshooting.md",
+      "action": "remove",
+      "current": "80c2a69e507ea7f8ce039a318b47f994c3bc67f757a9cbb1eecccd19be3cc6dc"
+    },
+    {
+      "path": "scripts/check-docs.sh",
+      "action": "remove",
+      "current": "08b5f7c8b2698edca7d692ad2c06cde6c29f4ce694055225c931ae4691f03ec0"
+    }
+  ],
+  "external_effects_resolved": true,
+  "before_tree": "f1f182aca57e14d36e39a51b8359ab2aad020dfc1be88cf8f31369cb53ffb08e",
+  "after_tree": "efe39766ccedbc6b45ebea66a53a2ef7c787dee704aeb58879ce758716fa4022"
+}

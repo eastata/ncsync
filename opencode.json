@@ -1,0 +1,8 @@
+{
+  "$schema": "https://opencode.ai/config.json",
+  "permissions": [
+    { "action": "skill", "resource": "openspec-apply-change", "effect": "deny" },
+    { "action": "skill", "resource": "openspec-sync-specs", "effect": "deny" },
+    { "action": "skill", "resource": "openspec-archive-change", "effect": "deny" }
+  ]
+}

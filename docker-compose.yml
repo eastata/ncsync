@@ -1,0 +1,194 @@
+# Development/integration only. The runner creates disposable credentials and
+# a unique Compose project. Never point this stack at production data.
+x-ncsync-base: &ncsync-base
+  build:
+    context: .
+  user: "1000:1000"
+  read_only: true
+  cap_drop: [ALL]
+  security_opt: ["no-new-privileges:true"]
+  environment: &ncsync-environment
+    NC_URL: https://cloud.test
+    NC_ACCOUNT: ${NEXTCLOUD_ADMIN_USER:?run scripts/integration.sh first}
+    NC_REMOTE_ROOT: fixture
+    NC_SECRET_FILE: /secrets/password
+    NC_STORAGE_ROOT: /allocation
+    NC_WORKER_LIMIT: "4"
+    SSL_CERT_FILE: /secrets/root.crt
+  volumes: &ncsync-volumes
+    - mirror-data:/allocation
+    - test-secrets:/secrets:ro
+
+services:
+
+  db:
+    image: mariadb:11.4.5
+    command: ["--transaction-isolation=READ-COMMITTED", "--binlog-format=ROW"]
+    environment:
+      MYSQL_ROOT_PASSWORD: ${MYSQL_ROOT_PASSWORD:?run scripts/integration.sh first}
+      MYSQL_DATABASE: nextcloud
+      MYSQL_USER: nextcloud
+      MYSQL_PASSWORD: ${MYSQL_PASSWORD:?run scripts/integration.sh first}
+    volumes:
+      - db-data:/var/lib/mysql
+    healthcheck:
+      test: ["CMD", "healthcheck.sh", "--connect", "--innodb_initialized"]
+      interval: 5s
+      timeout: 5s
+      retries: 30
+      start_period: 20s
+
+  redis:
+    image: redis:7.4.2-alpine
+    healthcheck:
+      test: ["CMD", "redis-cli", "ping"]
+      interval: 5s
+      timeout: 3s
+      retries: 20
+
+  nextcloud:
+    image: nextcloud:32.0.5-apache
+    depends_on:
+      db:
+        condition: service_healthy
+      redis:
+        condition: service_healthy
+    environment:
+      MYSQL_HOST: db
+      MYSQL_DATABASE: nextcloud
+      MYSQL_USER: nextcloud
+      MYSQL_PASSWORD: ${MYSQL_PASSWORD:?run scripts/integration.sh first}
+      NEXTCLOUD_ADMIN_USER: ${NEXTCLOUD_ADMIN_USER:?run scripts/integration.sh first}
+      NEXTCLOUD_ADMIN_PASSWORD: ${NEXTCLOUD_ADMIN_PASSWORD:?run scripts/integration.sh first}
+      NEXTCLOUD_TRUSTED_DOMAINS: fault-proxy caddy cloud.test localhost nextcloud
+      REDIS_HOST: redis
+      OVERWRITEHOST: cloud.test
+      OVERWRITEPROTOCOL: https
+      # Only the private containers in this isolated test bridge are trusted.
+      TRUSTED_PROXIES: 172.16.0.0/12
+    volumes:
+      - nextcloud-data:/var/www/html
+    healthcheck:
+      test: ["CMD-SHELL", "curl -fsS http://localhost/status.php >/dev/null"]
+      interval: 10s
+      timeout: 5s
+      retries: 30
+      start_period: 90s
+
+  caddy:
+    image: caddy:2.9.1-alpine
+    depends_on:
+      nextcloud:
+        condition: service_healthy
+    volumes:
+      - ./integration/Caddyfile:/etc/caddy/Caddyfile:ro
+      - caddy-data:/data
+    networks:
+      default:
+        aliases: [cloud.test]
+
+  fault-proxy:
+    image: ghcr.io/shopify/toxiproxy:2.12.0
+    command: ["-host", "0.0.0.0"]
+    ports:
+      - "127.0.0.1:${IT_HTTP_PORT:-18080}:8080"
+      - "127.0.0.1:${IT_TOXIPROXY_API_PORT:-18474}:8474"
+
+  init-fixture:
+    image: alpine:3.21.3
+    profiles: [test]
+    user: "0:0"
+    environment:
+      NEXTCLOUD_ADMIN_PASSWORD: ${NEXTCLOUD_ADMIN_PASSWORD:?run scripts/integration.sh first}
+    entrypoint: ["/bin/sh", "-ec"]
+    command:
+      - |
+        mkdir -p /allocation /secrets
+        chown 1000:1000 /allocation
+        printf '%s' "$$NEXTCLOUD_ADMIN_PASSWORD" > /secrets/password
+        chown 1000:1000 /secrets/password
+        chmod 600 /secrets/password
+        cp /caddy/caddy/pki/authorities/local/root.crt /secrets/root.crt
+        chmod 644 /secrets/root.crt
+    volumes:
+      - mirror-data:/allocation
+      - test-secrets:/secrets
+      - caddy-data:/caddy:ro
+
+  ncsync:
+    <<: *ncsync-base
+    profiles: [test]
+
+  ncsync-default:
+    <<: *ncsync-base
+    profiles: [test]
+    environment:
+      <<: *ncsync-environment
+      NC_MEMORY_BUDGET: 1GiB
+    mem_limit: 1g
+    memswap_limit: 1g
+    stop_grace_period: 45s
+    command: ["serve"]
+
+  ncsync-minimal:
+    <<: *ncsync-base
+    profiles: [test]
+    environment:
+      <<: *ncsync-environment
+      NC_MEMORY_BUDGET: 256MiB
+      NC_CPU_LIMIT: "1"
+      NC_NETWORK_BANDWIDTH: 1MiB/s
+      NC_AUDIT_BANDWIDTH: 64KiB/s
+    mem_limit: 256m
+    memswap_limit: 256m
+    cpus: 1.0
+    stop_grace_period: 45s
+    command: ["serve"]
+
+  ncsync-max:
+    <<: *ncsync-base
+    profiles: [test]
+    environment:
+      <<: *ncsync-environment
+      NC_MEMORY_BUDGET: 2GiB
+    mem_limit: 2g
+    memswap_limit: 2g
+    stop_grace_period: 45s
+    command: ["serve"]
+
+  fixture:
+    image: curlimages/curl:8.12.1
+    profiles: [test]
+    environment:
+      NEXTCLOUD_ADMIN_USER: ${NEXTCLOUD_ADMIN_USER:?run scripts/integration.sh first}
+      NEXTCLOUD_ADMIN_PASSWORD: ${NEXTCLOUD_ADMIN_PASSWORD:?run scripts/integration.sh first}
+    entrypoint: ["/bin/sh", "-ec"]
+    volumes:
+      - mirror-data:/allocation:ro
+      - test-secrets:/secrets:ro
+      - ./integration/fixtures:/fixtures:ro
+
+  notify-push:
+    profiles: [push]
+    build:
+      context: .
+      dockerfile: Dockerfile.notify-push
+      args:
+        NOTIFY_PUSH_VERSION: 1.4.2
+    image: ncsync-notify-push:1.4.2
+    command: ["/var/www/html/config/config.php"]
+    depends_on:
+      nextcloud:
+        condition: service_healthy
+      redis:
+        condition: service_healthy
+    volumes:
+      - nextcloud-data:/var/www/html:ro
+    expose: ["7867"]
+
+volumes:
+  db-data:
+  nextcloud-data:
+  caddy-data:
+  mirror-data:
+  test-secrets:

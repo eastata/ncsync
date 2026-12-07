@@ -27,7 +27,18 @@ go.work.sum
 
 # env file
 .env
+.integration.env
+.integration/
+
+data/
+/state/
 
 # Editor/IDE
-# .idea/
+.idea/
 # .vscode/
+
+.DS_Store
+
+# Python workflow tooling
+__pycache__/
+*.pyc
