@@ -1,0 +1,5 @@
+name = "ncsync"
+compatibility_date = "2026-12-07"
+
+[assets]
+directory = "./_site"
