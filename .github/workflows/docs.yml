@@ -22,6 +22,7 @@ jobs:
       # The repository is public; no checkout action or token is needed.
       - name: Fetch the pushed commit
         run: |
+          git config --global --add safe.directory "$GITHUB_WORKSPACE"
           git init .
           git remote add origin https://github.com/eastata/ncsync.git
           git fetch --depth=1 origin "$GITHUB_SHA"
