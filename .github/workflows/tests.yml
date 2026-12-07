@@ -1,11 +1,8 @@
 name: Tests
-
-# PR #1 uses this branch in the upstream repository. Do not use PR events:
-# a fork must not trigger workflows in the upstream repository.
 on:
-  push:
-    branches:
-      - dev
+  pull_request:
+    branches: [main]
+    types: [opened, synchronize, reopened]
 
 permissions: {}
 
