@@ -45,7 +45,7 @@ CONTROL_PATTERNS = (
     ".agents/*", "*/.agents/*", ".opencode/*", "*/.opencode/*", "opencode.json", "opencode.jsonc",
     "*/opencode.json", "*/opencode.jsonc", "AGENTS.md", "*/AGENTS.md",
     "CLAUDE.md", "*/CLAUDE.md", "scripts/openspec-gate.py",
-    "scripts/test_openspec_gate.py", "Makefile", ".github/workflows/*", "openspec/*",
+    "scripts/test_openspec_gate.py", "Makefile", "openspec/*",
 )
 
 

@@ -550,9 +550,45 @@ class GateTests(unittest.TestCase):
     def test_protected_paths_cannot_be_scoped_in(self):
         for name in ("AGENTS.md", ".agents/skills/custom/SKILL.md", "opencode.jsonc",
                      "nested/opencode.json", "nested/AGENTS.md", "Makefile",
-                     "scripts/test_openspec_gate.py"):
+                     "scripts/test_openspec_gate.py", ".github/AGENTS.md",
+                     ".github/.opencode/agents/ops-task.md"):
             with self.subTest(name=name):
                 self.assertFalse(gate.scoped_files([name], ["*"]))
+
+    def test_github_files_are_scoped_implementation_not_controls(self):
+        for name in (".github/workflows/release.yml", ".github/workflows/tests.yml",
+                     ".github/release/helper.py", ".github/CODEOWNERS"):
+            with self.subTest(name=name):
+                self.assertTrue(gate.scoped_files([name], [".github/**"]))
+                self.assertFalse(gate.scoped_files([name], ["internal/demo/*"]))
+                self.assertFalse(gate.workflow_control_file(name))
+        self.assertTrue(gate.workflow_control_file(".github/AGENTS.md"))
+        self.assertTrue(gate.workflow_control_file(".github/.opencode/agents/ops-task.md"))
+        with self.assertRaises(gate.GateError):
+            gate.control_only_transition({}, {".github/workflows/release.yml": "changed"})
+
+    def test_github_workflow_fingerprint_and_worker_attribution(self):
+        workflow = self.root / ".github/workflows/release.yml"
+        workflow.parent.mkdir(parents=True)
+        before = gate.fingerprint(self.path)
+        workflow.write_text("release workflow\n")
+        self.assertEqual(gate.fingerprint(self.path), before)
+        tasks = (self.path / "tasks.md")
+        tasks.write_text(tasks.read_text().replace("`internal/demo/*`", "`.github/workflows/*`"))
+        self.phase_report("plan")
+        self.phase_report("review")
+        self.start()
+        prepared = self.prepare()
+        self.snapshot[".github/workflows/release.yml"] = "new workflow"
+        _, report = self.worker(prepared, change=False,
+                                files_changed=[".github/workflows/release.yml"])
+        self.execute("finish", report=report)
+        self.complete()
+        self.assertEqual(self.journal()["last_snapshot"][".github/workflows/release.yml"],
+                         "new workflow")
+        self.snapshot[".github/workflows/release.yml"] = "unaccounted edit"
+        with self.assertRaises(gate.GateError):
+            self.execute("prepare", task_id="T01", handoff_summary="Unexpected edit.")
 
     def test_checkbox_only_helper_and_acceptance_required(self):
         self.start()
@@ -1957,11 +1993,15 @@ class AgentContractTests(unittest.TestCase):
                      ".agents/skills/custom/SKILL.md", ".opencode/skills/ops-apply/SKILL.md",
                      ".opencode/agents/ops-task.md",
                      "openspec/changes/example/tasks.md", "scripts/openspec-gate.py",
-                     "scripts/test_openspec_gate.py", "Makefile", ".github/workflows/tests.yml"):
+                     "scripts/test_openspec_gate.py", "Makefile", ".github/AGENTS.md",
+                     ".github/.opencode/agents/ops-task.md"):
             self.assertEqual(self.effect(rules, "edit", path), "deny", path)
         for action in ("question", "subagent", "execute", "opencode_session_mutate"):
             self.assertEqual(self.effect(rules, action, "*"), "deny")
         self.assertEqual(self.effect(rules, "edit", "internal/demo/demo.go"), "allow")
+        for path in (".github/workflows/release.yml", ".github/workflows/tests.yml",
+                     ".github/release/helper.py", ".github/CODEOWNERS"):
+            self.assertEqual(self.effect(rules, "edit", path), "allow", path)
         for command in ("gofmt -w internal/demo/demo.go", "make lint", "make workflow-test",
                         "go test ./internal/demo"):
             self.assertEqual(self.effect(rules, "shell", command), "allow")
