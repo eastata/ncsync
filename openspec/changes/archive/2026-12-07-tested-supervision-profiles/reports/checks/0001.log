@@ -1,0 +1,3 @@
+environment=host; invocation=go test -race ./internal/deployment ./internal/config
+ok  	ncsync/internal/deployment	(cached)
+ok  	ncsync/internal/config	(cached)

@@ -185,7 +185,9 @@ are:
 1. Start Nextcloud, dependencies and TLS proxy; enroll an empty volume.
 2. Upload and synchronize a fixture; compare published bytes.
 3. Update the fixture, restart for one-shot passes and check new bytes and
-   offline status.
+   offline status. Planned extension: exercise the documented supervision
+   profiles with container startup, graceful stop, restart, persisted state
+   and security/resource checks. This does not test host boot or systemd.
 4. Tear down the disposable project.
 
 Push, interrupted transfer, outage, profile and soak workflows are **not**

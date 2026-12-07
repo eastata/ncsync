@@ -1,0 +1,33 @@
+{
+  "decision": "READY_FOR_REVIEW",
+  "next_phase": "review",
+  "inputs": [
+    "planning artifacts"
+  ],
+  "actions": [
+    "planned and validated"
+  ],
+  "outputs": [
+    "planning artifacts"
+  ],
+  "validations": [
+    {
+      "command": "openspec validate tested-supervision-profiles --strict --no-interactive",
+      "result": "PASS"
+    }
+  ],
+  "unresolved_issues": [],
+  "change": "tested-supervision-profiles",
+  "phase": "plan",
+  "agent": "build",
+  "model": "openai/gpt-6.1-terra-flex",
+  "session_id": "ses_db00e19e4ffeokyrua7fJvgTwf",
+  "plan_fingerprint": "176eb9ae5b4e88f48d2b59f066113b4cdf44cc07c016b70e2cd6cbe62d26da33",
+  "planning_snapshot": {
+    ".openspec.yaml": "c9658ff01ea200222055d94243e573d3c74ea9e8b35ad3ebedd3d4b8bf61e7b5",
+    "design.md": "bb6b0de2e02b849c242fcc81d098498f751c288ddb927dd8fada595438d79d60",
+    "proposal.md": "c3bee7f8bd0cb8b7cb244732b055642992b5e97bbff8fe566e5f931fdf4c494e",
+    "specs/operations/spec.md": "cad4948d4af5f2ec381b299357be36cb89b3b6cab653a51b57a5aca935e3f924",
+    "tasks.md": "b037eaae5e07ff0be0dd472713ae6bea184c2e51f2a115ce7a638ee70a55de18"
+  }
+}

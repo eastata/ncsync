@@ -1,0 +1,315 @@
+{
+  "decision": "COMPLETED",
+  "next_phase": "archive",
+  "inputs": [
+    "approved plan",
+    "worker evidence"
+  ],
+  "actions": [
+    "supervised and validated implementation"
+  ],
+  "outputs": [
+    "implemented tasks"
+  ],
+  "validations": [
+    {
+      "command": "go test -race ./internal/deployment ./internal/config",
+      "result": "PASS",
+      "detail": "exit 0",
+      "tree_hash": "ce8f7fe633abbb7aec623e36131ab72c123338bc679f97b9dc38644e5acf7384",
+      "environment": "host",
+      "invocation": "go test -race ./internal/deployment ./internal/config",
+      "started_at": 1796639935036.345,
+      "finished_at": 1796639935672.555,
+      "log": "checks/0001.log",
+      "log_hash": "b6cf3f56d82d0a167b1a39ccf0eb1c087875ffbf1d089f66aa167cb28491c00e"
+    },
+    {
+      "command": "scripts/integration.sh",
+      "result": "PASS",
+      "detail": "exit 0",
+      "tree_hash": "ce8f7fe633abbb7aec623e36131ab72c123338bc679f97b9dc38644e5acf7384",
+      "environment": "host",
+      "invocation": "scripts/integration.sh",
+      "started_at": 1796639938115.425,
+      "finished_at": 1796639981411.243,
+      "log": "checks/0002.log",
+      "log_hash": "149dfb63e0eaa5e3bb751d970d5f6fae0873a3d74c522a36e98365ea1205b686"
+    },
+    {
+      "command": "go vet ./...",
+      "result": "PASS",
+      "detail": "exit 0",
+      "tree_hash": "ce8f7fe633abbb7aec623e36131ab72c123338bc679f97b9dc38644e5acf7384",
+      "environment": "host",
+      "invocation": "go vet ./...",
+      "started_at": 1796639985421.822,
+      "finished_at": 1796639985882.2388,
+      "log": "checks/0003.log",
+      "log_hash": "8d5ac7785c9c95da33d57cfee1370a05dcd84a9358924f04cdd6eea8c7a0ca59"
+    },
+    {
+      "command": "make lint",
+      "result": "PASS",
+      "detail": "exit 0",
+      "tree_hash": "ce8f7fe633abbb7aec623e36131ab72c123338bc679f97b9dc38644e5acf7384",
+      "environment": "host",
+      "invocation": "make lint",
+      "started_at": 1796639987449.843,
+      "finished_at": 1796639989437.84,
+      "log": "checks/0004.log",
+      "log_hash": "ea9f64bb0ffd2c780bbd77215fd85ebe77a8e99d9ef9d962a70240f42ac5cfa2"
+    },
+    {
+      "command": "make workflow-test",
+      "result": "PASS",
+      "detail": "exit 0",
+      "tree_hash": "ce8f7fe633abbb7aec623e36131ab72c123338bc679f97b9dc38644e5acf7384",
+      "environment": "host",
+      "invocation": "make workflow-test",
+      "started_at": 1796639990933.748,
+      "finished_at": 1796639993005.836,
+      "log": "checks/0005.log",
+      "log_hash": "51066caa3fc37a0a054ba81a1ea52b71ddfd11eb3d4dcc63c19da4c5a3494bf7"
+    },
+    {
+      "command": "go test -race ./...",
+      "result": "PASS",
+      "detail": "exit 0",
+      "tree_hash": "ce8f7fe633abbb7aec623e36131ab72c123338bc679f97b9dc38644e5acf7384",
+      "environment": "linux",
+      "invocation": "docker run --rm --name ncsync-check-44539-1796639994957619000 --platform linux/arm64 -v \"$PWD:/workspace:ro\" -w /workspace -e GOCACHE=/tmp/ncsync-gocache -e GOMODCACHE=/tmp/ncsync-gomodcache golang:1.27.4 go test -race ./...",
+      "started_at": 1796639994845.465,
+      "finished_at": 1796640021759.434,
+      "log": "checks/0006.log",
+      "log_hash": "d5c1a533b1b17b8b28ca60963595c1eb3e037861b9af6f9ffae627b4976643eb"
+    }
+  ],
+  "unresolved_issues": [],
+  "change": "tested-supervision-profiles",
+  "phase": "apply",
+  "agent": "build",
+  "model": "openai/gpt-6-luna-flex",
+  "session_id": "ses_dafff5e9effePuvUbaiIfEY5wd",
+  "plan_fingerprint": "176eb9ae5b4e88f48d2b59f066113b4cdf44cc07c016b70e2cd6cbe62d26da33",
+  "review_session_id": "ses_db0033fe2ffeAcJ5V8eJ0epjf6",
+  "tree_hash": "ce8f7fe633abbb7aec623e36131ab72c123338bc679f97b9dc38644e5acf7384",
+  "supervisor_sessions": [
+    "ses_dafff5e9effePuvUbaiIfEY5wd"
+  ],
+  "task_runs": [
+    {
+      "task_id": "T01",
+      "rounds": [
+        {
+          "launch_index": 1,
+          "prepared_at": 1796638589790.6182,
+          "supervisor_session_id": "ses_dafff5e9effePuvUbaiIfEY5wd",
+          "handoff_from": null,
+          "handoff_summary": "Approved T01 only. README.md and internal/deployment/* are the entire scope. Existing README already has enrollment, single-container hardening, systemd sample with RestartSec=30s and TimeoutStopSec=45s, and memory-budget table default 1GiB; it lacks complete runnable default/minimal/max supervised profile settings and static regression tests. Design requires default 1GiB, minimal 256MiB/1 CPU/1MiB/s aggregate/64KiB/s audit, max explicit 2GiB with matching hard container ceiling and no CPU/bandwidth ceilings; ceilings are not reservations, omitted budget remains 1GiB. Preserve provisioning, delayed retry, bounded log retention, read-only config/secrets, persistent allocation, non-root, read-only root, dropped caps, no-new-privileges, no shell/sidecars. Distinguish static checks from actual host boot/systemd and R2 performance evidence. Focused validation exactly `go test -race ./internal/deployment ./internal/config` (host-unit/host); do not run Docker. Current README contains related user edits; inspect before editing and preserve them. Do not touch workflow controls or permanent specs.",
+          "tree_before": "46f8cdd63558cd2edc1ca674ca669caf45ff495ae4895bf61fc37f93b984720d",
+          "round": 1,
+          "max_rounds": 2,
+          "session_id": "ses_daffe9c60ffer8eArEPndpxyew",
+          "worker_failure": "INVALID_REPORT",
+          "failure_evidence": "Child session ses_daffe9c60ffer8eArEPndpxyew completed (harness background result state=completed), but its report could not be finished because tree_hash was NOT_COMPUTED and the final focused validation was unverified. The report was rejected by the helper; no worker remains pending.",
+          "report": null,
+          "invalid_report": {
+            "task_id": "T01",
+            "round": 1,
+            "max_rounds": 2,
+            "status": "IN_PROGRESS",
+            "reason": "CONTINUABLE",
+            "summary": "Documented the hardened launcher, supervisor guidance, and default, minimal, and max profiles in README.md. Added Docker-free documentation assertions in internal/deployment/documentation_test.go. The required race test passed before the final assertion change; its last run failed because an expected phrase crossed a README line break. The assertion was adjusted, but that edit remains unverified. Maximum steps for this agent have been reached.",
+            "tree_hash": "NOT_COMPUTED",
+            "files_changed": [
+              "README.md",
+              "internal/deployment/documentation_test.go"
+            ],
+            "validations": [
+              {
+                "command": "go test -race ./internal/deployment ./internal/config",
+                "result": "FAIL"
+              }
+            ],
+            "remaining_work": [
+              "Run gofmt on internal/deployment/documentation_test.go and rerun the focused race test.",
+              "Inspect the final scoped diff and test assertions, then compute the required OpenSpec tree hash."
+            ],
+            "blockers": []
+          },
+          "finished_at": 1796638862582,
+          "files_changed": [
+            "README.md",
+            "internal/deployment/documentation_test.go"
+          ],
+          "tree_after": "3fb8450a8da5ef508f72d4f1a610ef3b3576ab48990be9c92937c98f97916389"
+        },
+        {
+          "launch_index": 2,
+          "prepared_at": 1796638921919.647,
+          "supervisor_session_id": "ses_dafff5e9effePuvUbaiIfEY5wd",
+          "handoff_from": "ses_daffe9c60ffer8eArEPndpxyew",
+          "handoff_summary": "Final CORRECTION recovery for T01. Original child report was invalid due NOT_COMPUTED tree_hash and unverified final assertion; it is retained. Supervisor inspected the scoped README diff and test, then independently ran `go test -race ./internal/deployment ./internal/config` successfully on the current tree. Now format `internal/deployment/documentation_test.go` with gofmt, inspect the final scoped diff/acceptance, rerun that exact test after formatting, compute the final tree hash with `python3 scripts/openspec-gate.py tree tested-supervision-profiles`, and return SUCCESS only with exact evidence. Do not modify beyond README.md and internal/deployment/*, and do not touch unrelated pre-existing changes or workflow controls. This is the one final recovery; no further round is available.",
+          "tree_before": "3fb8450a8da5ef508f72d4f1a610ef3b3576ab48990be9c92937c98f97916389",
+          "round": 2,
+          "max_rounds": 2,
+          "recovery": {
+            "kind": "CORRECTION",
+            "diagnosis": "The worker reached its step limit before it could rerun the final test after an assertion edit, format-check the test, or report the current source hash. The invalid report is durably retained. Supervisor inspection found the task files in scope and the exact focused test passes on current source, but the required final recovery evidence is incomplete.",
+            "adjustment": "Perform the final formatting and focused verification only; make no behavior or requirements changes. Inspect final diff, rerun `go test -race ./internal/deployment ./internal/config` after gofmt, compute and report the final OpenSpec tree hash.",
+            "evidence": "Supervisor independently inspected README.md and internal/deployment/documentation_test.go, confirmed profile values/security/supervisor guidance are represented in documentation assertions, and ran the approved focused command successfully. Worker report was rejected specifically because tree_hash was NOT_COMPUTED and the final post-edit validation was unverified."
+          },
+          "session_id": "ses_daff98444ffeENTn08StLBP2Cp",
+          "report": {
+            "task_id": "T01",
+            "round": 2,
+            "max_rounds": 2,
+            "status": "SUCCESS",
+            "reason": "COMPLETED",
+            "summary": "Final README profile, hardened launcher, supervisor, recovery, and disclaimer guidance in README.md meets the acceptance criteria; documentation assertions in internal/deployment/documentation_test.go cover these requirements without Docker. Formatting completed and the focused race tests passed.",
+            "tree_hash": "3fb8450a8da5ef508f72d4f1a610ef3b3576ab48990be9c92937c98f97916389",
+            "files_changed": [],
+            "validations": [
+              {
+                "command": "gofmt -w internal/deployment/documentation_test.go",
+                "result": "PASS"
+              },
+              {
+                "command": "go test -race ./internal/deployment ./internal/config",
+                "result": "PASS"
+              }
+            ],
+            "remaining_work": [],
+            "blockers": []
+          },
+          "finished_at": 1796638980205,
+          "files_changed": [],
+          "tree_after": "3fb8450a8da5ef508f72d4f1a610ef3b3576ab48990be9c92937c98f97916389",
+          "acceptance_evidence": "Supervisor inspected the scoped README diff and internal/deployment/documentation_test.go. README documents runnable default (1GiB), minimal (256MiB/one CPU/1MiB/s aggregate/64KiB/s audit), and explicit max (2GiB) settings with matching Docker hard memory/swap ceilings; explains budgets are ceilings and omitted NC_MEMORY_BUDGET selects 1GiB; provides a hardened non-root single-container launcher with persistent allocation, read-only config/secrets/root, dropped capabilities, no-new-privileges, bounded logs, SIGTERM grace and delayed retry; and disclaims host-boot/systemd and R2 performance evidence. Docker-free tests assert these profile, supervisor and security values. The recovery report source hash matches the supervisor-inspected tree, and exact focused command `go test -race ./internal/deployment ./internal/config` passed after gofmt. No additional source change was reported in recovery."
+        }
+      ],
+      "required_validations": [
+        "go test -race ./internal/deployment ./internal/config"
+      ],
+      "max_rounds": 2,
+      "estimate_rationale": "README deployment recipe is present but profile controls and regression coverage need coordination; implementing focused tests in the currently absent internal/deployment package and running race tests should fit one round, with one bounded continuation available for discovered gaps.",
+      "diagnostic_pass": {
+        "started_at": 1796638894096.744,
+        "supervisor_session_id": "ses_dafff5e9effePuvUbaiIfEY5wd",
+        "cause": "Worker exhausted its step budget before formatting, rerunning the final focused test and producing a current tree hash; the helper rejected its report.",
+        "evidence": "The stopped child session report says README profile/supervisor guidance and internal/deployment/documentation_test.go were changed, but focused validation after the last assertion edit is unverified and tree_hash was NOT_COMPUTED. The invalid report is retained in the journal.",
+        "max_inspections": 3
+      }
+    },
+    {
+      "task_id": "T02",
+      "rounds": [
+        {
+          "launch_index": 3,
+          "prepared_at": 1796639029467.99,
+          "supervisor_session_id": "ses_dafff5e9effePuvUbaiIfEY5wd",
+          "handoff_from": null,
+          "handoff_summary": "Approved T02 only. Scope: scripts/integration.sh, docker-compose.yml, integration/*; exact validation `scripts/integration.sh`, category compose-functional/environment compose. Existing runner creates a unique Compose project/secret env file with EXIT cleanup, starts db/redis/Nextcloud/Caddy, enrolls an empty mirror, syncs fixture bytes, changes remote bytes, restarts one-shot passes and checks status. Extend the existing ordered scenarios: for each documented default/minimal/max profile start `serve`, inspect effective security/resource settings without revealing secret values, check startup and fixture bytes, stop gracefully with >=30s timeout and require clean termination (bounded timeout; do not accept Docker merely reporting stopped), restart using same persisted enrollment/state, and verify bytes plus offline status. Keep project/volume cleanup and existing setup. README profiles now specify 1GiB, 256MiB/1 CPU/1MiB/s aggregate/64KiB/s audit, explicit 2GiB max; do not claim host boot/systemd/performance. Docker Desktop is available on macOS ARM64 with linux/arm64 engine; use local disposable resources only. No workflow/spec/report edits. Final package validations are helper-managed; this worker runs only the exact focused script and reports actual result.",
+          "tree_before": "3fb8450a8da5ef508f72d4f1a610ef3b3576ab48990be9c92937c98f97916389",
+          "round": 1,
+          "max_rounds": 3,
+          "session_id": "ses_daff7de38ffeY07yIri5HFoeWN",
+          "worker_failure": "INVALID_REPORT",
+          "failure_evidence": "Child session ses_daff7de38ffeY07yIri5HFoeWN completed (harness background result state=completed), but its report has tree_hash NOT_COMPUTED and did not run the required script; the report cannot be accepted as a valid finish. No worker remains pending. Its stated shell-tool denial is not evidence the Compose validation passed.",
+          "report": null,
+          "invalid_report": {
+            "task_id": "T02",
+            "round": 1,
+            "max_rounds": 3,
+            "status": "BLOCKED",
+            "reason": "ENVIRONMENT_BLOCKED",
+            "summary": "Added default, minimal, and max lifecycle services in docker-compose.yml and profile security/resource, readiness, fixture-byte, graceful-stop, restart, and offline-status assertions in scripts/integration.sh. Reviewed the scoped diff; the required integration check remains unverified.",
+            "tree_hash": "NOT_COMPUTED",
+            "files_changed": [
+              "docker-compose.yml",
+              "scripts/integration.sh"
+            ],
+            "validations": [
+              {
+                "command": "scripts/integration.sh",
+                "environment": "compose",
+                "invocation": "Attempted `sh -n scripts/integration.sh && scripts/integration.sh` via functions.shell; rejected before execution with `Permission denied: shell`.",
+                "result": "NOT_RUN"
+              }
+            ],
+            "remaining_work": [],
+            "blockers": [
+              "The shell tool rejected execution, so the exact Compose check and requested tree-hash command could not run. Unblock shell execution to run scripts/integration.sh, inspect its assertions/results, and compute the change tree hash."
+            ]
+          },
+          "finished_at": 1796639361276,
+          "files_changed": [
+            "docker-compose.yml",
+            "scripts/integration.sh"
+          ],
+          "tree_after": "445c45b6cea2b019e2a7d427b5bf15a1f93c0d862d3d1628c17e7a0490537ded"
+        },
+        {
+          "launch_index": 4,
+          "prepared_at": 1796639453830.42,
+          "supervisor_session_id": "ses_dafff5e9effePuvUbaiIfEY5wd",
+          "handoff_from": "ses_daff7de38ffeY07yIri5HFoeWN",
+          "handoff_summary": "Final CORRECTION recovery for T02. The first report is retained as INVALID_REPORT: exact Compose check NOT_RUN, tree hash missing, child shell denied. Supervisor inspected scoped diff and runtime offline status behavior, verified `sh -n scripts/integration.sh` passes, and confirmed local Docker Desktop ARM64 is available. Run the exact script via your available shell with the prepared disposable stack, resolve in-scope failures only, inspect final changes, compute `python3 scripts/openspec-gate.py tree tested-supervision-profiles`, and report actual results. Do not touch outside scripts/integration.sh, docker-compose.yml, integration/*. No more recovery after this round.",
+          "tree_before": "445c45b6cea2b019e2a7d427b5bf15a1f93c0d862d3d1628c17e7a0490537ded",
+          "round": 2,
+          "max_rounds": 3,
+          "recovery": {
+            "kind": "CORRECTION",
+            "diagnosis": "Child shell execution was denied, so the first report has no successful functional evidence or tree hash. Supervisor diagnosis found only scoped Compose/script changes, valid POSIX shell syntax, Docker Desktop available in the parent environment, and confirmed stopped-service status fallback reports progress=not_running.",
+            "adjustment": "Complete T02 by running the exact `scripts/integration.sh` command in the local disposable Compose environment. If it exposes an in-scope assertion/config defect, make only a narrowly scoped correction; otherwise preserve the implementation. Inspect final scoped diff and calculate final tree hash before reporting.",
+            "evidence": "The child stopped and its report is preserved as INVALID_REPORT with scripts/integration.sh NOT_RUN. Supervisor inspection showed lifecycle helpers check effective memory/CPU/security/mount configuration, poll ready with a bounded timeout, inspect exit code/OOM after a 45-second SIGTERM stop, restart the same container/volume, and verify persisted fixture bytes/offline status. Docker Desktop and shell were confirmed available in the primary environment; shell syntax check passed."
+          },
+          "session_id": "ses_daff16576ffeKAYC4Kc3DHtSyA",
+          "report": {
+            "task_id": "T02",
+            "round": 2,
+            "max_rounds": 3,
+            "status": "SUCCESS",
+            "reason": "COMPLETED",
+            "summary": "Updated scripts/integration.sh:54-184 to inspect effective profile settings without exposing secrets, verify readiness and persisted bytes through stop/restart, and confirm clean SIGTERM shutdown (the service's intentional exit code is 130) and offline status. The final Compose run passed for default, minimal, and max profiles. No host boot, systemd behavior, or performance was tested.",
+            "tree_hash": "ce8f7fe633abbb7aec623e36131ab72c123338bc679f97b9dc38644e5acf7384",
+            "files_changed": [
+              "scripts/integration.sh"
+            ],
+            "validations": [
+              {
+                "command": "scripts/integration.sh",
+                "environment": "compose",
+                "invocation": "scripts/integration.sh",
+                "result": "PASS"
+              }
+            ],
+            "remaining_work": [],
+            "blockers": []
+          },
+          "finished_at": 1796639869845,
+          "files_changed": [
+            "scripts/integration.sh"
+          ],
+          "tree_after": "ce8f7fe633abbb7aec623e36131ab72c123338bc679f97b9dc38644e5acf7384",
+          "acceptance_evidence": "Supervisor inspected the final scripts/integration.sh lifecycle assertions and docker-compose.yml profile definitions. Default/minimal/max services enforce the documented 1GiB, 256MiB/1 CPU/1MiB/s aggregate/64KiB/s audit, and 2GiB configurations with matching memory/swap hard limits; default/max have no CPU/bandwidth ceilings. Compose applies non-root UID, read-only root, dropped capabilities, no-new-privileges and the expected persistent allocation/read-only secret mounts. The script inspects only selected non-secret settings/environment assertions, uses a unique project and existing cleanup trap, bounds readiness at 60 seconds, stops by SIGTERM with a 45-second grace and verifies stopped state, expected intentional service exit 130 and no OOM, restarts the same container/volumes, compares persisted fixture bytes, and checks offline status. Runtime implementation confirms exit 130 follows context cancellation after session.close. Child ran `scripts/integration.sh` successfully on the local Compose environment for all three profiles, with matching final tree hash; host boot/systemd/performance are explicitly not claimed."
+        }
+      ],
+      "required_validations": [
+        "scripts/integration.sh"
+      ],
+      "max_rounds": 3,
+      "estimate_rationale": "This task extends a disposable Compose runner and service configuration across three resource profiles, requiring lifecycle orchestration, safe effective-config inspection, bounded waits and integration verification. Three initial rounds allow implementation, one useful in-scope continuation if Compose behavior requires adjustment, and final validation without expanding acceptance.",
+      "diagnostic_pass": {
+        "started_at": 1796639396406.076,
+        "supervisor_session_id": "ses_dafff5e9effePuvUbaiIfEY5wd",
+        "cause": "Worker made scoped integration changes but could not execute its shell tool, leaving the required Compose check and tree hash unverified. Docker Desktop and shell are available in the primary environment, but task acceptance and container behavior remain unverified.",
+        "evidence": "The stopped child report says it changed only docker-compose.yml and scripts/integration.sh, reported scripts/integration.sh as NOT_RUN due to Permission denied: shell, and omitted a computed source tree hash. Its source transition is recorded in the journal; the parent previously confirmed Docker Desktop with a linux/arm64 engine.",
+        "max_inspections": 3
+      }
+    }
+  ],
+  "approval_transitions": [],
+  "execution_journal": "reports/execution.json"
+}

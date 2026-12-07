@@ -1,6 +1,26 @@
 # Development/integration only. The runner creates disposable credentials and
 # a unique Compose project. Never point this stack at production data.
+x-ncsync-base: &ncsync-base
+  build:
+    context: .
+  user: "1000:1000"
+  read_only: true
+  cap_drop: [ALL]
+  security_opt: ["no-new-privileges:true"]
+  environment: &ncsync-environment
+    NC_URL: https://cloud.test
+    NC_ACCOUNT: ${NEXTCLOUD_ADMIN_USER:?run scripts/integration.sh first}
+    NC_REMOTE_ROOT: fixture
+    NC_SECRET_FILE: /secrets/password
+    NC_STORAGE_ROOT: /allocation
+    NC_WORKER_LIMIT: "4"
+    SSL_CERT_FILE: /secrets/root.crt
+  volumes: &ncsync-volumes
+    - mirror-data:/allocation
+    - test-secrets:/secrets:ro
+
 services:
+
   db:
     image: mariadb:11.4.5
     command: ["--transaction-isolation=READ-COMMITTED", "--binlog-format=ROW"]
@@ -96,20 +116,45 @@ services:
       - caddy-data:/caddy:ro
 
   ncsync:
+    <<: *ncsync-base
     profiles: [test]
-    build:
-      context: .
+
+  ncsync-default:
+    <<: *ncsync-base
+    profiles: [test]
     environment:
-      NC_URL: https://cloud.test
-      NC_ACCOUNT: ${NEXTCLOUD_ADMIN_USER:?run scripts/integration.sh first}
-      NC_REMOTE_ROOT: fixture
-      NC_SECRET_FILE: /secrets/password
-      NC_STORAGE_ROOT: /allocation
-      NC_WORKER_LIMIT: "4"
-      SSL_CERT_FILE: /secrets/root.crt
-    volumes:
-      - mirror-data:/allocation
-      - test-secrets:/secrets:ro
+      <<: *ncsync-environment
+      NC_MEMORY_BUDGET: 1GiB
+    mem_limit: 1g
+    memswap_limit: 1g
+    stop_grace_period: 45s
+    command: ["serve"]
+
+  ncsync-minimal:
+    <<: *ncsync-base
+    profiles: [test]
+    environment:
+      <<: *ncsync-environment
+      NC_MEMORY_BUDGET: 256MiB
+      NC_CPU_LIMIT: "1"
+      NC_NETWORK_BANDWIDTH: 1MiB/s
+      NC_AUDIT_BANDWIDTH: 64KiB/s
+    mem_limit: 256m
+    memswap_limit: 256m
+    cpus: 1.0
+    stop_grace_period: 45s
+    command: ["serve"]
+
+  ncsync-max:
+    <<: *ncsync-base
+    profiles: [test]
+    environment:
+      <<: *ncsync-environment
+      NC_MEMORY_BUDGET: 2GiB
+    mem_limit: 2g
+    memswap_limit: 2g
+    stop_grace_period: 45s
+    command: ["serve"]
 
   fixture:
     image: curlimages/curl:8.12.1

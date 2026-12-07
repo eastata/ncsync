@@ -30,7 +30,7 @@ Published replacements SHALL NOT be partially visible as completed files.
 ### Requirement: Routine cleanup (M3)
 The service SHALL perform bounded reclamation during operation without
 scheduled restarts, preserving live owners, unfinished intents and unknown
-artifacts. See [storage](../storage/spec.md) for the cutoff gap.
+artifacts. See [storage](../storage/spec.md) for the reclamation contract.
 
 #### Scenario: Running maintenance
 - **WHEN** abandoned owned artifacts age into eligibility
@@ -70,12 +70,29 @@ rollback procedures; automatic image self-updates are not required.
 After provisioning and enrollment, deployment SHALL use a single non-root
 service container with persistent state, read-only config and secrets, no
 privileged mode and no production sidecars. A tested Linux ARM64 supervision
-recipe SHALL cover the three profiles, boot, restart, shutdown, stop grace,
-delayed retries and log retention.
+recipe SHALL cover the three profiles, startup, restart, shutdown, stop grace,
+delayed retries and log retention. Validation SHALL be runnable with Docker on
+macOS; it SHALL NOT require a separate device, VM or host reboot. Container
+lifecycle tests and static recipe checks SHALL NOT be presented as proof of
+host boot or supervisor behavior on a particular device.
 
 #### Scenario: Recognized storage-session failure
 - **WHEN** a storage session fails
 - **THEN** workers are canceled and joined, state and lock are closed, and a failed close causes exit for delayed supervisor restart.
+
+#### Scenario: Choosing a deployment profile
+- **WHEN** an operator selects the default, minimal or max profile
+- **THEN** the recipe supplies the corresponding explicit memory and resource settings while retaining the single-container security and persistence constraints.
+
+#### Scenario: Docker lifecycle validation
+- **WHEN** the disposable Docker functional suite exercises the documented profiles
+- **THEN** it checks startup, graceful stop and restart using persisted enrollment and state and verifies the published fixture remains correct.
+- **AND** it checks the effective container security and resource settings without presenting the test as real host-boot or systemd evidence.
+
+#### Scenario: Supervision recipe validation
+- **WHEN** the documented supervisor settings are checked
+- **THEN** the recipe sets a stop grace of at least 30 seconds, a failed-process retry delay of at least 30 seconds and bounded host log retention.
+- **AND** static recipe checks are distinguished from execution of the host supervisor.
 
 ### Requirement: Sustained stability (M8)
 Each resource profile SHALL pass a seven-day soak with churn, outage, process
@@ -99,11 +116,11 @@ are needed before support claims.
 | --- | --- | --- |
 | M1 | Implemented | `internal/controller/recovery.go`, `cmd/ncsync/loop.go`, `cmd/ncsync/runtime.go`; representative scheduler/backoff tests. Secret replacement cannot repair revoked credentials. A failed close exits for supervised delayed restart. |
 | M2 | Implemented | `internal/publisher/`, `internal/staging/`, runtime startup replay and `cmd/ncsync/storage_linux_test.go`; depends on functional storage durability, not a universal power-loss guarantee. |
-| M3 | Small improvement | `internal/maintenance/reclaimer.go` and incremental vacuum exist, but the fixed startup cutoff prevents later-created artifacts from aging into eligibility. |
+| M3 | Implemented | `internal/maintenance/reclaimer.go` advances the eligibility cutoff during operation and reclaims bounded pages; `cmd/ncsync/runtime.go` runs maintenance and incremental compaction. Representative tests cover cutoff advancement, cursor wrapping and live owners; clock and device limitations remain in [storage](../storage/spec.md). |
 | M4 | Implemented | `internal/volume/`, `internal/state/`, `internal/reconcile/`, `internal/publisher/`; no automatic rebuild, and total state loss can resemble first use. |
 | M5 | Implemented | `cmd/ncsync/runtime.go`, `internal/diagnostics/`, diagnostics tests; external alerts are operator integration, not an embedded monitoring stack. |
 | M6 | R&D | Only current repository schema/config supported; no migration/rebuild API or demonstrated interrupted-upgrade recovery. Design and fault testing remain. |
-| M7 | Small improvement | `Dockerfile` and root README supply a non-root shell-free image and hardened examples, but boot testing and full profile recipes remain; uncapped memory depends on R2. |
+| M7 | Small improvement | `Dockerfile` and root README supply a non-root shell-free image and a statically reviewed supervision example, but full profile recipes and Docker-runnable lifecycle and recipe checks remain; effective larger-budget scaling is assessed separately under R2. |
 | M8 | R&D | Existing unit/Linux integration tests and ARM64 CI do not establish the seven-day profiles or flash-write costs. Build a soak/fault harness and measure write amplification; never weaken durability solely for write metrics. |
 
 Representative tests: M1 `internal/controller/recovery_test.go`,

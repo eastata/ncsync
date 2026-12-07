@@ -8,9 +8,10 @@ policy. A mirror is not a versioned or immutable backup.
 The goals are low CPU, memory and bandwidth use and maintenance-free routine
 operation after provisioning. Production support targets **Linux ARM64 only**.
 See [resource requirements and implementation assessments](openspec/specs/resources/spec.md) for the
-default (1 GiB), minimal (256 MiB) and max (uncapped) resource test profiles and
-remaining gaps. These envelopes are not yet validated, and uncapped memory is
-not implemented. Maintenance-free does not mean automatic recovery from failed
+default (1 GiB), minimal (256 MiB) and max (explicitly above 1 GiB) resource
+test profiles and remaining gaps. These envelopes and effective larger-budget
+scaling are not yet validated. A memory budget is a ceiling, not a reservation.
+Maintenance-free does not mean automatic recovery from failed
 hardware or corrupt state.
 
 ## Commands and behavior
@@ -123,20 +124,43 @@ docker run --rm --user 1000:1000 --read-only --cap-drop=ALL \
   ncsync:local enroll --config /etc/ncsync/ncsync.json
 ```
 
-Run the same command with `serve` instead of `enroll` under
-the supervisor. Provision persistent storage for UID/GID `1000:1000` and grant a
-content reader read/traverse access to `mirror/` only. For example, map
+Run `serve` under a supervisor using the hardened launcher below. Provision
+persistent storage for UID/GID `1000:1000` and grant a content reader
+read/traverse access to `mirror/` only. For example, map
 `/srv/ncsync-allocation/mirror` into the reader container read-only; never map
 private `control/`.
+
+### Hardened single-container launcher
+
+Install this as `/usr/local/sbin/ncsync-serve` and make it executable. Its
+arguments are Docker run options supplied by the selected profile below; the
+launcher runs one persistent service container, with no sidecars or privileged
+mode. The host wrapper uses a shell, but the container runs the `ncsync` binary
+directly and needs no runtime shell.
+
+```sh
+#!/bin/sh
+exec docker run --rm --stop-timeout=45 \
+  --user 1000:1000 --read-only --cap-drop=ALL \
+  --security-opt=no-new-privileges \
+  --mount type=bind,src=/srv/ncsync-allocation,dst=/data \
+  --mount type=bind,src=/etc/ncsync/ncsync.json,dst=/etc/ncsync/ncsync.json,readonly \
+  --mount type=bind,src=/etc/ncsync/nextcloud-app-password,dst=/run/secrets/nextcloud-app-password,readonly \
+  --log-driver=local --log-opt max-size=10m --log-opt max-file=3 \
+  "$@" \
+  ncsync:local serve --config /etc/ncsync/ncsync.json
+```
 
 Run `serve` under a supervisor configured to stop/restart the process cleanly:
 send SIGTERM, allow at least 30 seconds for graceful shutdown, wait at least
 30 seconds before retrying a failed process, and retain its stdout/stderr logs
 with bounded journal size/retention (for systemd, `journalctl -u ncsync` and
-host-configured `SystemMaxUse`/`MaxRetentionSec`). For example, install
-`/usr/local/sbin/ncsync-serve` as an executable shell wrapper whose body is
-`exec` followed by the foreground `docker run` command
-above with `serve` instead of `enroll`. A static unit can then use:
+host-configured `SystemMaxUse`/`MaxRetentionSec`). Docker's `local` log driver
+above also bounds each container's logs.
+
+A static systemd unit using the default profile can be installed as follows.
+Replace the `ExecStart` profile arguments below with the corresponding profile
+arguments when selecting minimal or max:
 
 ```ini
 [Unit]
@@ -147,7 +171,7 @@ StartLimitIntervalSec=0
 
 [Service]
 Type=simple
-ExecStart=/usr/local/sbin/ncsync-serve
+ExecStart=/usr/local/sbin/ncsync-serve --memory=1g --memory-swap=1g --env NC_MEMORY_BUDGET=1GiB
 Restart=on-failure
 RestartSec=30s
 TimeoutStopSec=45s
@@ -157,7 +181,53 @@ KillSignal=SIGTERM
 WantedBy=multi-user.target
 ```
 
-This is a statically reviewed configuration example, not evidence of boot testing.
+The grace period is at least 30 seconds and failed-process retries are delayed
+at least 30 seconds. This is a static recipe, not evidence of host boot or
+systemd execution. The existing bounded in-process reopen waits and durable
+recovery behavior still apply when a recognized storage-session failure occurs.
+
+### Resource profiles
+
+These are runnable Docker options for the launcher above. Run the selected
+command under the systemd unit by putting the same options on `ExecStart`.
+Container memory and application budgets are ceilings, not reservations or
+measured operating envelopes. `--memory` and `--memory-swap` set the container
+hard memory and swap ceilings; the application's `NC_MEMORY_BUDGET` is its
+planning ceiling. Omitting `NC_MEMORY_BUDGET` always selects the 1 GiB default,
+not unlimited or automatically expanded memory.
+
+Default (1 GiB application budget and matching container hard limit; no CPU or
+bandwidth ceiling):
+
+```sh
+sudo /usr/local/sbin/ncsync-serve --memory=1g --memory-swap=1g \
+  --env NC_MEMORY_BUDGET=1GiB
+```
+
+Minimal (256 MiB application budget and matching hard limit, one CPU, 1 MiB/s
+aggregate and 64 KiB/s audit application-byte limits). The container has no
+extra memory headroom beyond its 256 MiB hard limit.
+
+```sh
+sudo /usr/local/sbin/ncsync-serve --memory=256m --memory-swap=256m --cpus=1 \
+  --env NC_MEMORY_BUDGET=256MiB \
+  --env NC_CPU_LIMIT=1 \
+  --env NC_NETWORK_BANDWIDTH=1MiB/s \
+  --env NC_AUDIT_BANDWIDTH=64KiB/s
+```
+
+Max (explicit 2 GiB application budget and matching hard limit; no CPU or
+bandwidth ceilings):
+
+```sh
+sudo /usr/local/sbin/ncsync-serve --memory=2g --memory-swap=2g \
+  --env NC_MEMORY_BUDGET=2GiB
+```
+
+The bandwidth values limit application bytes, not all wire traffic; strict
+wire-rate shaping also requires host-level controls. These static recipe checks
+do not demonstrate actual host boot or systemd behavior. They also make no R2
+performance claim: useful scaling above 1 GiB remains unmeasured.
 
 When a recognized storage-session failure occurs, `serve` cancels and joins
 session workers and closes state and the volume lock. If close reports an error,

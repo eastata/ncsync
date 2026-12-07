@@ -10,9 +10,8 @@ CPU time, memory, network traffic and storage writes are first-class budgets.
 
 ### Requirement: Resource acceptance profiles
 The project SHALL test the default, optional minimal and optional max profiles
-on Linux ARM64. Unlimited does not mean infinite host capacity. All profiles
-SHALL honor detected allocation constraints, retain bounded admission and leave
-headroom.
+on Linux ARM64. All profiles SHALL honor detected allocation constraints,
+retain bounded admission and leave headroom.
 
 #### Scenario: Default profile
 - **WHEN** the default profile is tested
@@ -23,10 +22,10 @@ headroom.
 - **THEN** the application budget and hard limit are 256 MiB, CPU is limited to one core, aggregate bandwidth to 1 MiB/s and audit bandwidth to 64 KiB/s.
 - **AND** its container receives no extra memory headroom outside the 256 MiB hard limit.
 
-#### Scenario: Max profile is assessed against current implementation
-- **WHEN** max-profile support is evaluated
-- **THEN** the intended profile has no user-imposed application or container memory, CPU or bandwidth ceilings.
-- **AND** omission of the memory budget is not treated as unlimited, because it currently selects 1 GiB.
+#### Scenario: Max profile
+- **WHEN** the max profile is tested
+- **THEN** it uses an explicitly configured memory budget above 1 GiB, for example 2 GiB or 3 GiB, without an application CPU ceiling or container CPU quota and with unlimited aggregate and audit bandwidth.
+- **AND** omission of the memory budget selects the 1 GiB default, not an unlimited or automatically expanded budget.
 
 ### Requirement: Resource acceptance evidence
 Each profile SHALL complete initial sync, a 1% update pass, restart/resume and
@@ -42,9 +41,24 @@ completion time.
 
 #### Scenario: Max-profile scaling
 - **WHEN** the max profile is benchmarked
-- **THEN** a host with at least 4 GiB available to the service runs a memory-sensitive workload larger than 1 GiB against the same workload capped at 1 GiB, with at least three runs per setting.
+- **THEN** a host with at least 4 GiB available to the service runs a memory-sensitive workload with an explicitly configured 2 GiB or 3 GiB budget against the same workload capped at 1 GiB, with at least three runs per setting.
 - **AND** evidence demonstrates useful working memory or cache above 1 GiB and repeatable throughput improvement or reduced storage I/O, not merely increased RSS.
 - **AND** the workload, working set and measurements are recorded without promising linear speedup.
+
+### Requirement: Effective larger memory budgets (R2)
+`NC_MEMORY_BUDGET` SHALL be a planning ceiling, not an eager allocation. Its
+default SHALL remain 1 GiB; explicit supported budgets above 1 GiB SHALL enable
+effective use of additional available memory when the workload benefits, while
+respecting detected allocation constraints and recovery headroom. A larger budget
+SHALL NOT require filling memory merely to demonstrate usage.
+
+#### Scenario: A larger budget benefits a suitable workload
+- **WHEN** a memory-sensitive workload runs with a supported budget above 1 GiB
+- **THEN** repeatable measurements demonstrate useful additional working memory or cache and improved throughput or reduced storage I/O compared with the 1 GiB budget.
+
+#### Scenario: A small workload does not need its budget
+- **WHEN** a workload needs less memory than its configured budget
+- **THEN** the service does not allocate the unused budget simply to fill it.
 
 ### Requirement: Bounded resource use
 The service SHALL derive bounded worker, request, socket and buffer ceilings
@@ -128,7 +142,7 @@ tests, not new hardware benchmarks.
 | ID | Assessment | Evidence and remaining work |
 | --- | --- | --- |
 | R1 | Small improvement | `Dockerfile` and `Dockerfile.notify-push` restrict targets to Linux ARM64; CI uses ARM64, `internal/volume/` requires Linux capabilities. Validate actual device/image combinations and document them. |
-| R2 | R&D | `internal/resource/admission.go` accepts explicit budgets at or above 256 MiB and scales admission/cache; omitted memory remains 1 GiB. `internal/config/` lacks unlimited memory and safe host-memory sizing; runtime sets a Go soft limit and SQLite cache. Implement uncapped planning with safe headroom and benchmark all profiles. |
+| R2 | R&D | `internal/resource/admission.go` accepts explicit budgets above 1 GiB and scales admission/cache without eager allocation; omitted memory remains 1 GiB. Runtime sets a Go soft limit and SQLite cache, but useful larger-budget scaling and whole-process headroom are not demonstrated. Measure the specified workloads and improve the implementation if needed. |
 | R3 | Implemented | `internal/resource/`, `internal/dav/`, `internal/transfer/`, `internal/reconcile/` provide shared admission and streaming/batching. CPU configuration sizes concurrency, not CPU throttling; container runtime enforces hard limits. Whole-process behavior needs R2 validation. |
 | R4 | Small improvement | `cmd/ncsync/loop.go` coalesces hints; `cmd/ncsync/runtime.go` fixes poll at one minute and full enumeration at 24 hours. Expose validated intervals and measure idle; a failed first measurement may require profiling and reclassification. |
 | R5 | Implemented | See [mirror](../mirror/spec.md); checkpoint reuse is verified, not a promise of zero retransmission. |
@@ -154,6 +168,6 @@ The CAP envelope is a design target of a 4 TiB live mirror, 200,000 small
 files plus directories and files up to 4 GiB, with 256 MiB and one logical CPU
 without swap. It is not a full-scale measured result. Do not promise operation
 below 256 MiB, zero network traffic, zero storage wear or recovery from every
-corruption. Prioritize configurable pacing, profile examples, advancing cleanup
-eligibility and tested supervision before uncapped memory, ARM64 profile and
+corruption. Prioritize configurable pacing, profile examples and tested
+supervision before larger-budget scaling, ARM64 profile and
 soak measurement, and upgrade design.
