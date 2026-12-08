@@ -5,6 +5,7 @@ allowed-tools: Bash(openspec:*)
 license: MIT
 compatibility: Requires openspec CLI.
 metadata:
+  opencode/autoinvoke: false
   author: openspec
   version: "1.0"
 ---

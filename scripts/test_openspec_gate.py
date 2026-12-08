@@ -1937,6 +1937,145 @@ class RestartTests(unittest.TestCase):
 
 
 class AgentContractTests(unittest.TestCase):
+    def test_default_context_does_not_bootstrap_openspec(self):
+        root = Path(__file__).resolve().parent.parent
+        text = (root / "AGENTS.md").read_text()
+        self.assertIn("`🪶` as its first", text)
+        self.assertIn("OpenSpec is inactive by default", text)
+        self.assertIn("only when the user selects the `openspec` primary agent", text)
+        self.assertIn("without adopting the workflow", text)
+        self.assertNotIn("openspec/specs/", text)
+        self.assertNotIn("openspec/config.yaml", text)
+        self.assertLess(len(text), 1200)
+        config = json.loads((root / "opencode.json").read_text())
+        self.assertNotIn("instructions", config)
+        self.assertNotIn("default_agent", config)
+        self.assertNotIn("build", config.get("agents", {}))
+        self.assertFalse((root / ".opencode/agents/build.md").exists())
+
+    def test_openspec_primary_agent_is_opt_in_and_bootstraps_context(self):
+        root = Path(__file__).resolve().parent.parent
+        text, _ = self.agent("openspec")
+        frontmatter, body = text.split("---", 2)[1:]
+        self.assertRegex(frontmatter, r"(?m)^mode: primary$")
+        self.assertRegex(frontmatter, r'(?m)^color: "#A855F7"$')
+        for field in ("model", "hidden", "disabled"):
+            self.assertNotRegex(frontmatter, rf"(?m)^{field}:")
+        self.assertIn("load `ops-context` with the skill tool", body)
+        self.assertIn("does not authorize a phase", body)
+        self.assertIn("fresh Build session", body)
+        context = (root / ".opencode/skills/ops-context/SKILL.md").read_text()
+        self.assertIn("selected `openspec` primary agent", context)
+
+    def test_context_skill_owns_bootstrap_and_canary(self):
+        root = Path(__file__).resolve().parent.parent
+        text = (root / ".opencode/skills/ops-context/SKILL.md").read_text()
+        frontmatter, body = text.split("---", 2)[1:]
+        self.assertNotIn("opencode/autoinvoke: false", frontmatter)
+        self.assertNotIn("disable-model-invocation: true", frontmatter)
+        self.assertIn("`🔮` as the very first character", body)
+        for path in ("openspec/specs/engineering/spec.md",
+                     "openspec/specs/workflow/spec.md", "openspec/config.yaml"):
+            self.assertIn(path, body)
+            self.assertTrue((root / path).is_file())
+        self.assertIn("machine-readable reports", body)
+        self.assertIn("does not start a phase", body)
+        self.assertIn("start a new session", body)
+        self.assertIn("single owner of the shared bootstrap", body)
+        self.assertIn("once per session", body)
+        self.assertIn("only after both reads succeed", body)
+        self.assertIn("instead of reading it separately", body)
+        self.assertIn("changed inputs", body)
+        self.assertIn("missing inputs after", body)
+        self.assertIn("not a shared on-disk flag", body)
+        self.assertIn("never let deduplication skip required CLI state", body)
+
+    def test_startup_includes_greetings_before_any_response(self):
+        root = Path(__file__).resolve().parent.parent
+        text, _ = self.agent("openspec")
+        body = text.split("---", 2)[2]
+        self.assertIn("Your first action in a fresh session must be to load `ops-context`", body)
+        self.assertIn("Complete its bootstrap before any user-facing response", body)
+        self.assertIn('greetings, acknowledgements, "Test"', body)
+        self.assertIn("not something deferred until project work", body)
+        self.assertIn("completed bootstrap are already model-visible", body)
+        self.assertIn("do not\nclaim activation or invent the activated canary", body)
+        # Keep the canary owned by the skill: merely selecting the agent must
+        # not fake successful context loading by prescribing its emoji here.
+        self.assertNotIn("🔮", body)
+        self.assertNotIn("Before project work", body)
+        default = (root / "AGENTS.md").read_text()
+        self.assertIn("`ops-context` before any reply, even a greeting", default)
+
+    def test_workflow_skills_are_explicit_only(self):
+        root = Path(__file__).resolve().parent.parent
+        paths = list((root / ".opencode/skills").glob("ops-*/SKILL.md"))
+        paths += list((root / ".agents/skills").glob("openspec*/SKILL.md"))
+        self.assertGreaterEqual(len(paths), 12)
+        for path in paths:
+            with self.subTest(skill=path.parent.name):
+                frontmatter, body = path.read_text().split("---", 2)[1:]
+                if path.parent.name == "ops-context":
+                    self.assertNotIn("opencode/autoinvoke: false", frontmatter)
+                    continue
+                self.assertIn("metadata:\n  opencode/autoinvoke: false", frontmatter)
+                if (path.parent.name.startswith("ops-")
+                        and path.parent.name != "ops-context"):
+                    self.assertTrue(body.lstrip().startswith(
+                        "Use only in the selected `openspec` primary agent."))
+                    self.assertIn("only if its instructions are missing", body)
+                    self.assertIn("Reuse its shared bootstrap", body)
+                    self.assertNotIn("Read AGENTS.md", body)
+                    self.assertNotIn("engineering and workflow specs", body)
+                    self.assertNotIn("authorizes that bootstrap", body)
+
+    def test_only_openspec_primary_can_use_workflow_tools(self):
+        root = Path(__file__).resolve().parent.parent
+        global_rules = json.loads((root / "opencode.json").read_text())["permissions"]
+        _, primary_rules = self.agent("openspec")
+        _, worker_rules = self.agent("ops-task")
+        primary_rules = global_rules + primary_rules
+        worker_rules = global_rules + worker_rules
+        skills = [path.parent.name for path in
+                  (root / ".opencode/skills").glob("ops-*/SKILL.md")]
+        for skill in skills:
+            with self.subTest(skill=skill):
+                self.assertEqual(self.effect(global_rules, "skill", skill), "deny")
+                self.assertEqual(self.effect(primary_rules, "skill", skill), "allow")
+                self.assertEqual(self.effect(worker_rules, "skill", skill),
+                                 "allow" if skill == "ops-context" else "deny")
+        self.assertEqual(self.effect(global_rules, "subagent", "ops-task"), "deny")
+        self.assertEqual(self.effect(primary_rules, "subagent", "ops-task"), "allow")
+        for agent in ("general", "explore", "openspec", "other-agent"):
+            self.assertEqual(self.effect(primary_rules, "subagent", agent), "deny")
+        self.assertEqual(self.effect(worker_rules, "subagent", "ops-task"), "deny")
+        for skill in ("openspec-apply-change", "openspec-sync-specs",
+                      "openspec-archive-change"):
+            self.assertEqual(self.effect(primary_rules, "skill", skill), "deny")
+        # Out-of-spec coding permissions are not changed by the workflow boundary.
+        self.assertEqual(self.effect(global_rules, "edit", "internal/demo.go"), "allow")
+        self.assertEqual(self.effect(global_rules, "subagent", "general"), "allow")
+
+    def test_worker_assignment_has_origin_and_no_duplicate_bootstrap(self):
+        root = Path(__file__).resolve().parent.parent
+        worker, _ = self.agent("ops-task")
+        apply = (root / ".opencode/skills/ops-apply/SKILL.md").read_text()
+        self.assertIn("only from the `openspec` primary agent", worker)
+        self.assertIn("BLOCKED/MISSING_CONTEXT", worker)
+        self.assertIn("only if its instructions", worker)
+        self.assertIn("Reuse its bootstrap and unchanged inputs", worker)
+        self.assertIn("Identify yourself as", apply)
+        self.assertIn("do not copy the shared bootstrap", apply)
+
+    def test_worker_can_load_only_context_skill_and_keeps_json_contract(self):
+        text, rules = self.agent("ops-task")
+        self.assertEqual(self.effect(rules, "skill", "ops-context"), "allow")
+        for skill in ("ops-plan", "ops-apply", "openspec", "other-skill"):
+            self.assertEqual(self.effect(rules, "skill", skill), "deny")
+        self.assertIn("load `ops-context` with the skill tool", text)
+        self.assertIn("keep the final JSON report unprefixed", text)
+        self.assertIn("Report exactly one JSON object, no prose or code fence", text)
+
     def agent(self, name):
         text = (Path(__file__).resolve().parent.parent / ".opencode/agents" / f"{name}.md").read_text()
         frontmatter = text.split("---", 2)[1]

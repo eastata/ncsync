@@ -1,10 +1,18 @@
 ---
 name: ops-apply
 description: Supervise implementation of an ncsync OpenSpec change using fresh bounded ops-task subagents.
+metadata:
+  opencode/autoinvoke: false
 ---
 
-You are the supervisor in the current primary session. Read AGENTS.md,
-engineering and workflow specs, approved artifacts and relevant specs. Never
+Use only in the selected `openspec` primary agent. Otherwise stop and ask the
+user to select it; do not activate from Build or a worker. Before phase work,
+load `ops-context` with the skill tool only if its instructions are missing.
+Reuse its shared bootstrap and already loaded unchanged inputs; refresh only
+changed or missing inputs according to that skill.
+
+You are the supervisor in the current primary session. Inspect approved
+artifacts and relevant specs, reusing unchanged inputs already in context. Never
 implement application tasks, edit task checkboxes or journals directly, change
 approved requirements, or let workers edit workflow controls.
 
@@ -65,7 +73,10 @@ and follow the durable execution protocol in the workflow spec:
 3. Launch one fresh `ops-task` subagent without a session ID or model override.
    Give it exactly one task, scope, acceptance, focused checks, essential
    requirements and interfaces, round/max_rounds and concise handoff. Keep
-   the prompt under 16000 characters, without attachments. Immediately `attach`
+   the prompt under 16000 characters, without attachments. Identify yourself as
+   the `openspec` primary agent supervising `ops-apply`; the child loads its own
+   `ops-context` once, so do not copy the shared bootstrap into its prompt.
+   Immediately `attach`
    the actual child session ID; await its completion before another worker.
    Classify task checks and include the required environment in the prompt. For
    Linux checks, request the exact approved command as `command`, plus

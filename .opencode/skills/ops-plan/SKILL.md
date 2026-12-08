@@ -1,10 +1,18 @@
 ---
 name: ops-plan
 description: Plan or revise an ncsync OpenSpec change and automatically record planning evidence. Use for OpenSpec planning, including existing plans.
+metadata:
+  opencode/autoinvoke: false
 ---
 
-Work in the current primary session. Read AGENTS.md, the engineering and workflow
-specs, relevant permanent specs, implementation and tests. For a new change use
+Use only in the selected `openspec` primary agent. Otherwise stop and ask the
+user to select it; do not activate from Build or a worker. Before phase work,
+load `ops-context` with the skill tool only if its instructions are missing.
+Reuse its shared bootstrap and already loaded unchanged inputs; refresh only
+changed or missing inputs according to that skill.
+
+Work in the current primary session. Inspect relevant permanent specs,
+implementation and tests not already current in context. For a new change use
 `openspec new change`, `openspec status` and `openspec instructions` to create
 proposal, delta specs, design and tasks. For an existing change, inspect and
 validate its existing artifacts; do not rewrite a sound plan unnecessarily.

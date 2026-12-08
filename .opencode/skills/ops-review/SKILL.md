@@ -1,11 +1,19 @@
 ---
 name: ops-review
 description: Critically self-review an ncsync OpenSpec plan and automatically record its outcome before apply.
+metadata:
+  opencode/autoinvoke: false
 ---
 
+Use only in the selected `openspec` primary agent. Otherwise stop and ask the
+user to select it; do not activate from Build or a worker. Before phase work,
+load `ops-context` with the skill tool only if its instructions are missing.
+Reuse its shared bootstrap and already loaded unchanged inputs; refresh only
+changed or missing inputs according to that skill.
+
 Review in the current primary session; this is self-review, not an independent
-review. Read AGENTS.md, engineering and workflow specs, relevant permanent specs,
-all proposal, delta, design and task artifacts, and relevant code and tests.
+review. Inspect all proposal, delta, design and task artifacts, relevant
+permanent specs, code and tests, reusing unchanged inputs already in context.
 Run `python3 scripts/openspec-gate.py check-review CHANGE`. If the plan report
 is missing or stale, use `ops-plan` to validate and record the current plan
 first. Never bypass a failing planning gate.

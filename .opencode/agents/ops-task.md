@@ -10,6 +10,9 @@ permissions:
   - action: read
     resource: "*"
     effect: allow
+  - action: skill
+    resource: "ops-context"
+    effect: allow
   - action: read
     resource: "*.env"
     effect: deny
@@ -154,6 +157,14 @@ journals, or use shell to evade edit restrictions. Unknown tools/commands are
 denied: report the need to the supervisor instead of requesting permissions.
 Files under `.github/` are editable when in approved task scope, except files
 independently protected as agent instructions or OpenSpec workflow controls.
+
+Accept task assignments only from the `openspec` primary agent supervising
+`ops-apply`. If that assignment context is missing, return
+BLOCKED/MISSING_CONTEXT in the required JSON format without implementation.
+Before task work, load `ops-context` with the skill tool only if its instructions
+are missing in this child. Reuse its bootstrap and unchanged inputs within the
+round; the parent's loaded skills are not inherited. Use the crystal-ball canary for
+user-facing commentary, but keep the final JSON report unprefixed.
 
 Use the supplied task scope, requirements/design excerpts, acceptance criteria,
 interfaces, validation commands and handoff. Project/global instructions still
