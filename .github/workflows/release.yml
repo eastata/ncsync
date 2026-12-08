@@ -2,13 +2,10 @@ name: Release
 
 on:
   push:
-    branches: [ dev ]
-#  pull_request:
-#    types: [closed]
-#    branches: [main]
+    branches: [main]
     paths-ignore:
       - '.agents/**'
-#      - '.github/**'
+      - '.github/**'
       - '.opencode/**'
       - 'docs/**'
       - 'openspec/**'
@@ -33,18 +30,16 @@ concurrency:
 
 jobs:
   release:
-#    if: >-
-#      github.event.pull_request.merged == true &&
-#      github.repository == 'eastata/ncsync'
+    if: github.repository == 'eastata/ncsync'
     runs-on: ubuntu-26.04-arm
-    timeout-minutes: 30
+    timeout-minutes: 15
     steps:
-      - name: Checkout
+      - name: Git Checkout
         uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 #v7.0.1
         with:
           fetch-depth: 0
 
-      - name: Preview release version
+      - name: Get next Release Version
         id: preview
         uses: cycjimmy/semantic-release-action@ad51787758d9654d5a75150a89a6fa9b3ccef95e #v8.1.4
         env:
@@ -52,11 +47,10 @@ jobs:
         with:
           skip_npm_plugin: true
           semantic_version: 25.0.9
-#          branches: main
-          branches: dev
+          branches: main
           dry_run: true
 
-      - name: Build Docker image
+      - name: Docker build
         env:
           RELEASE_VERSION: ${{ steps.preview.outputs.new_release_version }}
         run: |
@@ -74,7 +68,17 @@ jobs:
             --build-arg "REVISION=$(git rev-parse HEAD)" \
             --build-arg "CREATED=$(date -u +%Y-%m-%dT%H:%M:%SZ)" .
 
-      - name: Push to GHCR
+      - name: GitHub release
+        id: semversion
+        uses: cycjimmy/semantic-release-action@ad51787758d9654d5a75150a89a6fa9b3ccef95e #v8.1.4
+        env:
+          GITHUB_TOKEN: ${{ secrets.GITHUB_TOKEN }}
+        with:
+          skip_npm_plugin: true
+          semantic_version: 25.0.9
+          branches: main
+
+      - name: Docker push to GHCR
         env:
           GITHUB_TOKEN: ${{ secrets.GITHUB_TOKEN }}
           RELEASE_VERSION: ${{ steps.preview.outputs.new_release_version }}
@@ -88,11 +92,10 @@ jobs:
           docker push "$image:$RELEASE_VERSION"
           docker push "$image:latest"
 
-      - name: Retain recent GHCR images
+      - name: GHCR cleanup from old docker images
         uses: dataaxiom/ghcr-cleanup-action@ac45a8c04b1eb4b27974ca79a0a74f344c93664b # v1.3.0
         with:
-          # Excluding latest leaves at most 25 tagged images in total.
           exclude-tags: latest
-          keep-n-tagged: 24
+          keep-n-tagged: 50
           delete-untagged: true
           manifest-cache: false
