@@ -23,6 +23,8 @@ on:
 
 permissions:
   contents: write
+  issues: write
+  pull-requests: write
 
 # Prevent two merges from calculating the same version
 concurrency:
@@ -43,6 +45,8 @@ jobs:
       - name: Semantic Release
         id: semantic
         uses: cycjimmy/semantic-release-action@ad51787758d9654d5a75150a89a6fa9b3ccef95e #v8.1.4
+        env:
+          GITHUB_TOKEN: ${{ secrets.GITHUB_TOKEN }}
         with:
           skip_npm_plugin: true
           semantic_version: 25.0.9
