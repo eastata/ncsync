@@ -87,3 +87,12 @@ jobs:
           # Dry-run versions can be reused until real releases create Git tags.
           docker push "$image:$RELEASE_VERSION"
           docker push "$image:latest"
+
+      - name: Retain recent GHCR images
+        uses: dataaxiom/ghcr-cleanup-action@ac45a8c04b1eb4b27974ca79a0a74f344c93664b # v1.3.0
+        with:
+          # Excluding latest leaves at most 25 tagged images in total.
+          exclude-tags: latest
+          keep-n-tagged: 24
+          delete-untagged: true
+          manifest-cache: false
