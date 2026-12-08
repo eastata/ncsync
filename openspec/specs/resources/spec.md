@@ -2,16 +2,16 @@
 
 ## Purpose
 
-Resource, performance and deployment targets for an always-on Linux ARM64
-mirror. These are acceptance targets, not validated operating envelopes.
+Resource behavior and future acceptance targets for an always-on Linux ARM64
+mirror. Roadmap targets are not validated operating envelopes.
 CPU time, memory, network traffic and storage writes are first-class budgets.
 
 ## Requirements
 
-### Requirement: Resource acceptance profiles
-The project SHALL test the default, optional minimal and optional max profiles
-on Linux ARM64. All profiles SHALL honor detected allocation constraints,
-retain bounded admission and leave headroom.
+### Requirement: Integration lifecycle profiles
+The disposable integration runner SHALL exercise default, minimal and max
+container lifecycle profiles. These checks do not establish measured operating
+envelopes, resource headroom, audit completion or target-device support.
 
 #### Scenario: Default profile
 - **WHEN** the default profile is tested
@@ -27,34 +27,11 @@ retain bounded admission and leave headroom.
 - **THEN** it uses an explicitly configured memory budget above 1 GiB, for example 2 GiB or 3 GiB, without an application CPU ceiling or container CPU quota and with unlimited aggregate and audit bandwidth.
 - **AND** omission of the memory budget selects the 1 GiB default, not an unlimited or automatically expanded budget.
 
-### Requirement: Resource acceptance evidence
-Each profile SHALL complete initial sync, a 1% update pass, restart/resume and
-one local and remote audit without OOM or resource-limit failure. Tests SHALL
-record limits, peak container memory and RSS, CPU time, bytes, storage I/O and
-completion time.
-
-#### Scenario: Common acceptance fixture
-- **WHEN** a profile is tested
-- **THEN** the common fixture contains 10,000 files totaling 1 GiB across 100 directories, no file above 128 MiB, and at least 6 GiB initially free persistent enrolled storage.
-- **AND** a separate 4 GiB object case uses additional storage and Nextcloud and load generation run on another host.
-- **AND** workers are automatically derived rather than fixed so the profile exercises scaling.
-
-#### Scenario: Max-profile scaling
-- **WHEN** the max profile is benchmarked
-- **THEN** a host with at least 4 GiB available to the service runs a memory-sensitive workload with an explicitly configured 2 GiB or 3 GiB budget against the same workload capped at 1 GiB, with at least three runs per setting.
-- **AND** evidence demonstrates useful working memory or cache above 1 GiB and repeatable throughput improvement or reduced storage I/O, not merely increased RSS.
-- **AND** the workload, working set and measurements are recorded without promising linear speedup.
-
-### Requirement: Effective larger memory budgets (R2)
+### Requirement: Memory budget planning (R2)
 `NC_MEMORY_BUDGET` SHALL be a planning ceiling, not an eager allocation. Its
-default SHALL remain 1 GiB; explicit supported budgets above 1 GiB SHALL enable
-effective use of additional available memory when the workload benefits, while
-respecting detected allocation constraints and recovery headroom. A larger budget
-SHALL NOT require filling memory merely to demonstrate usage.
-
-#### Scenario: A larger budget benefits a suitable workload
-- **WHEN** a memory-sensitive workload runs with a supported budget above 1 GiB
-- **THEN** repeatable measurements demonstrate useful additional working memory or cache and improved throughput or reduced storage I/O compared with the 1 GiB budget.
+default SHALL remain 1 GiB; explicit budgets above 1 GiB affect admission and
+cache sizing subject to detected allocations. Useful scaling and whole-process
+headroom are not demonstrated.
 
 #### Scenario: A small workload does not need its budget
 - **WHEN** a workload needs less memory than its configured budget
@@ -90,46 +67,90 @@ overhead, retransmissions and other host traffic.
 - **WHEN** both aggregate and audit bandwidth limits are configured
 - **THEN** audit traffic is constrained by both limits.
 
-### Requirement: ARM64 deployment evidence (R1)
-The project SHALL build and test Linux ARM64 container images only and publish
-tested device, OS/kernel, filesystem and image combinations. Enrollment,
-synchronization, restart and recovery SHALL pass on each claimed combination.
-Production SHALL NOT require Docker Compose or an in-container shell.
+### Requirement: ARM64 image and support claims (R1)
+The project builds Linux ARM64 container images and CI runs on Linux ARM64.
+Production SHALL NOT require Docker Compose or an in-container shell. A
+device, OS/kernel, filesystem and image combination SHALL NOT be represented
+as tested unless its enrollment, synchronization, restart and recovery have
+actually been tested.
 
 #### Scenario: Publishing platform support
 - **WHEN** a device and filesystem combination is claimed as supported
 - **THEN** its image, enrollment, synchronization, restart and recovery have been tested.
 
-### Requirement: Cheap idle operation (R4)
-After convergence with no audit or full scan due, average CPU over 30 minutes
-SHOULD be at most 1% of one core on a named reference device, including
-polling and maintenance. No unchanged content GETs SHALL occur during that
-interval. Longer incremental polling SHALL be configurable without disabling
-eventual polling or full enumeration.
+### Requirement: Idle polling (R4)
+Ordinary reconciliation SHALL avoid fetching unchanged file bodies when
+metadata is stable and local content is healthy. Runtime polling is fixed at
+one minute and full enumeration at 24 hours; idle CPU has not been measured
+against a reference-device target.
 
-#### Scenario: Idle reference-device measurement
-- **WHEN** a converged service is measured for 30 minutes without an audit or full scan due
-- **THEN** ordinary polling and maintenance are included and unchanged file bodies are not fetched.
+#### Scenario: Unchanged healthy content
+- **WHEN** ordinary polling observes stable metadata and healthy owned content
+- **THEN** reconciliation does not fetch the unchanged file body; audits and repair are separate.
 
 ### Requirement: Budget background integrity work (R7)
-Audit-cycle targets SHALL be configurable, coverage durable and active sync
-prioritized. Overdue coverage SHALL be reported rather than overriding bandwidth
-limits. The remote byte audit reads approximately the mirrored data size again.
-Finite aggregate and audit rates apply only to the minimal reference profile.
+Audit coverage SHALL be durable and active sync prioritized. Overdue coverage
+SHALL NOT override bandwidth limits. When there are no missed items, invalid
+future timestamps or active cursor, the status reports a completed audit
+older than 30 days as `stale`; a never-completed audit is `pending`.
+This threshold is fixed, not configurable. The remote byte audit
+reads approximately the mirrored data size again. The integration runner
+sets finite aggregate and audit rates for its minimal profile.
 
-#### Scenario: Audit deadline cannot be met within limits
-- **WHEN** the configured audit rate cannot achieve the target cycle time
-- **THEN** status reports overdue coverage and retains the configured limit.
+#### Scenario: Audit coverage is old
+- **WHEN** an audit has no missed items, invalid future timestamps or active cursor and its last completion is more than 30 days old
+- **THEN** status reports `stale` and retains the configured bandwidth limit.
 
-### Requirement: Platform and sustained-operation evidence
-Platform and maintenance-free release claims SHALL include R1, R2 and M8
-evidence. Records SHALL identify image digest, device, OS/kernel, filesystem
-and storage, limits, fixture, duration and measurements. Host-only tests and
-cross-builds cannot substitute for target-platform evidence.
+### Requirement: Honest platform and sustained-operation claims
+Platform and maintenance-free release claims SHALL NOT be made without R1, R2
+and M8 evidence. Records SHALL identify image digest, device, OS/kernel,
+filesystem and storage, limits, fixture, duration and measurements.
+Host-only tests and cross-builds cannot substitute for target-platform evidence.
 
 #### Scenario: Release claim is evaluated
 - **WHEN** a release claims maintenance-free operation on a device
 - **THEN** reproducible platform, resource-envelope and seven-day soak evidence is available for the claimed combination.
+
+## Roadmap targets
+
+These targets are not established by the current implementation or test suite.
+They are retained for future work, not claimed as current requirements met.
+
+### Resource acceptance evidence
+Test all profiles on Linux ARM64 with detected allocation constraints, bounded
+admission and headroom. Each profile should complete initial sync, a 1% update
+pass, restart/resume and one local and remote audit without OOM or resource-limit
+failure. Record limits, peak container memory and RSS, CPU time, bytes, storage
+I/O and completion time.
+
+The common fixture should contain 10,000 files totaling 1 GiB across 100
+directories, no file above 128 MiB, and at least 6 GiB initially free persistent
+enrolled storage. A separate 4 GiB object case needs additional storage; Nextcloud
+and load generation run on another host. Derive workers automatically rather
+than fixing them so the profile exercises scaling.
+
+### Effective larger memory budgets (R2)
+On a host with at least 4 GiB available to the service, compare a suitable
+memory-sensitive workload with explicitly configured 2 GiB or 3 GiB and 1 GiB
+budgets, using at least three runs per setting. Demonstrate useful working memory
+or cache above 1 GiB and repeatable throughput improvement or reduced storage
+I/O, not merely increased RSS. Record workload, working set and measurements
+without promising linear speedup or filling unused memory.
+
+### ARM64 deployment evidence (R1)
+Publish tested device, OS/kernel, filesystem and image combinations after
+enrollment, synchronization, restart and recovery pass on each combination.
+
+### Cheap idle operation (R4)
+After convergence with no audit or full scan due, target average CPU of at most
+1% of one core over 30 minutes on a named reference device, including polling
+and maintenance, with no unchanged content GETs during that interval. Make
+longer incremental polling configurable without disabling eventual polling or
+full enumeration.
+
+### Background integrity pacing (R7)
+Make audit-cycle targets configurable and validate deadline behavior under
+bounded rates; no deadline fits every link and data size.
 
 ## Current assessment and evidence
 

@@ -121,9 +121,11 @@ class DocumentationFixtures(unittest.TestCase):
     def test_low_contrast_text_syntax_focus_and_callouts_fail(self):
         source = (self.site / "assets/site.css").read_text()
         for name in ("text", "text-muted", "link", "code-comment", "focus",
-                     "warning-text", "info-text", "danger-text"):
+                     "brand", "warning-text", "info-text", "danger-text",
+                     "warning-border", "info-border", "danger-border"):
             css = docs.re.sub(r"(--" + name + r":)\s*#[0-9a-fA-F]{6}", r"\1 #111111", source)
-            with self.subTest(token=name), self.assertRaisesRegex(docs.DocumentationError, "contrast "):
+            with self.subTest(token=name), self.assertRaisesRegex(
+                    docs.DocumentationError, "contrast " + name + "/"):
                 docs.theme_contrasts(css)
 
     def test_light_override_missing_tokens_swap_or_license_fail(self):

@@ -179,6 +179,7 @@ none need changes, and building the site.
 | Documentation contracts and gate fixtures | Static canonical deployment checks in `internal/deployment`, Python standard-library generated-site/contrast/link checker fixtures in `scripts/test_check_docs.py`; no browser, Docker, or external services for these focused tests | `go test -race ./internal/deployment`; `PYTHONDONTWRITEBYTECODE=1 python3 -m unittest scripts/test_check_docs.py` |
 | Linux storage regression | `cmd/ncsync/storage_linux_test.go`, real guarded storage and cross-component recovery with disposable local directories; Linux and filesystem guard prerequisites, no Compose or external service | `go test -race ./cmd/ncsync` on Linux |
 | Workflow controls | `scripts/test_openspec_gate.py`; Python and mocked OpenCode APIs, no external service | `make workflow-test` |
+| Third-party notice collector | `scripts/test_collect_licenses.py`; Python standard library and local fixtures | `PYTHONDONTWRITEBYTECODE=1 python3 -m unittest scripts/test_collect_licenses.py` |
 | Compose functional | `scripts/integration.sh`; disposable Nextcloud, dependencies and TLS proxy, local Docker/Compose | `scripts/integration.sh` when relevant and at milestones |
 | Documentation build | `scripts/check-docs.sh`; root/subpath Jekyll and local HTML/CSS/font/redirect/README checks plus positive/negative fixtures, local Docker and a pinned prebuilt image, read-only inputs and disposable output; acquisition may need network but checks are offline | `scripts/check-docs.sh` for every proposed change |
 | Documentation browser review | Home/user/developer pages at desktop/narrow widths, dark-only appearance, font success/failure, keyboard focus/navigation, copy feedback, code/tables/callouts; browser required | Report browser checks separately when presentation or interaction changes; static success is not browser evidence |
@@ -189,7 +190,9 @@ On Linux, `go test -race ./...` includes Linux-only storage regression tests;
 on macOS it does not. A Linux VM or disposable local Docker container can provide
 Linux where the host cannot, but a passing host-only run is not equivalent.
 GitHub Actions SHALL run the complete applicable Go suite on Linux ARM64, vet,
-pinned lint and the Compose functional suite, with failures propagated.
+pinned lint, third-party notice collector tests and the Compose functional
+suite, with failures propagated. The current workflow does not run the
+documentation build or its Python fixtures.
 
 The complete currently implemented Compose functional suite is `scripts/integration.sh`. It needs
 Linux ARM64 or macOS ARM64 with Docker Desktop, Compose v2, `openssl` and

@@ -55,12 +55,10 @@ bounded host retention rather than unlimited application log files.
 - **WHEN** reconciliation is clear but audit coverage is incomplete or overdue
 - **THEN** status reports the audit condition separately.
 
-### Requirement: Safe upgrades (M6)
-The project SHALL publish versioned images and a state/config compatibility
-policy. Supported upgrades SHALL preserve enrollment, pending work and owned
-content without manual SQL or re-enrollment and refuse unsupported versions
-before mutation. Schema changes SHALL have tested migration and recovery or
-rollback procedures; automatic image self-updates are not required.
+### Requirement: Refuse unsupported state (M6)
+The service SHALL refuse unsupported repository state before mutation rather
+than silently reinitializing it. The current implementation supports the
+current repository schema and configuration, not a migration or rebuild API.
 
 #### Scenario: Unsupported version
 - **WHEN** an unsupported state version is encountered
@@ -69,8 +67,8 @@ rollback procedures; automatic image self-updates are not required.
 ### Requirement: Supervised deployment (M7)
 After provisioning and enrollment, deployment SHALL use a single non-root
 service container with persistent state, read-only config and secrets, no
-privileged mode and no production sidecars. A tested Linux ARM64 supervision
-recipe SHALL provide one canonical public default installation covering
+privileged mode and no production sidecars. A canonical public Linux ARM64
+supervision recipe SHALL cover
 startup, restart, shutdown, stop grace, delayed retries and log retention,
 with resource adjustments delegated to the configuration reference.
 The three project acceptance profiles SHALL remain covered by the
@@ -99,15 +97,24 @@ host boot or supervisor behavior on a particular device.
 - **THEN** the recipe sets a stop grace of at least 30 seconds, a failed-process retry delay of at least 30 seconds and bounded host log retention.
 - **AND** static recipe checks are distinguished from execution of the host supervisor.
 
-### Requirement: Sustained stability (M8)
-Each resource profile SHALL pass a seven-day soak with churn, outage, process
+## Roadmap targets
+
+These targets are not established by the current implementation or tests.
+They remain goals, not claims about supported upgrades or sustained operation.
+
+### Safe upgrades (M6)
+Maintain versioned images and establish a state/config compatibility policy. Supported
+upgrades should preserve enrollment, pending work and owned content without
+manual SQL or re-enrollment. Schema changes need tested migration and recovery
+or rollback procedures; automatic image self-updates are not required.
+
+### Sustained stability (M8)
+Each resource profile should pass a seven-day soak with churn, outage, process
 restarts and storage exhaustion/recovery, without manual cleanup, lost
 acknowledged publication or OOM. Record memory, descriptors, backlog,
 reclamation and storage writes; investigate unexplained growth before release.
-
-#### Scenario: Storage fills and later recovers during soak
-- **WHEN** storage capacity is exhausted and then restored
-- **THEN** the service preserves acknowledged publication and pending work and resumes without manual cleanup.
+When storage capacity is exhausted and restored during the soak, verify that
+acknowledged publication and pending work survive and resume without manual cleanup.
 
 ## Current assessment and evidence
 

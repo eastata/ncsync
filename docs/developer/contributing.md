@@ -28,6 +28,8 @@ digest-pinned Jekyll image named in the
 [checker source](https://github.com/eastata/ncsync/blob/main/scripts/check-docs.sh).
 There is no need to install Ruby, Bundler, Node, or npm on the host.
 
-The checker does not test external links, command execution, accessibility, or
-device compatibility. Review those separately. For app/add-on development
-instead of upstream changes, use [Build an integration]({{ '/developer/' | relative_url }}).
+The checker includes static theme contrast checks, but not browser-based
+accessibility or interaction review. It does not test external links, command
+examples, or device compatibility. Review those separately. For app/add-on
+development instead of upstream changes, use
+[Build an integration]({{ '/developer/' | relative_url }}).

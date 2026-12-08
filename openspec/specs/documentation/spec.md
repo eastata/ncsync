@@ -176,6 +176,9 @@ incorrect canonical URLs, and unresolved Liquid. README links to public routes
 and known GitHub repository targets SHALL be validated locally without
 requesting external sites. Positive and negative fixtures SHALL establish
 that rejection paths fail for the intended reason.
+The static theme check SHALL evaluate the configured token pairs for text,
+syntax, callouts, focus and active navigation; it SHALL NOT be presented as a
+browser-based accessibility or interaction review.
 
 #### Scenario: Checks follow documentation consolidation
 - **WHEN** README material moves to its canonical public guide or a guide becomes a redirect
