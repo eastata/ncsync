@@ -24,8 +24,7 @@ on:
 
 permissions:
   contents: write
-  issues: write
-  pull-requests: write
+  packages: write
 
 # Prevent two merges from calculating the same version
 concurrency:
@@ -38,7 +37,7 @@ jobs:
 #      github.event.pull_request.merged == true &&
 #      github.repository == 'eastata/ncsync'
     runs-on: ubuntu-26.04-arm
-    timeout-minutes: 5
+    timeout-minutes: 30
     steps:
       - name: Checkout
         uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 #v7.0.1
@@ -61,6 +60,10 @@ jobs:
         env:
           RELEASE_VERSION: ${{ steps.preview.outputs.new_release_version }}
         run: |
+          if [[ ! "$RELEASE_VERSION" =~ ^[0-9]+\.[0-9]+\.[0-9]+(-[0-9A-Za-z.-]+)?$ ]] || (( ${#RELEASE_VERSION} > 128 )); then
+            echo "No valid Docker-compatible release version was calculated." >&2
+            exit 1
+          fi
           base=gcr.io/distroless/static-debian13:latest
           digest=$(docker buildx imagetools inspect --raw "$base" |
             jq -er '[.manifests[] | select(.platform.os == "linux" and .platform.architecture == "arm64") | .digest] | if length == 1 and (.[0] | test("^sha256:[0-9a-f]{64}$")) then .[0] else error("expected one ARM64 base digest") end')
@@ -71,21 +74,16 @@ jobs:
             --build-arg "REVISION=$(git rev-parse HEAD)" \
             --build-arg "CREATED=$(date -u +%Y-%m-%dT%H:%M:%SZ)" .
 
-      - name: Semantic Release
-        id: semantic
-        uses: cycjimmy/semantic-release-action@ad51787758d9654d5a75150a89a6fa9b3ccef95e #v8.1.4
+      - name: Push to GHCR
         env:
           GITHUB_TOKEN: ${{ secrets.GITHUB_TOKEN }}
-        with:
-          skip_npm_plugin: true
-          semantic_version: 25.0.9
-#          branches: main
-          branches: dev
-          dry_run: true
-
-      - name: Push to GHCR
+          RELEASE_VERSION: ${{ steps.preview.outputs.new_release_version }}
         run: |
-          echo ${{ steps.semantic.outputs.new_release_version }}
-          echo ${{ steps.semantic.outputs.new_release_major_version }}
-          echo ${{ steps.semantic.outputs.new_release_minor_version }}
-          echo ${{ steps.semantic.outputs.new_release_patch_version }}
+          image="ghcr.io/$(printf '%s' "$GITHUB_REPOSITORY" | tr '[:upper:]' '[:lower:]')"
+          echo "$GITHUB_TOKEN" | docker login ghcr.io --username "$GITHUB_ACTOR" --password-stdin
+          trap 'docker logout ghcr.io >/dev/null' EXIT
+          docker tag ncsync:latest "$image:$RELEASE_VERSION"
+          docker tag ncsync:latest "$image:latest"
+          # Dry-run versions can be reused until real releases create Git tags.
+          docker push "$image:$RELEASE_VERSION"
+          docker push "$image:latest"
