@@ -20,7 +20,15 @@ Ask about material ambiguities. Never implement tasks or mark checkboxes.
 
 Follow the task artifact format in the workflow spec: at most 20 ordered TNN
 tasks, each with scoped paths, acceptance and supported exact focused validation,
-plus all applicable final checks. Tasks must fit bounded independent workers.
+plus all applicable final checks. Size each task for one 24-step inexpensive
+worker turn AFTER startup and verification, with known interfaces, a small file
+set and concrete assertions. Split broad integration before launch; preserve
+indivisible concurrency invariants and compatible production/fake contracts.
+Record dependencies/interfaces, non-goals and relevant invariants for compact
+worker packets, not full-spec rereads. Declare relevant permanent product specs
+as backticked `openspec/specs/CAPABILITY/spec.md` paths in design.md; engineering
+is always a dependency. Only changed requirements and their dependent evidence
+need renewed review; equivalent tooling edits do not invalidate product approval.
 Classify every task check by test category and required environment using the
 engineering specification; distinguish host unit, Linux storage, workflow and
 Compose functional tests, and toolchain-dependent documentation builds. Identify

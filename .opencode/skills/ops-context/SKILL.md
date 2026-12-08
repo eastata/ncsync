@@ -1,6 +1,6 @@
 ---
 name: ops-context
-description: Required startup context before any response, including greetings and test acknowledgements, for the openspec primary agent and its authorized ops-task children only. Reuse after successful bootstrap.
+description: Required supervisor startup context for the openspec primary agent. Workers use their compact agent and task packet.
 ---
 
 # Activate project context
@@ -9,8 +9,8 @@ All repository paths below are relative to the repository root, not this skill.
 
 ## Entry and reuse
 
-Use only in the selected `openspec` primary agent or an `ops-task` child
-assigned by that agent through `ops-apply`. In Build or any other primary
+Use only in the selected `openspec` primary agent. Workers do not load this
+supervisor protocol. In Build or any other primary
 agent, stop and ask the user to select `openspec`; explicit invocation of an
 `ops-*` skill does not authorize changing the selected agent.
 
@@ -29,8 +29,8 @@ changed inputs after edits or instruction updates, and missing inputs after
 compaction; never let deduplication skip required CLI state, gate checks,
 validation or lifecycle handling. A canary or completion note alone is not a
 substitute for missing instructions. Keep this bookkeeping in session context,
-not a shared on-disk flag: a fresh child must load its own context, regardless
-of what its parent loaded. Do not paste the whole bootstrap into worker prompts.
+not a shared on-disk flag. Workers use their compact agent and task packet;
+do not paste this bootstrap or whole specifications into worker prompts.
 
 ## Shared instructions
 
@@ -48,8 +48,9 @@ of what its parent loaded. Do not paste the whole bootstrap into worker prompts.
    `openspec/changes/` and completed changes under `openspec/changes/archive/`.
    Read configuration and change artifacts when relevant, not the entire tree.
 4. Use `ops-plan`, `ops-review`, `ops-apply` and `ops-archive` only in the
-   `openspec` primary session. Only apply delegates, using fresh bounded `ops-task`
-   workers. Generated OpenSpec skills alone do not enforce the project gates.
+    `openspec` primary session. Only apply delegates, using bounded inexpensive
+    `ops-task` workers, fresh for independent tasks with optional scoped follow-up.
+    Generated OpenSpec skills alone do not enforce the project gates.
    When routing through `openspec`, use the project phase skills for planning,
    review, implementation and archival instead of its generic phase routing.
 5. Loading this skill alone does not start a phase, run commands, authorize

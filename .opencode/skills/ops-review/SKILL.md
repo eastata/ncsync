@@ -19,8 +19,14 @@ is missing or stale, use `ops-plan` to validate and record the current plan
 first. Never bypass a failing planning gate.
 
 Critically inspect requirements, design, feasibility, risks, test coverage,
-task dependency order, scope, independent testability and 24-step worker
-feasibility. Check supported validations and all applicable final checks.
+task dependency order, scope, independent testability and useful 24-step worker
+budget after startup and checks. Reject oversized integration or planned repeated
+exhaustion. Require known interfaces, relevant invariants, compact packet inputs
+and compatible fake/production contracts. Check explicit requirement dependencies
+in design.md. Check supported validations and all applicable final checks.
+Tie promised regressions to actual assertions and verify focused filters select
+them; require proportional semantic review for persistence/concurrency risks.
+Keep inexpensive workers normal; do not silently change the configured model.
 Verify each test category, required platform and actual execution route;
 excluded/skipped Linux tests are not evidence, and Compose is not required for
 Docker-free Linux storage regressions.
