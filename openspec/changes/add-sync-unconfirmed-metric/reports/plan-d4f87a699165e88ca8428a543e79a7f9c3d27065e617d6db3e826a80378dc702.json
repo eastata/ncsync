@@ -1,0 +1,10 @@
+{
+  "decision": "BLOCKED",
+  "reason": "User decision required: the proposed arrival fence prevents false live zero, but a crash between an overlapping confirmation commit and corrective invalidation can lose a previously durable uncertainty anchor; approving this durability limitation would weaken the original plan.",
+  "change": "add-sync-unconfirmed-metric",
+  "phase": "plan",
+  "agent": "openspec",
+  "model": "openai/gpt-6.1-terra-flex",
+  "session_id": "ses_da9322507ffeQeEz7gGkTK1oc1",
+  "plan_fingerprint": "10f89023297d00359d33b0e977eb0130d05ae665c652a378d7654026dfb674f5"
+}

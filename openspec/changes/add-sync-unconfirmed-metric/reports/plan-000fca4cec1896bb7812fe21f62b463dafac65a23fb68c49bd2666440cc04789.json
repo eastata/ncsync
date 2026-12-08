@@ -1,0 +1,46 @@
+{
+  "decision": "READY_FOR_REVIEW",
+  "next_phase": "review",
+  "inputs": [
+    "planning artifacts",
+    "approved metric name and semantics",
+    "relevant permanent specs, implementation and tests"
+  ],
+  "actions": [
+    "planned and validated",
+    "classified host, Linux storage, workflow, Compose and documentation checks",
+    "verified supported task contracts and final documentation reconciliation"
+  ],
+  "outputs": [
+    "proposal.md",
+    "specs/operations/spec.md",
+    "specs/storage/spec.md",
+    "design.md",
+    "tasks.md"
+  ],
+  "validations": [
+    {
+      "command": "openspec status --change add-sync-unconfirmed-metric --json",
+      "result": "PASS"
+    },
+    {
+      "command": "openspec validate add-sync-unconfirmed-metric --strict --no-interactive",
+      "result": "PASS"
+    }
+  ],
+  "unresolved_issues": [],
+  "change": "add-sync-unconfirmed-metric",
+  "phase": "plan",
+  "agent": "openspec",
+  "model": "openai/gpt-6.1-sol-flex",
+  "session_id": "ses_da94d0c96ffeuTXZnzXUFPby0Q",
+  "plan_fingerprint": "315c37e756d17950937ee6f573465e171851583a21ac51dbb0cfdce6493f55e9",
+  "planning_snapshot": {
+    ".openspec.yaml": "e26069bac28fe68cf480d2fc07bd85d727cbeb436d9309b0b0b0b7cc4da66b6b",
+    "design.md": "ce4e274cf6cb51952246de310031dcaf1582ed94a29835a96a95745cec206aec",
+    "proposal.md": "033b228324abf7f9cdd3bb90bb130b5a76b989fc882ccf1e82b30b2f559c361c",
+    "specs/operations/spec.md": "d055c35d44acbcd0019a601e7cad1136d1b4b3ce5c84f5dce0caa708401e8a24",
+    "specs/storage/spec.md": "850be3f57bb5951ff92a876586f71a414894b80fc0de803f3a61f60f7a1e9c05",
+    "tasks.md": "7e526729cce3104ab5230a00216ec9fb95277ad5fea7ff78b19398b483135d2b"
+  }
+}

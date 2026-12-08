@@ -1,0 +1,27 @@
+{
+  "decision": "APPROVED",
+  "next_phase": "apply",
+  "inputs": [
+    "planning artifacts",
+    "relevant implementation"
+  ],
+  "actions": [
+    "self-reviewed plan and feasibility"
+  ],
+  "outputs": [
+    "review"
+  ],
+  "validations": [
+    {
+      "command": "openspec validate add-sync-unconfirmed-metric --strict --no-interactive",
+      "result": "PASS"
+    }
+  ],
+  "unresolved_issues": [],
+  "change": "add-sync-unconfirmed-metric",
+  "phase": "review",
+  "agent": "openspec",
+  "model": "openai/gpt-6.1-terra-flex",
+  "session_id": "ses_da92d1347ffe3M03glGVv54iWY",
+  "plan_fingerprint": "caee149599ba205cea93219b9d4c63352051b825ca6f0e35cbc31481da92f721"
+}

@@ -1,0 +1,10 @@
+{
+  "decision": "REJECTED",
+  "reason": "HIGH \u2014 design.md sections 2\u20133 and tasks.md T03\u2013T04: an event received while confirmation holds the tracker mutex can wait behind that commit; after unlock a status reader may acquire the mutex before the waiting event callback, exposing zero despite the newer received event. Mutex serialization and publishing the hint afterward do not prevent this ordering, contrary to the no-newer-event confirmation requirement. Replan the event-arrival/confirmation/status synchronization so arrival fences zero before a blocked callback can be overtaken, and add a deterministic barrier test covering a blocked confirmation commit, event arrival, and concurrent status read.",
+  "change": "add-sync-unconfirmed-metric",
+  "phase": "review",
+  "agent": "openspec",
+  "model": "openai/gpt-6.1-terra-flex",
+  "session_id": "ses_da9367b9dffek4S5havbwcqNEX",
+  "plan_fingerprint": "315c37e756d17950937ee6f573465e171851583a21ac51dbb0cfdce6493f55e9"
+}

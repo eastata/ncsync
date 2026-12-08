@@ -1,0 +1,37 @@
+{
+  "decision": "READY_FOR_REVIEW",
+  "next_phase": "review",
+  "inputs": [
+    "planning artifacts",
+    "user decision accepting limited metric inaccuracy during an overlapping-commit crash"
+  ],
+  "actions": [
+    "replanned arrival fence and deterministic concurrency test",
+    "documented metric-only crash limitation and recovery coverage",
+    "validated planning artifacts"
+  ],
+  "outputs": [
+    "planning artifacts"
+  ],
+  "validations": [
+    {
+      "command": "openspec validate add-sync-unconfirmed-metric --strict --no-interactive",
+      "result": "PASS"
+    }
+  ],
+  "unresolved_issues": [],
+  "change": "add-sync-unconfirmed-metric",
+  "phase": "plan",
+  "agent": "openspec",
+  "model": "openai/gpt-6.1-terra-flex",
+  "session_id": "ses_da9322507ffeQeEz7gGkTK1oc1",
+  "plan_fingerprint": "caee149599ba205cea93219b9d4c63352051b825ca6f0e35cbc31481da92f721",
+  "planning_snapshot": {
+    ".openspec.yaml": "e26069bac28fe68cf480d2fc07bd85d727cbeb436d9309b0b0b0b7cc4da66b6b",
+    "design.md": "820b3b096b8cafad9f74aabba36d76d8edabbf9d3156bf3874f71a729964aaec",
+    "proposal.md": "8485248c79a0835cb1c9e07363674ad640cbc32b11e0295587366d87c5d4865f",
+    "specs/operations/spec.md": "a74ea78a3a8613677e24c94590df25b5ae029a20637bbebf5333707520d0fa32",
+    "specs/storage/spec.md": "5843c0132e6260995a7eae8265ee08fea4e31de9dd19508821328f2528499a60",
+    "tasks.md": "a1810c5a3b73e3f5b347d884fa2abc89726b82bc6d5da71adabca5c8c37b49db"
+  }
+}
