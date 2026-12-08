@@ -21,6 +21,7 @@ on:
       - 'opencode.json'
       - 'README.md'
 
+
 permissions:
   contents: write
 
