@@ -42,6 +42,9 @@ jobs:
       - name: Checkout
         uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 #v7.0.1
 
+      - name: Build Docker image
+        run: docker build --platform linux/arm64 --tag ncsync:build-check .
+
       - name: Semantic Release
         id: semantic
         uses: cycjimmy/semantic-release-action@ad51787758d9654d5a75150a89a6fa9b3ccef95e #v8.1.4
