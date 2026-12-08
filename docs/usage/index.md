@@ -13,6 +13,7 @@ default; if enabled, removal follows a confirmation policy.
 > **This mirror is not a backup.** It is not versioned or immutable, so remote
 > deletion or corruption may propagate. Arrange a separate historical backup
 > when recovery of earlier versions matters.
+{: .callout-warning }
 
 Provisioning is explicit and requires an existing persistent storage allocation,
 configuration and a private Nextcloud app password. Follow the

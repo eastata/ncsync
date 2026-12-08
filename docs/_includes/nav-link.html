@@ -1,0 +1,9 @@
+{% assign is_current = false %}
+{% assign is_section = false %}
+{% if page.url == include.url and include.section != true %}
+  {% assign is_current = true %}
+{% endif %}
+{% if include.section and page.url contains include.url %}
+  {% assign is_section = true %}
+{% endif %}
+<li><a href="{{ include.url | relative_url }}"{% if is_current %} class="is-current" aria-current="page"{% elsif is_section %} class="is-section"{% endif %}>{{ include.label }}</a></li>

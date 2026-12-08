@@ -17,6 +17,7 @@ been validated.
 
 > **A mirror is not a backup.** It is not versioned or immutable. Arrange a
 > separate historical backup if earlier versions must be recoverable.
+{: .callout-warning }
 
 ## Image and storage allocation
 

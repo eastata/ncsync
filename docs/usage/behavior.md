@@ -17,6 +17,7 @@ files.
 > immutable. Changes, deletions, or corruption at the source can be reflected
 > locally. Keep a separate, independent backup if you need to recover earlier
 > versions or protect against source loss.
+{: .callout-warning }
 
 See the [Usage overview]({{ '/usage/' | relative_url }}) and
 [operation and status]({{ '/usage/operations/' | relative_url }}) for related

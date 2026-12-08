@@ -5,42 +5,50 @@
     <meta name="viewport" content="width=device-width, initial-scale=1">
     <title>{% if page.title %}{{ page.title }} · {% endif %}{{ site.title }}</title>
     <link rel="stylesheet" href="{{ '/assets/site.css' | relative_url }}">
+    <script src="{{ '/assets/site.js' | relative_url }}" defer></script>
   </head>
   <body>
     <a class="skip-link" href="#main">Skip to content</a>
     <header class="site-header">
-      <a class="brand" href="{{ '/' | relative_url }}">ncsync</a>
-      <p>One-way Nextcloud-to-local mirror</p>
+      <div class="header-inner">
+        <a class="brand" href="{{ '/' | relative_url }}">ncsync</a>
+        <p>One-way Nextcloud-to-local mirror</p>
+      </div>
     </header>
     <div class="page-shell">
-      <nav aria-label="Documentation">
+      <div class="sidebar">
+        <button class="nav-toggle" type="button" aria-expanded="false" aria-controls="docs-nav" hidden>
+          <span>Documentation navigation</span><span class="nav-toggle-icon" aria-hidden="true"></span>
+        </button>
+      <nav id="docs-nav" aria-label="Documentation">
         <ul class="top-nav">
-          <li><a href="{{ '/' | relative_url }}">Home</a></li>
-          <li><a href="{{ '/usage/' | relative_url }}">Usage</a></li>
-          <li><a href="{{ '/developer/' | relative_url }}">Developer</a></li>
+          {% include nav-link.html url="/" label="Home" %}
+          {% include nav-link.html url="/usage/" label="Usage" section=true %}
+          {% include nav-link.html url="/developer/" label="Developer" section=true %}
         </ul>
         <h2>Usage</h2>
         <ul>
-          <li><a href="{{ '/usage/' | relative_url }}">Overview</a></li>
-          <li><a href="{{ '/usage/getting-started/' | relative_url }}">Getting started</a></li>
-          <li><a href="{{ '/usage/configuration/' | relative_url }}">Configuration and resources</a></li>
-          <li><a href="{{ '/usage/deployment/' | relative_url }}">Deployment and storage safety</a></li>
-          <li><a href="{{ '/usage/behavior/' | relative_url }}">Synchronization behavior</a></li>
-          <li><a href="{{ '/usage/operations/' | relative_url }}">Operation and status</a></li>
-          <li><a href="{{ '/usage/troubleshooting/' | relative_url }}">Troubleshooting</a></li>
-          <li><a href="{{ '/usage/platforms/' | relative_url }}">Platforms and devices</a></li>
-          <li><a href="{{ '/usage/platforms/raspberry-pi/' | relative_url }}">Raspberry Pi</a></li>
-          <li><a href="{{ '/usage/reference/' | relative_url }}">Commands and settings reference</a></li>
+          {% include nav-link.html url="/usage/" label="Overview" %}
+          {% include nav-link.html url="/usage/getting-started/" label="Getting started" %}
+          {% include nav-link.html url="/usage/configuration/" label="Configuration and resources" %}
+          {% include nav-link.html url="/usage/deployment/" label="Deployment and storage safety" %}
+          {% include nav-link.html url="/usage/behavior/" label="Synchronization behavior" %}
+          {% include nav-link.html url="/usage/operations/" label="Operation and status" %}
+          {% include nav-link.html url="/usage/troubleshooting/" label="Troubleshooting" %}
+          {% include nav-link.html url="/usage/platforms/" label="Platforms and devices" %}
+          {% include nav-link.html url="/usage/platforms/raspberry-pi/" label="Raspberry Pi" %}
+          {% include nav-link.html url="/usage/reference/" label="Commands and settings reference" %}
         </ul>
         <h2>Developer</h2>
         <ul>
-          <li><a href="{{ '/developer/' | relative_url }}">Getting started</a></li>
-          <li><a href="{{ '/developer/local-stack/' | relative_url }}">Local development stack</a></li>
-          <li><a href="{{ '/developer/testing/' | relative_url }}">Tests and troubleshooting</a></li>
-          <li><a href="{{ '/developer/architecture/' | relative_url }}">Repository and architecture</a></li>
-          <li><a href="{{ '/developer/contributing/' | relative_url }}">Contribution workflow and site build</a></li>
+          {% include nav-link.html url="/developer/" label="Getting started" %}
+          {% include nav-link.html url="/developer/local-stack/" label="Local development stack" %}
+          {% include nav-link.html url="/developer/testing/" label="Tests and troubleshooting" %}
+          {% include nav-link.html url="/developer/architecture/" label="Repository and architecture" %}
+          {% include nav-link.html url="/developer/contributing/" label="Contribution workflow and site build" %}
         </ul>
       </nav>
+      </div>
       <main id="main">
         {{ content }}
       </main>

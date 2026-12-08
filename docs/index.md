@@ -13,6 +13,7 @@ use is a maintained local copy for constrained devices and low-bandwidth links.
 **A mirror is not a backup.** Changes or corruption at the source can affect the
 mirror, and it does not preserve historical versions. Keep an independent,
 versioned backup if you need historical recovery.
+{: .callout-warning }
 
 Begin with the [Usage overview]({{ '/usage/' | relative_url }}) and its
 [getting-started guide]({{ '/usage/getting-started/' | relative_url }}). People
