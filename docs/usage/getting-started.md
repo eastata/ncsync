@@ -6,11 +6,11 @@ permalink: /usage/getting-started/
 
 # Getting started
 
-This guide builds and enrolls one Linux ARM64 ncsync mirror, then runs its first
-synchronization. It assumes Docker with Buildx is installed and its local daemon
-is available. Run the commands on the Linux ARM64 host unless a step says
-otherwise. The image is built from this repository; this guide does not rely on
-a published image.
+This recommended guide is part of the published ncsync documentation site:
+[ncsync.eastata.com](https://ncsync.eastata.com). It enrolls one Linux ARM64
+ncsync mirror and runs its first synchronization. It assumes Docker is installed
+and its local daemon is available. Run commands on the Linux ARM64 host unless a
+step says otherwise.
 
 ncsync copies files **from Nextcloud to a local mirror**; it does not upload
 local changes. A mirror is not a historical or immutable backup. Remote
@@ -54,18 +54,19 @@ The runtime keeps a logical reserve of 1 GiB and 16 inodes for recovery. This
 is not a filesystem quota and does not reserve physical space or protect
 against other host writers.
 
-## 2. Build the Linux ARM64 image
+## 2. Pull the production image
 
-From the root of the ncsync repository on the Linux ARM64 host, build and load
-the local image:
+Use the official production image reference:
 
 ```bash
-docker buildx build --platform linux/arm64 --load -t ncsync:local .
+docker pull ghcr.io/eastata/ncsync:latest
 ```
 
-The final `.` means “use this repository directory as the build context.”
-The resulting image runs as UID/GID `1000:1000` and is distroless: it contains
-the ncsync executable, not a shell. Do not try to run `sh` inside it.
+Production targets Linux ARM64. The `latest` tag is mutable, and a cached image
+may not be current. Pulling retrieves the tag for Docker's selected platform; it
+does not update or replace an already-running container. Recreate the container
+under its supervisor to run a newly pulled image. The image runs as UID/GID
+`1000:1000` and contains no shell; do not try to run `sh` inside it.
 
 ## 3. Create private configuration and enter the app password
 
@@ -173,7 +174,7 @@ docker run --rm --read-only --user 1000:1000 \
   --mount type=bind,src=/srv/ncsync-allocation,dst=/data,readonly \
   --mount type=bind,src=/etc/ncsync/ncsync.json,dst=/etc/ncsync/ncsync.json,readonly \
   --mount type=bind,src=/etc/ncsync/nextcloud-app-password,dst=/run/secrets/nextcloud-app-password,readonly \
-  ncsync:local check --config /etc/ncsync/ncsync.json
+  ghcr.io/eastata/ncsync:latest check --config /etc/ncsync/ncsync.json
 ```
 
 Expected result: exit status `0` and `configuration valid`. This checks
@@ -192,7 +193,7 @@ docker run --rm --read-only --user 1000:1000 --cap-drop=ALL \
   --mount type=bind,src=/srv/ncsync-allocation,dst=/data \
   --mount type=bind,src=/etc/ncsync/ncsync.json,dst=/etc/ncsync/ncsync.json,readonly \
   --mount type=bind,src=/etc/ncsync/nextcloud-app-password,dst=/run/secrets/nextcloud-app-password,readonly \
-  ncsync:local enroll --config /etc/ncsync/ncsync.json
+  ghcr.io/eastata/ncsync:latest enroll --config /etc/ncsync/ncsync.json
 ```
 
 Expected result: exit status `0`; ncsync reports that it enrolled the volume
@@ -210,7 +211,7 @@ docker run --rm --read-only --user 1000:1000 \
   --mount type=bind,src=/srv/ncsync-allocation,dst=/data \
   --mount type=bind,src=/etc/ncsync/ncsync.json,dst=/etc/ncsync/ncsync.json,readonly \
   --mount type=bind,src=/etc/ncsync/nextcloud-app-password,dst=/run/secrets/nextcloud-app-password,readonly \
-  ncsync:local check --readiness --config /etc/ncsync/ncsync.json
+  ghcr.io/eastata/ncsync:latest check --readiness --config /etc/ncsync/ncsync.json
 ```
 
 On a valid enrollment this command **intentionally exits `3`**, with a message
@@ -231,7 +232,7 @@ docker run --rm --read-only --user 1000:1000 --cap-drop=ALL \
   --mount type=bind,src=/srv/ncsync-allocation,dst=/data \
   --mount type=bind,src=/etc/ncsync/ncsync.json,dst=/etc/ncsync/ncsync.json,readonly \
   --mount type=bind,src=/etc/ncsync/nextcloud-app-password,dst=/run/secrets/nextcloud-app-password,readonly \
-  ncsync:local sync-once --config /etc/ncsync/ncsync.json
+  ghcr.io/eastata/ncsync:latest sync-once --config /etc/ncsync/ncsync.json
 ```
 
 Exit `0` means currently due work is clear and there are no deletion
@@ -257,7 +258,7 @@ docker run -d --name ncsync --user 1000:1000 --read-only \
   --mount type=bind,src=/srv/ncsync-allocation,dst=/data \
   --mount type=bind,src=/etc/ncsync/ncsync.json,dst=/etc/ncsync/ncsync.json,readonly \
   --mount type=bind,src=/etc/ncsync/nextcloud-app-password,dst=/run/secrets/nextcloud-app-password,readonly \
-  ncsync:local serve --config /etc/ncsync/ncsync.json
+  ghcr.io/eastata/ncsync:latest serve --config /etc/ncsync/ncsync.json
 ```
 
 While it is running, inspect status by invoking the executable directly (the

@@ -1,0 +1,39 @@
+{
+  "change": "simplify-published-documentation",
+  "decision": "ARCHIVED",
+  "checks_performed": [
+    {
+      "check": "python3 scripts/openspec-gate.py check-archive simplify-published-documentation",
+      "result": "PASS"
+    },
+    {
+      "check": "openspec validate simplify-published-documentation --strict --no-interactive",
+      "result": "PASS"
+    },
+    {
+      "check": "openspec archive simplify-published-documentation --yes",
+      "result": "PASS; archived as 2026-12-08-simplify-published-documentation and synchronized the documentation spec"
+    },
+    {
+      "check": "Post-archive permanent-spec synchronization inspection",
+      "result": "PASS"
+    },
+    {
+      "check": "openspec validate documentation --type spec --strict --no-interactive",
+      "result": "PASS"
+    },
+    {
+      "check": "openspec validate --archived --strict --no-interactive",
+      "result": "PASS"
+    },
+    {
+      "check": "openspec validate --all --strict --no-interactive",
+      "result": "WARNINGS; failed on pre-existing long-requirement warnings in the operations and workflow specs, unrelated to this change"
+    }
+  ],
+  "limitations": [
+    "The published site, external links, and GHCR image availability were not verified.",
+    "The archive review was performed in the same primary session and is not independent scrutiny.",
+    "Repository-wide strict validation remains blocked by warnings in the operations and workflow specs; the synchronized documentation spec and archived-task validation pass."
+  ]
+}

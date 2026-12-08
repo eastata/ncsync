@@ -1,0 +1,257 @@
+environment=host; invocation=scripts/integration.sh
+ Network ncsync-test-5820cec1430a_default  Creating
+ Network ncsync-test-5820cec1430a_default  Created
+ Volume "ncsync-test-5820cec1430a_db-data"  Creating
+ Volume "ncsync-test-5820cec1430a_db-data"  Created
+ Volume "ncsync-test-5820cec1430a_nextcloud-data"  Creating
+ Volume "ncsync-test-5820cec1430a_nextcloud-data"  Created
+ Volume "ncsync-test-5820cec1430a_caddy-data"  Creating
+ Volume "ncsync-test-5820cec1430a_caddy-data"  Created
+ Container ncsync-test-5820cec1430a-redis-1  Creating
+ Container ncsync-test-5820cec1430a-db-1  Creating
+ Container ncsync-test-5820cec1430a-redis-1  Created
+ Container ncsync-test-5820cec1430a-db-1  Created
+ Container ncsync-test-5820cec1430a-nextcloud-1  Creating
+ Container ncsync-test-5820cec1430a-nextcloud-1  Created
+ Container ncsync-test-5820cec1430a-caddy-1  Creating
+ Container ncsync-test-5820cec1430a-caddy-1  Created
+ Container ncsync-test-5820cec1430a-db-1  Starting
+ Container ncsync-test-5820cec1430a-redis-1  Starting
+ Container ncsync-test-5820cec1430a-redis-1  Started
+ Container ncsync-test-5820cec1430a-db-1  Started
+ Container ncsync-test-5820cec1430a-redis-1  Waiting
+ Container ncsync-test-5820cec1430a-db-1  Waiting
+ Container ncsync-test-5820cec1430a-redis-1  Healthy
+ Container ncsync-test-5820cec1430a-db-1  Healthy
+ Container ncsync-test-5820cec1430a-nextcloud-1  Starting
+ Container ncsync-test-5820cec1430a-nextcloud-1  Started
+ Container ncsync-test-5820cec1430a-nextcloud-1  Waiting
+ Container ncsync-test-5820cec1430a-nextcloud-1  Healthy
+ Container ncsync-test-5820cec1430a-caddy-1  Starting
+ Container ncsync-test-5820cec1430a-caddy-1  Started
+ Container ncsync-test-5820cec1430a-db-1  Waiting
+ Container ncsync-test-5820cec1430a-nextcloud-1  Waiting
+ Container ncsync-test-5820cec1430a-caddy-1  Waiting
+ Container ncsync-test-5820cec1430a-redis-1  Waiting
+ Container ncsync-test-5820cec1430a-redis-1  Healthy
+ Container ncsync-test-5820cec1430a-nextcloud-1  Healthy
+ Container ncsync-test-5820cec1430a-caddy-1  Healthy
+ Container ncsync-test-5820cec1430a-db-1  Healthy
+#0 building with "desktop-linux" instance using docker driver
+
+#1 [ncsync-minimal internal] load build definition from Dockerfile
+#1 transferring dockerfile: 2.10kB done
+#1 DONE 0.0s
+
+#2 [ncsync-max internal] load build definition from Dockerfile
+#2 transferring dockerfile: 2.10kB done
+#2 DONE 0.0s
+
+#3 [ncsync internal] load build definition from Dockerfile
+#3 transferring dockerfile: 2.10kB done
+#3 DONE 0.0s
+
+#4 [ncsync-default internal] load build definition from Dockerfile
+#4 transferring dockerfile: 2.10kB done
+#4 DONE 0.0s
+
+#5 [ncsync-default] resolve image config for docker-image://docker.io/docker/dockerfile:1
+#5 DONE 2.1s
+
+#6 [ncsync-max] docker-image://docker.io/docker/dockerfile:1@sha256:572cebbc2b15e6f84c077742952674889cb63cd5e9b80abdffcbe587b6f19183
+#6 resolve docker.io/docker/dockerfile:1@sha256:572cebbc2b15e6f84c077742952674889cb63cd5e9b80abdffcbe587b6f19183 done
+#6 CACHED
+
+#7 [ncsync-minimal internal] load metadata for gcr.io/distroless/static-debian13:latest
+#7 DONE 0.4s
+
+#8 [ncsync internal] load metadata for docker.io/library/golang:1.27.4
+#8 DONE 1.8s
+
+#9 [ncsync-default internal] load .dockerignore
+#9 transferring context: 170B done
+#9 DONE 0.0s
+
+#10 [ncsync internal] load .dockerignore
+#10 transferring context: 170B done
+#10 DONE 0.0s
+
+#11 [ncsync-minimal internal] load .dockerignore
+#11 transferring context: 170B done
+#11 DONE 0.0s
+
+#12 [ncsync-max internal] load .dockerignore
+#12 transferring context: 170B done
+#12 DONE 0.0s
+
+#13 [ncsync stage-1 1/3] FROM gcr.io/distroless/static-debian13:latest@sha256:4c2cd1dee442c9a99924a378c7c126fac8fef14771579ef567c3f2bdd7a5122a
+#13 resolve gcr.io/distroless/static-debian13:latest@sha256:4c2cd1dee442c9a99924a378c7c126fac8fef14771579ef567c3f2bdd7a5122a done
+#13 DONE 0.0s
+
+#14 [ncsync-minimal build  1/10] FROM docker.io/library/golang:1.27.4@sha256:6c84d962396dfb090cedb41e7ec9e9f979888641bb159a317a2bcb11c4f99bd5
+#14 resolve docker.io/library/golang:1.27.4@sha256:6c84d962396dfb090cedb41e7ec9e9f979888641bb159a317a2bcb11c4f99bd5 done
+#14 DONE 0.0s
+
+#15 [ncsync-default internal] load build context
+#15 transferring context: 30.52kB 0.0s done
+#15 DONE 0.0s
+
+#16 [ncsync-max internal] load build context
+#16 transferring context: 30.52kB 0.0s done
+#16 DONE 0.0s
+
+#17 [ncsync internal] load build context
+#17 transferring context: 30.52kB 0.0s done
+#17 DONE 0.0s
+
+#18 [ncsync-minimal internal] load build context
+#18 transferring context: 30.52kB 0.0s done
+#18 DONE 0.0s
+
+#19 [ncsync-max build  2/10] WORKDIR /src
+#19 CACHED
+
+#20 [ncsync-max build  3/10] COPY go.mod go.sum ./
+#20 CACHED
+
+#21 [ncsync-max build  4/10] RUN go mod download
+#21 CACHED
+
+#22 [ncsync-minimal build  5/10] COPY cmd ./cmd
+#22 CACHED
+
+#23 [ncsync-max build  6/10] COPY internal ./internal
+#23 DONE 0.0s
+
+#24 [ncsync build  7/10] COPY scripts/collect-licenses.sh ./scripts/collect-licenses.sh
+#24 DONE 0.0s
+
+#25 [ncsync-minimal build  8/10] COPY third_party ./third_party
+#25 DONE 0.0s
+
+#26 [ncsync-default build  9/10] COPY LICENSE .go-version ./
+#26 DONE 0.0s
+
+#27 [ncsync-minimal build 10/10] RUN test "linux/arm64" = "linux/arm64" &&     CGO_ENABLED=0 GOOS=linux GOARCH=arm64     go build -trimpath -ldflags="-s -w" -o /ncsync ./cmd/ncsync &&     sh scripts/collect-licenses.sh /ncsync-licenses
+#27 DONE 5.9s
+
+#28 [ncsync-minimal build  3/10] COPY go.mod go.sum ./
+#28 CACHED
+
+#29 [ncsync-minimal build  6/10] COPY internal ./internal
+#29 CACHED
+
+#30 [ncsync-minimal build  8/10] COPY third_party ./third_party
+#30 CACHED
+
+#31 [ncsync-minimal build  9/10] COPY LICENSE .go-version ./
+#31 CACHED
+
+#32 [ncsync-minimal build 10/10] RUN test "linux/arm64" = "linux/arm64" &&     CGO_ENABLED=0 GOOS=linux GOARCH=arm64     go build -trimpath -ldflags="-s -w" -o /ncsync ./cmd/ncsync &&     sh scripts/collect-licenses.sh /ncsync-licenses
+#32 CACHED
+
+#19 [ncsync-minimal build  2/10] WORKDIR /src
+#19 CACHED
+
+#33 [ncsync-minimal build  4/10] RUN go mod download
+#33 CACHED
+
+#34 [ncsync-minimal build  7/10] COPY scripts/collect-licenses.sh ./scripts/collect-licenses.sh
+#34 CACHED
+
+#35 [ncsync-minimal build  5/10] COPY cmd ./cmd
+#35 CACHED
+
+#36 [ncsync-minimal stage-1 2/3] COPY --from=build /ncsync /ncsync
+#36 CANCELED
+
+#37 [ncsync-default stage-1 2/3] COPY --from=build /ncsync /ncsync
+#37 CACHED
+
+#38 [ncsync-default stage-1 3/3] COPY --from=build /ncsync-licenses /licenses/ncsync
+#38 DONE 0.0s
+
+#37 [ncsync-minimal stage-1 2/3] COPY --from=build /ncsync /ncsync
+#37 CACHED
+
+#39 [ncsync] exporting to image
+#39 exporting layers 0.0s done
+#39 exporting manifest sha256:20155adf4161b9242cd3da2a10f1bfd6e0296a6a0366fb59679b1d1e325d5644 0.0s done
+#39 exporting config sha256:425f499e41110ba1aea1bb85ca4d90439603e52f5a5f84cf6090faa5a3fead5d 0.0s done
+#39 exporting attestation manifest sha256:5c9fe7e420764f5537354d444669ebbbeeb51c4a9731d946fae74801f078a52d 0.0s done
+#39 exporting manifest list sha256:090b116e0f1d856a7a9e1c747788c2d4a3968dd0f1894a56f4599d9c6740224d
+#39 ...
+
+#40 [ncsync-max] exporting to image
+#40 exporting layers 0.0s done
+#40 exporting manifest sha256:f0b2f2055caee59257375af5270652910e0fab7f818b61cff5da7c1bf8bd1817 0.0s done
+#40 exporting config sha256:8ec734b994532fa2042b0df3d84690ed410c04c201eabc277049f7b63dc370a9 0.0s done
+#40 exporting attestation manifest sha256:5956894ecf721914de8ec9bd52a58c3dea911c38df5c17b0a7c4342c8d914386 0.0s done
+#40 exporting manifest list sha256:31a57d3d22637bf8b7a666dc84d3ed3e85f279dc6e3f532ae1dddfb83e408f10 0.0s done
+#40 naming to docker.io/library/ncsync-test-5820cec1430a-ncsync-max:latest done
+#40 unpacking to docker.io/library/ncsync-test-5820cec1430a-ncsync-max:latest 0.1s done
+#40 DONE 0.2s
+
+#41 [ncsync-minimal] exporting to image
+#41 exporting layers 0.0s done
+#41 exporting manifest sha256:17176fd0c0b722f23e50811bd0dc7a7e471aeacf9e6a8246463ebf51a992f774 0.0s done
+#41 exporting config sha256:90cabbd3f680dc5fc74709e3275b1e9c2b00e89bb3385c7cba8c47a9fdb11b02 0.0s done
+#41 exporting attestation manifest sha256:b1f3d12e0b83d8266817e6cbac278e66b797e07f9cd4e95c12bc171795ffa52b 0.0s done
+#41 exporting manifest list sha256:aa2f38a1b85a40ef1f3d6fb53cd2b67b21130045ddb6ea8281599d57d77972d7 0.0s done
+#41 naming to docker.io/library/ncsync-test-5820cec1430a-ncsync-minimal:latest done
+#41 unpacking to docker.io/library/ncsync-test-5820cec1430a-ncsync-minimal:latest 0.1s done
+#41 DONE 0.2s
+
+#39 [ncsync] exporting to image
+#39 exporting manifest list sha256:090b116e0f1d856a7a9e1c747788c2d4a3968dd0f1894a56f4599d9c6740224d 0.0s done
+#39 naming to docker.io/library/ncsync-test-5820cec1430a-ncsync:latest done
+#39 unpacking to docker.io/library/ncsync-test-5820cec1430a-ncsync:latest
+#39 unpacking to docker.io/library/ncsync-test-5820cec1430a-ncsync:latest 0.1s done
+#39 DONE 0.2s
+
+#42 [ncsync-default] exporting to image
+#42 exporting layers 0.0s done
+#42 exporting manifest sha256:7b09665ce96edc02cb31e3156504c66b784bec2fece775f43a392eae761bfe31 done
+#42 exporting config sha256:4a52c5170e43b5ea24b2e6501e78a0844c42fc51fc44e8860d528910c4e552e9 0.0s done
+#42 exporting attestation manifest sha256:3881e3be6e6d98fce66d3d134cf46aa9a683f427f4a3e53588bc5c1d3bdc9fda 0.0s done
+#42 exporting manifest list sha256:6b3da29dd1d1aee6683f6164e7f0c108b7d82f7010a7bc3e8070206e5c53449e 0.0s done
+#42 naming to docker.io/library/ncsync-test-5820cec1430a-ncsync-default:latest done
+#42 unpacking to docker.io/library/ncsync-test-5820cec1430a-ncsync-default:latest 0.1s done
+#42 DONE 0.2s
+
+#43 [ncsync] resolving provenance for metadata file
+#43 DONE 0.0s
+
+#44 [ncsync-max] resolving provenance for metadata file
+#44 DONE 0.0s
+
+#45 [ncsync-minimal] resolving provenance for metadata file
+#45 DONE 0.0s
+
+#46 [ncsync-default] resolving provenance for metadata file
+#46 DONE 0.0s
+ ncsync  Built
+ ncsync-default  Built
+ ncsync-max  Built
+ ncsync-minimal  Built
+ Volume "ncsync-test-5820cec1430a_mirror-data"  Creating
+ Volume "ncsync-test-5820cec1430a_mirror-data"  Created
+ Volume "ncsync-test-5820cec1430a_test-secrets"  Creating
+ Volume "ncsync-test-5820cec1430a_test-secrets"  Created
+volume enrolled; mirror and private control directories are bound to this source and configured root
+sync-once complete; durable reconciliation work is clear; deletion holds=0; local_scrub=in_progress; remote_byte_audit=in_progress
+sync-once complete; durable reconciliation work is clear; deletion holds=0; local_scrub=current; remote_byte_audit=current
+sync-once complete; durable reconciliation work is clear; deletion holds=0; local_scrub=current; remote_byte_audit=current
+{"generated_at":"2026-12-08T12:37:03.213321468Z","readiness":"ready","progress":"not_running","retry_reason":"none","blocked_reason":"none","reconciliation_coverage":"current","content_audit_coverage":"current","local_scrub_coverage":"current","local_scrub_last_complete_unix_nano":1796733421427464926,"local_scrub_cycle_entries":0,"local_scrub_cycle_missed":0,"local_scrub_last_missed":0,"remote_byte_audit_coverage":"current","remote_byte_audit_last_complete_unix_nano":1796733421430515926,"remote_byte_audit_cycle_entries":0,"remote_byte_audit_cycle_missed":0,"remote_byte_audit_last_missed":0,"unresolved_durable_work":false,"deletion_confirmations":0,"excluded_scopes":0,"workers":null}
+ Container ncsync-test-5820cec1430a-ncsync-default-1  Creating
+ Container ncsync-test-5820cec1430a-ncsync-default-1  Created
+ Container ncsync-test-5820cec1430a-ncsync-default-1  Starting
+ Container ncsync-test-5820cec1430a-ncsync-default-1  Started
+ Container ncsync-test-5820cec1430a-ncsync-minimal-1  Creating
+ Container ncsync-test-5820cec1430a-ncsync-minimal-1  Created
+ Container ncsync-test-5820cec1430a-ncsync-minimal-1  Starting
+ Container ncsync-test-5820cec1430a-ncsync-minimal-1  Started
+ Container ncsync-test-5820cec1430a-ncsync-max-1  Creating
+ Container ncsync-test-5820cec1430a-ncsync-max-1  Created
+ Container ncsync-test-5820cec1430a-ncsync-max-1  Starting
+ Container ncsync-test-5820cec1430a-ncsync-max-1  Started

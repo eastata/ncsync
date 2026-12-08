@@ -65,7 +65,7 @@ func TestHardenedSingleContainerLauncherDocumentation(t *testing.T) {
 		"/etc/ncsync/ncsync.json,readonly",
 		"/run/secrets/nextcloud-app-password,readonly",
 		"--log-driver=local --log-opt max-size=10m --log-opt max-file=3",
-		"ncsync:local serve --config /etc/ncsync/ncsync.json",
+		"ghcr.io/eastata/ncsync:latest serve --config /etc/ncsync/ncsync.json",
 	)
 	forbidText(t, launcher, "--privileged", "sh -c")
 	requireText(t, readme,

@@ -20,16 +20,17 @@ been validated.
 
 ## Image and storage allocation
 
-Build the Linux ARM64 image on a supported build host:
+Use the official production image, targeting Linux ARM64:
 
 ```sh
-docker buildx build --platform linux/arm64 --load -t ncsync:local .
+docker pull ghcr.io/eastata/ncsync:latest
 ```
 
-The Dockerfile creates a statically linked Linux ARM64 binary in a distroless
-image and sets its user to UID/GID `1000:1000`. The image contains no shell:
-the container starts `/ncsync` directly. Production needs one persistent
-service container, no sidecars and no privileged mode.
+The `latest` tag is mutable, and pulling does not update an already-running
+container; recreate it under its supervisor to use a newly pulled image. The
+image runs as UID/GID `1000:1000` and contains no shell: the container starts
+`/ncsync` directly. Production needs one persistent service container, no
+sidecars and no privileged mode.
 
 Provision an existing, persistent, non-overlapping directory allocation for
 UID/GID `1000:1000` before startup; ncsync does not chown host storage. Enroll
@@ -45,7 +46,7 @@ docker run --rm --user 1000:1000 --read-only --cap-drop=ALL \
   --mount type=bind,src=/srv/ncsync-allocation,dst=/data \
   --mount type=bind,src=/etc/ncsync/ncsync.json,dst=/etc/ncsync/ncsync.json,readonly \
   --mount type=bind,src=/etc/ncsync/nextcloud-app-password,dst=/run/secrets/nextcloud-app-password,readonly \
-  ncsync:local enroll --config /etc/ncsync/ncsync.json
+  ghcr.io/eastata/ncsync:latest enroll --config /etc/ncsync/ncsync.json
 ```
 
 Use configuration with `storage.root` set to `/data` and the secret file set
@@ -85,7 +86,7 @@ exec docker run --rm --stop-timeout=45 \
   --mount type=bind,src=/etc/ncsync/nextcloud-app-password,dst=/run/secrets/nextcloud-app-password,readonly \
   --log-driver=local --log-opt max-size=10m --log-opt max-file=3 \
   "$@" \
-  ncsync:local serve --config /etc/ncsync/ncsync.json
+  ghcr.io/eastata/ncsync:latest serve --config /etc/ncsync/ncsync.json
 ```
 
 The Docker `local` log driver rotates at 10 MiB across at most three files per

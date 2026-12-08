@@ -50,6 +50,8 @@ checks are not independent user testing or runtime/hardware validation.
 
 ## Third-party notices
 
+For production image build and release details, see the
+[release workflow](https://github.com/eastata/ncsync/blob/main/.github/workflows/release.yml).
 The production image collects the reviewed Linux ARM64 binary notices during
 its build. To prepare notices for a standalone binary, follow
 [the repository's third-party notice instructions](https://github.com/eastata/ncsync/blob/main/third_party/README.md)

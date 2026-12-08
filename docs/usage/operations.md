@@ -17,7 +17,8 @@ covers symptom-led diagnosis.
 ## Choose the right command
 
 Run commands on the host unless the example explicitly uses `docker exec`.
-Substitute your image name and host paths for the examples below.
+Examples use `ghcr.io/eastata/ncsync:latest`; substitute your host paths as
+needed.
 
 | Command | What success means |
 | --- | --- |
@@ -80,7 +81,7 @@ docker run --rm --user 1000:1000 --read-only --cap-drop=ALL \
   --mount type=bind,src=/srv/ncsync-allocation,dst=/data \
   --mount type=bind,src=/etc/ncsync/ncsync.json,dst=/etc/ncsync/ncsync.json,readonly \
   --mount type=bind,src=/etc/ncsync/nextcloud-app-password,dst=/run/secrets/nextcloud-app-password,readonly \
-  ncsync:local status --config /etc/ncsync/ncsync.json
+  ghcr.io/eastata/ncsync:latest status --config /etc/ncsync/ncsync.json
 ```
 
 Change the host paths, image, user, and config path to match your deployment;

@@ -5,6 +5,9 @@ low-bandwidth links. It never uploads local changes. Remote deletions are
 disabled by default; when enabled, removal follows a persisted confirmation
 policy. A mirror is not a versioned or immutable backup.
 
+Published setup and operations guides:
+[ncsync.eastata.com](https://ncsync.eastata.com).
+
 The goals are low CPU, memory and bandwidth use and maintenance-free routine
 operation after provisioning. Production support targets **Linux ARM64 only**.
 See [resource requirements and implementation assessments](openspec/specs/resources/spec.md) for the
@@ -112,8 +115,15 @@ mount option.
 
 Readiness is a scoped, read-only storage/enrollment check, not a remote or
 repository health test. Enrollment is explicit and should use the same storage
-mounts as the service. Example enrollment (replace the image tag
-as appropriate):
+mounts as the service. Pull the official Linux ARM64 image before running the
+container examples. The `latest` tag is mutable; pulling it does not update an
+already running container.
+
+```bash
+docker pull ghcr.io/eastata/ncsync:latest
+```
+
+Example enrollment:
 
 ```bash
 docker run --rm --user 1000:1000 --read-only --cap-drop=ALL \
@@ -121,7 +131,7 @@ docker run --rm --user 1000:1000 --read-only --cap-drop=ALL \
   --mount type=bind,src=/srv/ncsync-allocation,dst=/data \
   --mount type=bind,src=/etc/ncsync/ncsync.json,dst=/etc/ncsync/ncsync.json,readonly \
   --mount type=bind,src=/etc/ncsync/nextcloud-app-password,dst=/run/secrets/nextcloud-app-password,readonly \
-  ncsync:local enroll --config /etc/ncsync/ncsync.json
+  ghcr.io/eastata/ncsync:latest enroll --config /etc/ncsync/ncsync.json
 ```
 
 Run `serve` under a supervisor using the hardened launcher below. Provision
@@ -148,7 +158,7 @@ exec docker run --rm --stop-timeout=45 \
   --mount type=bind,src=/etc/ncsync/nextcloud-app-password,dst=/run/secrets/nextcloud-app-password,readonly \
   --log-driver=local --log-opt max-size=10m --log-opt max-file=3 \
   "$@" \
-  ncsync:local serve --config /etc/ncsync/ncsync.json
+  ghcr.io/eastata/ncsync:latest serve --config /etc/ncsync/ncsync.json
 ```
 
 Run `serve` under a supervisor configured to stop/restart the process cleanly:
@@ -267,19 +277,17 @@ deleted or adopted without verification.
 
 ## Docker and development integration
 
-Build the Linux image and run configuration validation:
+Run configuration validation with the official image:
 
 ```bash
-docker buildx build --platform linux/arm64 --load -t ncsync:local .
 docker run --rm --read-only --env-file .env \
   --mount type=bind,src="$(pwd)/ncsync.json",dst=/etc/ncsync/ncsync.json,readonly \
-  ncsync:local check --config /etc/ncsync/ncsync.json
+  ghcr.io/eastata/ncsync:latest check --config /etc/ncsync/ncsync.json
 ```
 
-For runtime deployment, use the directory storage example above and mount
-configuration and secret files read-only.
-
-The repository Compose project is for isolated development and integration.
+The repository Compose project builds local test images from the checkout for
+isolated development and integration; it does not build the production image.
+For production build details, see the [release workflow](.github/workflows/release.yml).
 See the [functional test plan](openspec/specs/engineering/spec.md#functional-test-plan-and-evidence) for its current limitations.
 
 ## Settings and checks

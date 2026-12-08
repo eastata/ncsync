@@ -1,0 +1,37 @@
+{
+  "decision": "READY_FOR_REVIEW",
+  "next_phase": "review",
+  "inputs": [
+    "planning artifacts",
+    "release workflow",
+    "documentation and existing tests",
+    "user release intent"
+  ],
+  "actions": [
+    "reconciled release-trigger consequences and visible site requirement",
+    "validated plan"
+  ],
+  "outputs": [
+    "planning artifacts"
+  ],
+  "validations": [
+    {
+      "command": "openspec validate simplify-published-documentation --strict --no-interactive",
+      "result": "PASS"
+    }
+  ],
+  "unresolved_issues": [],
+  "change": "simplify-published-documentation",
+  "phase": "plan",
+  "agent": "build",
+  "model": "openai/gpt-6.1-terra-flex",
+  "session_id": "ses_daa63f119ffeVJkuuFlrmuYUue",
+  "plan_fingerprint": "33245a7318bdeb31a930f47de9b6fdd5a82b11aece6dd88b8804a79b81767618",
+  "planning_snapshot": {
+    ".openspec.yaml": "e26069bac28fe68cf480d2fc07bd85d727cbeb436d9309b0b0b0b7cc4da66b6b",
+    "design.md": "6e60cf2f32ea36127b55e227e23c49d66cc216c3fc4b4dae463c1803a26d0301",
+    "proposal.md": "b05e97c30f413308207f0e56d44c4c8f06e38878c3af6b4ac1fd2c8164e6e532",
+    "specs/documentation/spec.md": "e07632fffffd48f1d1caf4e281e7560e9a414c2250fd9aecc7d15b37103a1637",
+    "tasks.md": "5bc57417844dbe80c07455aa46e56b7aedb3b8de991dd45785465e35110e115f"
+  }
+}
