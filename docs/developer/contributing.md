@@ -48,5 +48,15 @@ for a particular system, that a device is compatible, or that the guides are
 clear in actual use; review examples and external references manually. These
 checks are not independent user testing or runtime/hardware validation.
 
+## Third-party notices
+
+The production image collects the reviewed Linux ARM64 binary notices during
+its build. To prepare notices for a standalone binary, follow
+[the repository's third-party notice instructions](https://github.com/eastata/ncsync/blob/main/third_party/README.md)
+and distribute the resulting directory with the binary. Dependency and Go
+toolchain changes require a fresh license review; the image build rejects
+changes to the reviewed linked module versions. The distroless base and
+development-only images have separate licensing considerations.
+
 See [Developer getting started]({{ '/developer/' | relative_url }}) and the
 [project's Usage guides]({{ '/usage/' | relative_url }}).

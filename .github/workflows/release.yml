@@ -13,6 +13,7 @@ on:
       - 'docs/**'
       - 'openspec/**'
       - 'scripts/**'
+      - '!scripts/collect-licenses.sh'
       - '.env.example'
       - 'AGENTS.md'
       - 'docker-compose.yml'
@@ -41,9 +42,34 @@ jobs:
     steps:
       - name: Checkout
         uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 #v7.0.1
+        with:
+          fetch-depth: 0
+
+      - name: Preview release version
+        id: preview
+        uses: cycjimmy/semantic-release-action@ad51787758d9654d5a75150a89a6fa9b3ccef95e #v8.1.4
+        env:
+          GITHUB_TOKEN: ${{ secrets.GITHUB_TOKEN }}
+        with:
+          skip_npm_plugin: true
+          semantic_version: 25.0.9
+#          branches: main
+          branches: dev
+          dry_run: true
 
       - name: Build Docker image
-        run: docker build --platform linux/arm64 --tag ncsync:build-check .
+        env:
+          RELEASE_VERSION: ${{ steps.preview.outputs.new_release_version }}
+        run: |
+          base=gcr.io/distroless/static-debian13:latest
+          digest=$(docker buildx imagetools inspect --raw "$base" |
+            jq -er '[.manifests[] | select(.platform.os == "linux" and .platform.architecture == "arm64") | .digest] | if length == 1 and (.[0] | test("^sha256:[0-9a-f]{64}$")) then .[0] else error("expected one ARM64 base digest") end')
+          docker build --platform linux/arm64 --tag ncsync:latest \
+            --build-context "$base=docker-image://$base@$digest" \
+            --build-arg "BASE_DIGEST=$digest" \
+            --build-arg "VERSION=$RELEASE_VERSION" \
+            --build-arg "REVISION=$(git rev-parse HEAD)" \
+            --build-arg "CREATED=$(date -u +%Y-%m-%dT%H:%M:%SZ)" .
 
       - name: Semantic Release
         id: semantic
@@ -53,12 +79,11 @@ jobs:
         with:
           skip_npm_plugin: true
           semantic_version: 25.0.9
-#          branches: [ main ]
+#          branches: main
           branches: dev
           dry_run: true
 
-      - name: Do something when a new release published
-#        if: steps.semantic.outputs.new_release_published == 'true'
+      - name: Push to GHCR
         run: |
           echo ${{ steps.semantic.outputs.new_release_version }}
           echo ${{ steps.semantic.outputs.new_release_major_version }}

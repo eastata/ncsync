@@ -340,3 +340,10 @@ For a breaking change, add `!` after the type (and optional scope), or include a
     BREAKING CHANGE: clients must use the new endpoint.
 
 The release workflow analyzes commits since the previous release tag. Without a tag, it analyzes the commit history; at least one release-triggering commit is needed for an initial release.
+
+## License
+
+Copyright 2026 ncsync contributors. ncsync is licensed under the
+[Apache License 2.0](LICENSE). Third-party license notices are included in the
+image under `/licenses/ncsync`; see [third-party notices](third_party/README.md)
+for standalone binaries and base-image licensing.
