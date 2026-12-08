@@ -2,178 +2,135 @@
 layout: default
 title: Troubleshooting
 permalink: /usage/troubleshooting/
+section: run
 ---
 
 # Troubleshooting
 
-Use the symptom to choose a safe check. Start with status and service logs;
-change one thing at a time and check again. The mirror is one-way and is not a
-historical backup. Preserve both published `mirror/` files and private
-`control/` state while diagnosing. Do not reset or re-enroll, delete state,
-manually edit control files, or apply broad `chmod`/`chown` changes.
+Start with [status and recent logs]({{ '/usage/operations/' | relative_url }}#check-progress).
+Choose the symptom below, change one thing at a time, and check again.
 
-## Start with status and logs
+> **Preserve your files and state.** Do not re-enroll an existing mirror,
+> delete `control/` or `.ncsync.lock`, or apply broad `chmod`/`chown` changes
+> to make an error disappear.
+{: .callout-warning }
 
-For a running Docker service, query the binary directly: the distroless
-container has no shell.
+## The container will not start
 
-```sh
-docker exec ncsync /ncsync status --config /etc/ncsync/ncsync.json
-docker logs --tail 100 ncsync
-```
+- Check `sudo systemctl status ncsync --no-pager` and the service journal.
+- A container-name conflict may mean an existing installation or manual
+  container is already using `ncsync`. Inspect it; do not remove an unfamiliar
+  container or start a second writer.
+- Verify that Docker is running and that each bind-mount source exists.
+  The installation requires Linux ARM64.
+- If a log reports invalid configuration, use the
+  [configuration reference]({{ '/reference/configuration/' | relative_url }}).
+  Unknown fields and misspelled `NC_*` variables are errors.
+- The production image has no shell. Use `/ncsync` directly with `docker exec`,
+  not `sh`, `curl`, or `ping` inside it.
 
-To follow new Docker log messages, use `docker logs --follow ncsync` and press
-Ctrl-C when finished; this does not stop the service. For a systemd deployment:
+## Files do not appear or progress says waiting
 
-```sh
-journalctl -u ncsync -n 100 --no-pager
-```
+1. Read `retry_reason`, `blocked_reason`, and recent logs. A quiet log alone
+   does not mean the mirror is current.
+2. From the **host**, check DNS, HTTPS connectivity, firewall/proxy rules, and
+   Nextcloud availability. Host connectivity is useful evidence, not proof
+   that the container has the same access.
+3. Check that the configured account and folder are the intended ones, and
+   that the account can read the folder.
+4. After a temporary outage clears, let `serve` retry. It retains saved work.
 
-If the service is stopped, first ensure no other service writer is using the
-allocation. Run `ncsync status` in a one-off container with the same storage,
-configuration, and secret mounts and the same in-container paths as the service;
-see the [offline status example]({{ '/usage/operations/' | relative_url }}).
-This inspects saved local state and does not test the remote server or password.
+For persistent server failures, ask the Nextcloud administrator to inspect
+account access and server availability. Do not change deletion policy to fix
+an incomplete listing.
 
-Status returns JSON. `readiness: ready` or a healthy local socket does not prove
-remote or repository health. `progress: waiting`, `retry_reason`, and
-`blocked_reason` point to the affected area. `unresolved_durable_work: true`
-means saved reconciliation work remains. `reconciliation_coverage` is separate
-from `local_scrub_coverage` and `remote_byte_audit_coverage`: scrub checks
-eligible local bytes, while remote audit downloads eligible source content.
-Audit coverage can remain pending or incomplete even when reconciliation is
-current. `excluded_scopes` indicates work, including encrypted scopes, that
-could not be covered. `deletion_confirmations` counts pending absence
-candidates—not deleted files, approvals, or a countdown. These fields are
-diagnostic context, not instructions to remove or reset data. More field detail
-is in [operation and status]({{ '/usage/operations/' | relative_url }}).
+## Authentication or password-file error
 
-## `waiting`, degraded status, or repeated network/server failures
+- Confirm that `source.secret_file` names the **container path** and that its
+  read-only mount points to the intended host file.
+- On the host, check that the file is regular, nonempty, readable by the
+  service user, and private (`0600` in the installation recipe). Do not print it.
+- Confirm that this is a valid Nextcloud **app password**, not the regular
+  account password.
+- If you replaced the host file, recreate the container so it opens the new
+  file. Follow [Change the app password]({{ '/usage/operations/' | relative_url }}#change-the-app-password).
 
-1. Check the recent Docker logs or systemd journal for repeated dependency or
-   network failure messages and whether a recovery message appears. Logs use
-   bounded failure classes; they may not include a detailed server response.
-2. From the **host**, verify that the configured HTTPS server is reachable and
-   that DNS, host networking, firewall rules, and any required proxy permit
-   access. Compare the configured server URL and remote root with the intended
-   Nextcloud instance. Do not try to run `ping`, `curl`, or a shell inside the
-   ncsync container.
-3. Query status again after a transient outage clears. `serve` retries eligible
-   work and retains unfinished work. Expect progress to resume; a quiet period
-   or a healthy status socket alone does not prove the remote content is
-   current.
+A successful `check` only validates settings; it does not authenticate.
+`check --readiness` is also not a remote health test; see
+[command results]({{ '/usage/reference/' | relative_url }}).
 
-If host connectivity works but the same server failure persists, preserve the
-logs and configuration (keep secret values private) and ask the server
-administrator to check service availability and the account's access to the
-configured folder. Do not change deletion policy to work around an incomplete
-listing.
+## Storage, permissions, lock, or disk-space error
 
-## `authentication` or secret-file errors
+1. Verify that the intended persistent disk is mounted and the container
+   still uses the **same enrolled folder**. An empty replacement folder at
+   the same path is not equivalent storage.
+2. Check for duplicate service writers. Stop a confirmed duplicate cleanly;
+   do not remove the permanent lock file.
+3. Check that the service account has access and the filesystem is writable.
+   Correct only a confirmed provisioning error, not unfamiliar ownership.
+4. Check available bytes and inodes on the host:
 
-1. Check that `source.secret_file` in the configuration names the expected
-   in-container path and that the container has a read-only mount from the
-   intended host secret file at that exact path.
-2. On the host, verify the secret is a nonempty regular file, readable by the
-   service UID/GID, and not accessible to group or other users. Configuration
-   and secret files should remain private. **Do not print, paste, or include
-   the password in logs or support messages.**
-3. Ask the Nextcloud administrator to confirm the account and app password are
-   still valid and permitted to access the configured folder. If replacing a
-   bind-mounted secret file, the running container may still have the old file
-   inode; restart the service safely after confirming the replacement mount.
-4. Check status and logs again. A corrected secret and successful server
-   authentication should allow `serve` to retry; a revoked or invalid password
-   will not be repaired by retries.
-
-`check` only validates configuration and exits `0` when it is valid; it does
-not read the remote secret or contact Nextcloud. A successful
-`check --readiness` intentionally exits `3` after verifying storage identity
-and enrollment only. It does not check remote credentials or repository
-recovery.
-
-## `storage_identity`, mount, permission, or capacity errors
-
-1. Check that the configured `storage.root` and the container's storage bind
-   mount still refer to the **same enrolled allocation** used by the service.
-   Verify that the mount exists on the host and is available at the expected
-   container path. A replacement, empty, or wrong host directory is not a
-   valid substitute just because its path is the same.
-2. Confirm there is only one writer for this allocation. Stop duplicate
-   `serve` or `sync-once` processes and wait for the service to stop cleanly.
-   Do not remove `.ncsync.lock`; it protects writer exclusion.
-3. Check host-side ownership and access for the service account (the image
-   defaults to UID/GID `1000:1000`) and whether the filesystem is mounted
-   read-write. Do not fix an uncertain ownership problem with recursive or
-   broad permission changes. Ask the storage administrator to verify the
-   allocation and correct only a confirmed host-side provisioning error.
-4. If writes fail or progress stops, check available bytes and inodes on the
-   host allocation, for example:
-
-   ```sh
+   ```bash
    df -h /srv/ncsync-allocation
    df -i /srv/ncsync-allocation
    ```
 
-   Expect adequate free space and inodes for incoming files and private work.
-   If full, free capacity only from unrelated, known data outside the ncsync
-   allocation, then allow the service to retry. Never delete files from
-   `mirror/` or `control/` to make room.
-5. Recheck status and logs after the mount or capacity issue is resolved.
-   `storage_identity` suggests checking the configured root, enrollment, and
-   writer lock. A storage I/O failure suggests access, capacity, or mount
-   availability. If the same enrolled allocation cannot be verified, stop and
-   get help rather than trying enrollment on another path.
+5. If full, free known, unrelated data **outside** the allocation or expand
+   storage. Do not delete mirror or control files to make room.
 
-## `sync-once` exit `3`, unresolved work, or incomplete coverage
+If the same enrolled storage cannot be verified, stop the service and get help.
+Do not enroll a replacement directory as a repair attempt.
 
-`sync-once` exits `0` only when currently due durable reconciliation work is
-clear and deletion holds are zero. It exits `3` when durable work remains,
-deletion holds remain, or a runtime operation failed. The command advances
-bounded work and does not wait for future holds or complete a full byte audit.
-Check status and logs to distinguish a retryable dependency problem from work
-that simply remains queued.
+## Sync-once exits 3
 
-A nonzero `deletion_confirmations` value is a count of pending absence
-candidates, not deleted files, approvals, or remaining hours. `excluded_scopes`
-can include encrypted content that cannot be inspected. Neither count is a
-reason to reset state, alter the mirror manually, or force a deletion. If the
-count of unresolved work or missed audit items persists after dependencies
-recover, keep the allocation intact and use the behavior guide to interpret
-coverage.
+This means saved work, deletion holds, or a runtime failure remains. Read the
+message and status to distinguish waiting work from a dependency failure.
+It is not a request to reset state. `sync-once` does not wait for future
+deletion deadlines or a complete content audit.
 
-## Docker memory-limit warning on a Raspberry Pi
+For continuous operation, use `serve` under the configured supervisor rather
+than repeatedly running short-lived one-shot processes.
 
-Docker's requested memory setting and the application's planning budget are not
-proof that the kernel enforces a container limit. Use the
-[Raspberry Pi memory-limit diagnostic guide]({{
-'/usage/platforms/raspberry-pi/' | relative_url }}) for read-only checks of
-Docker warnings, active boot arguments, and the service's cgroup v1/v2
-hierarchy. It explains when to stop for OS-specific guidance and why a generic
-boot-argument change is not a safe fix.
+## Deleted files remain, or coverage stays incomplete
+
+- Local removal after deletion in Nextcloud is off by default.
+- When enabled, [deletion safeguards]({{ '/usage/behavior/' | relative_url }}#deletion-safeguards)
+  deliberately retain files while checks and holds remain. Restarting can
+  reset elapsed-time evidence.
+- `deletion_confirmations` counts files waiting for deletion checks, not files
+  already deleted or hours remaining.
+- `excluded_scopes` can include encrypted content. ncsync does not decrypt
+  Nextcloud end-to-end encrypted files.
+- Individual files above **4 GiB** cannot be transferred.
+
+Do not force deletion or change policy just to clear a status count.
+
+## Synchronization is current but audits are not
+
+These are separate checks. Local scrub reads downloaded files; remote audit
+downloads source content again. Audits yield to synchronization and may be
+pending, incomplete, or stale. Inspect missed counts and last-complete times
+in the [status reference]({{ '/reference/status/' | relative_url }}#content-audits).
+Persistent missed work after dependencies recover needs investigation, not
+manual edits to the mirror.
+
+## Docker warns about memory limits
+
+See [Check host memory-limit support]({{ '/usage/platforms/raspberry-pi/' | relative_url }}).
+Do not remove limits or apply generic boot-argument changes to silence a warning.
 
 ## Corrupt, unsupported, or unexpected state
 
-If status or logs report corrupt/unsupported repository state, a source or
-storage identity mismatch, an unexpected existing allocation, or repeated
-inspection failure:
+1. Stop the service gracefully and prevent other writers from using the
+   allocation.
+2. Preserve the whole allocation, including `mirror/`, private `control/`, and
+   `.ncsync.lock`, plus configuration and logs. Keep private material private.
+3. Do not delete, rename, or edit state, copy content into a replacement
+   allocation as a recovery attempt, or run `enroll` again.
+4. Ask the deployment/storage administrator for help and review the
+   [release notes](https://github.com/eastata/ncsync/releases).
 
-1. Stop `serve` gracefully and prevent other processes from writing to the
-   allocation. Do not keep restarting a failing service to see if state
-   disappears.
-2. Preserve the **whole allocation**, including `mirror/`, private `control/`,
-   and `.ncsync.lock`; keep the original configuration and logs private. If
-   advised by a storage specialist, make a consistent copy without changing
-   the original.
-3. Do not run `enroll`, delete or rename state files, recreate the control
-   directory, or copy files into a replacement allocation as a recovery
-   attempt. Enrollment is only for a deliberately provisioned empty volume;
-   the current repository format has no automatic migration or rebuild.
-4. Ask the operator responsible for the deployment or storage to review the
-   preserved evidence and supported recovery options before restarting.
-
-Unknown or corrupt state is intentionally not silently adopted or reset.
-Readiness checks and a successful local status query are not proof that a
-repository can recover or that the remote source is healthy. For setup and
-mount safety, see [deployment and storage safety]({{
-'/usage/deployment/' | relative_url }}).
+There is no supported automatic migration, rebuild, or production repair
+command in the current implementation. A readable status response is not proof
+that damaged state can be recovered. See [Get help]({{ '/usage/operations/' | relative_url }}#get-help)
+for safe diagnostic information to share.

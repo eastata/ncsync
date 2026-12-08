@@ -1,136 +1,163 @@
 ---
 layout: default
-title: Operation and status
+title: Everyday tasks
 permalink: /usage/operations/
+section: run
 ---
 
-# Operation and status
+# Everyday tasks
 
-ncsync copies a selected Nextcloud folder into a local mirror; it does not
-upload local edits. The mirror is not a versioned backup. Keep a separate
-backup if you need older versions. For safe provisioning and the production
-supervisor recipe, see [deployment and storage safety]({{ '/usage/deployment/'
-| relative_url }}). This page explains routine commands and how to read their
-results; [troubleshooting]({{ '/usage/troubleshooting/' | relative_url }})
-covers symptom-led diagnosis.
+These commands match the [Docker + systemd installation]({{ '/usage/getting-started/' | relative_url }}).
+Run them **on the Linux device**. If an app manages ncsync for you, use that
+app's controls instead of starting another service.
 
-## Choose the right command
+## Check progress
 
-Run commands on the host unless the example explicitly uses `docker exec`.
-Examples use `ghcr.io/eastata/ncsync:latest`; substitute your host paths as
-needed.
+```bash
+sudo docker exec ncsync /ncsync status --config /etc/ncsync/ncsync.json
+```
 
-| Command | What success means |
+The command prints JSON. Read these fields first:
+
+| Field | What to look for |
 | --- | --- |
-| `ncsync check --config /etc/ncsync/ncsync.json` | Configuration is valid; exits `0`. It does not contact Nextcloud, inspect enrollment, or change data. Invalid configuration exits `2`. |
-| `ncsync check --readiness --config /etc/ncsync/ncsync.json` | A read-only check verified storage identity and enrollment. **This intentionally exits `3` even on that success.** It does not check remote credentials or repository recovery. |
-| `ncsync sync-once --config /etc/ncsync/ncsync.json` | Runs one bounded pass. Exits `0` only when currently due durable reconciliation work is clear and no deletion holds remain. Exits `3` for unresolved work, holds, or runtime failures. It does not wait for future hold deadlines or full audit coverage. |
-| `ncsync serve --config /etc/ncsync/ncsync.json` | Runs continuous polling and work until stopped. It retains unfinished durable work and retries recoverable failures. |
-| `ncsync status --config /etc/ncsync/ncsync.json` | Prints JSON status and normally exits `0`. It reads the running service's local status endpoint, or inspects saved state when the service is stopped. |
+| `readiness` | `ready` means the local runtime can proceed. It is not proof that Nextcloud is reachable. |
+| `progress` | `working` or `idle` can be normal. `waiting` means check the reason and recent logs. |
+| `reconciliation_coverage` | `current` means no saved synchronization work, deletion checks, or excluded scopes remain. |
+| `blocked_reason` | A hint about what to check if work cannot proceed. |
 
-Configuration check is not a health check. Likewise, successful readiness or a
-working local status socket proves neither that Nextcloud is reachable nor that
-repository state can be recovered. Use status for local progress and logs plus
-careful dependency checks for diagnosis.
+After a large first download, allow time for work to finish. Content audits
+have their own progress; synchronization being current does not mean every
+byte has been audited. See the [status reference]({{ '/reference/status/' | relative_url }})
+for all fields and an example.
 
-## Read status while the service is running
+For recent logs:
 
-The production image is distroless and contains **no shell**. Do not try
-`docker exec ... sh`. Invoke the program directly:
-
-```sh
-docker exec ncsync /ncsync status --config /etc/ncsync/ncsync.json
+```bash
+sudo journalctl -u ncsync -n 100 --no-pager
 ```
 
-This queries the service in its existing container, so it uses that container's
-storage, configuration, and secret mounts; use the config path that was mounted
-there. Do not point the command at a different allocation. On success it prints
-one JSON object (including live progress and worker fields) and exits `0`; it
-does not print a human-readable summary. Status is bounded operational evidence,
-not a point-in-time snapshot.
+To follow new messages, use `sudo journalctl -u ncsync -f`.
+Press Ctrl-C to stop following logs; this does not stop ncsync.
 
-To inspect recent logs, or follow new messages, use the host's Docker client:
+If the service is stopped, inspect saved state with:
 
-```sh
-docker logs --tail 100 ncsync
-docker logs --follow ncsync
+```bash
+sudo /usr/local/sbin/ncsync-container status
 ```
 
-Pressing Ctrl-C stops following logs, not the service. With a systemd
-deployment, inspect the host journal instead:
+Run the launcher only after the service and its container have stopped.
+Offline status says `progress: "not_running"` and does not test the server.
 
-```sh
-journalctl -u ncsync -n 100 --no-pager
-journalctl -u ncsync -f
+## Use downloaded files
+
+Files are under `/srv/ncsync-allocation/mirror` on the host. Do not use the
+mirror as a second place to edit files.
+
+For another container, give its account read/traverse access to **only**
+`mirror/`, then bind-mount that folder read-only. For example, the Docker mount
+option for the reader is:
+
+```text
+--mount type=bind,src=/srv/ncsync-allocation/mirror,dst=/data,readonly
 ```
 
-Logs are bounded and redacted, but do not share secret files or paste
-credentials into commands or support requests. A quiet log does not prove that
-all remote files or content audits are current.
+This is an option for the **reader's** container, not a command to run by
+itself. Host permissions still apply: the installation deliberately makes the
+parent folder private. Ask the host administrator to grant the reader's
+specific UID/GID narrowly scoped traversal/read access. A read-only mount does
+not grant that access automatically. Do not make the whole allocation public,
+apply broad recursive permission changes, or expose private `control/`.
 
-## Inspect status while the service is stopped
+## Stop, start, or restart
 
-Stop the service first and make sure **no other service writer** is using this
-allocation. Run a one-off status container with the same storage, configuration,
-and secret-file bindings and in-container paths as the service. For the example
-deployment in this guide:
+Stop:
 
-```sh
-docker run --rm --user 1000:1000 --read-only --cap-drop=ALL \
-  --security-opt=no-new-privileges \
-  --mount type=bind,src=/srv/ncsync-allocation,dst=/data \
-  --mount type=bind,src=/etc/ncsync/ncsync.json,dst=/etc/ncsync/ncsync.json,readonly \
-  --mount type=bind,src=/etc/ncsync/nextcloud-app-password,dst=/run/secrets/nextcloud-app-password,readonly \
-  ghcr.io/eastata/ncsync:latest status --config /etc/ncsync/ncsync.json
+```bash
+sudo systemctl stop ncsync
 ```
 
-Change the host paths, image, user, and config path to match your deployment;
-keep the in-container paths consistent with the config. Do not run this
-inspection alongside `serve`, `sync-once`, or another writer. Offline status
-reads the existing guarded repository without starting synchronization. Its
-`progress` is `not_running`; `readiness: ready` means the local stored state
-could be inspected, not that the server or credentials were tested. If
-inspection reports an identity, lock, or state error, stop and follow
-[troubleshooting]({{ '/usage/troubleshooting/' | relative_url }}).
+Start:
 
-## Understand the JSON
+```bash
+sudo systemctl start ncsync
+```
 
-Read the fields together; one healthy-looking value is not an all-clear:
+Restart:
 
-- `readiness` describes whether the local runtime can proceed (`ready`,
-  `degraded`, `unavailable`, or `unknown`). `progress` describes its phase, such
-  as `starting`, `working`, `idle`, or `waiting`; stopped inspection says
-  `not_running`.
-- `retry_reason` is a finite failure category. `blocked_reason` gives a bounded
-  next-check hint such as `verify_secret_file_and_server_account_permissions`
-  or `verify_storage_access_capacity_and_mount_state`. It does not include
-  arbitrary paths or server error text. When status is blocked, use logs and
-  the troubleshooting steps to narrow the cause.
-- `reconciliation_coverage` is `current` only when readiness is ready and there
-  is no durable work, pending absence candidate, or excluded scope. The
-  `unresolved_durable_work` boolean shows whether saved reconciliation work is
-  outstanding.
-- `deletion_confirmations` counts **pending absence candidates**. A candidate
-  is not a deleted file, approval, number of observations, or countdown; the
-  number gives no deletion ETA. Do not remove files or change policy just
-  because this count is nonzero.
-- `excluded_scopes` counts encrypted or otherwise excluded work that is not
-  covered. A nonzero count leaves reconciliation coverage incomplete; ncsync
-  cannot inspect encrypted contents.
-- `local_scrub_coverage` and `remote_byte_audit_coverage` are independent from
-  reconciliation. A local scrub reads eligible owned mirror files against
-  stored digests. A remote byte audit downloads eligible source files and
-  checks those bytes against stored digests. Either may be `pending`,
-  `in_progress`, `incomplete`, `stale`, or `current`. Their `*_cycle_missed`
-  and `*_last_missed` counts, cycle entry counts, and last-complete timestamps
-  help explain partial coverage. A successful reconciliation or `sync-once`
-  does not mean either audit covered every byte.
-- Live `workers` report controller, scanner, transfer, publisher, auditor, and
-  maintenance phases. `waiting_external` can mean a known network, limiter, or
-  storage wait rather than a stuck worker. `stalled` means useful progress has
-  not been recorded for over two minutes while marked running; compare it with
-  progress and logs before acting.
+```bash
+sudo systemctl restart ncsync
+```
 
-For the exact command contract, see the [commands and settings reference]({{
-'/usage/reference/' | relative_url }}). For detailed deletion and audit
-behavior, see [synchronization behavior]({{ '/usage/behavior/' | relative_url }}).
+Choose the command you need. A clean stop preserves unfinished work for the
+next start. Do not start a separate `sync-once` while the service is running.
+
+## Update ncsync
+
+1. Read the [release notes](https://github.com/eastata/ncsync/releases).
+   Confirm that the image supports your configuration and stored-state format.
+   The current implementation has no automatic state migration or rebuild.
+2. Pull the image while the current service is still running:
+
+   ```bash
+   sudo docker pull ghcr.io/eastata/ncsync:latest
+   ```
+
+3. Recreate the container through its supervisor:
+
+   ```bash
+   sudo systemctl restart ncsync
+   ```
+
+4. Check progress and logs using the commands above.
+
+Pulling alone does not update a running container. The `latest` tag can change;
+for controlled deployments, use the same tested image digest in the launcher
+for setup, service, and inspection commands. Do not assume an older image can
+read state written by a newer one.
+
+## Change the app password
+
+1. Create a replacement app password in Nextcloud. Keep the old one valid
+   until you verify the replacement, where possible.
+2. Stop ncsync with `sudo systemctl stop ncsync` and wait for its container to
+   disappear. Confirm no other writer is using the allocation.
+3. Have the administrator replace `/etc/ncsync/nextcloud-app-password` using a
+   private file-editing method. Enter the password privately, never as a shell
+   argument or in configuration JSON. Keep the file regular, nonempty, owned by
+   `1000:1000`, with mode `0600`. Never print it to check it.
+4. Start ncsync, then check status and logs for successful access to Nextcloud.
+5. Revoke the old app password after confirming that the replacement works.
+
+Recreating the container matters: a running bind mount may still refer to the
+old file even after the host file has been replaced.
+
+## Change settings
+
+Stop the service, edit `/etc/ncsync/ncsync.json`, and validate it:
+
+```bash
+sudo /usr/local/sbin/ncsync-container check
+```
+
+If validation succeeds, start the service and inspect status. The
+[configuration reference]({{ '/reference/configuration/' | relative_url }})
+explains bandwidth and memory settings. Changing JSON does not change Docker's
+hard limits in the launcher.
+
+Changing the source account, folder, or storage root is **not** a routine
+setting change: enrollment binds that identity. Do not re-enroll or reset an
+existing allocation to bypass an identity error. Preserve it and plan a
+separate installation with new storage if you need a different source.
+
+## Get help
+
+Start with [Troubleshooting]({{ '/usage/troubleshooting/' | relative_url }}).
+For a [GitHub issue](https://github.com/eastata/ncsync/issues), include:
+
+- Your host OS, CPU architecture, installation method, and image tag/digest.
+- What you expected, what happened, and when progress last worked.
+- Relevant status output and recent logs, reviewed for private information.
+
+Never attach the password file, credentials, private `control/` contents, or
+an unreviewed diagnostic archive.

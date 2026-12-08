@@ -1,8 +1,9 @@
 title: ncsync documentation
-description: User guides and contributor notes for ncsync
+description: Install ncsync, use your Nextcloud mirror, or build an integration.
 url: "https://ncsync.eastata.com"
 baseurl: ""
 markdown: kramdown
 permalink: pretty
 exclude:
   - README.md
+  - wrangler.toml

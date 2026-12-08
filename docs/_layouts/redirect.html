@@ -1,0 +1,7 @@
+---
+layout: default
+---
+<h1>{{ page.title | escape }}</h1>
+{% assign destination = page.redirect_to %}
+{% unless destination contains '://' %}{% assign destination = destination | relative_url %}{% endunless %}
+<p>This page has moved. <a href="{{ destination | escape }}">Continue to {{ page.title | escape }}</a>.</p>

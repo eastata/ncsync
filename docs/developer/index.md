@@ -1,75 +1,162 @@
 ---
 layout: default
-title: Developer getting started
+title: Build an integration
 permalink: /developer/
+section: develop
 ---
 
-# Developer getting started
+# Build an integration
 
-Welcome! Start by cloning the repository and installing the Go version pinned
-by `.go-version` and `go.mod` (currently **Go 1.27.4**). The Makefile checks the
-pin before its Go targets. From the repository root, a useful first pass is:
+Use this guide when building a Home Assistant add-on, router app, or your own
+supervisor around ncsync. You do **not** need to clone the repository, install
+Go, or understand the contributor workflow to run the executable.
 
-```sh
-go version
-make check-toolchain
-go test -race ./...
-make workflow-test
+Integrate through the **CLI, configuration, and status JSON**. The private
+socket, SQLite database, staging files, and internal Go packages are
+implementation details, not a published SDK.
+
+## Runtime and storage
+
+- Production targets **Linux ARM64**. The official image is
+  `ghcr.io/eastata/ncsync`; it runs `/ncsync` directly as `1000:1000` and has
+  no shell.
+- Provide one persistent, existing, dedicated POSIX/Linux storage directory.
+  It must pass the enrollment capability probe. macOS-native runtime mutation
+  is unsupported.
+- Use **one writer** per allocation. Do not overlap writable allocations or
+  run `sync-once` alongside `serve`. The same-root lock cannot detect all
+  mount aliases, overlapping trees, or host-side changes.
+- Provision host ownership before startup. Runtime does not chown host data.
+  No privileged container, device control, or host lock mount is required.
+- Provide configuration and a private regular app-password file, mounted
+  read-only. Keep the container root filesystem read-only, drop capabilities,
+  and enable no-new-privileges where supported.
+
+For RouterOS or another appliance OS, verify that its container environment
+provides these requirements; an ARM64 CPU by itself does not establish
+compatibility. These docs do not include a packaged Home Assistant add-on.
+
+The allocation contains:
+
+```text
+storage root/
+  mirror/        downloaded files; expose to readers read-only
+  control/       private state, staging, and recovery data
+  .ncsync.lock   permanent writer-exclusion file
 ```
 
-The Go tests need no Docker stack. Their platform coverage differs: on Linux,
-`go test -race ./...` also runs the Linux guarded-storage tests; on macOS those
-tests are excluded, not passed. See the [test guide]({{ '/developer/testing/' |
-relative_url }}) for the categories, prerequisites, and limits of each check.
+Grant readers access only to `mirror/`. A read-only mount does not bypass host
+UID/GID permissions. Never expose `control/` as a public volume or integration
+API. Directory identity is a logical boundary, not attestation of physical
+storage or protection from hidden host-side changes.
 
-Before making a change, read the [repository and architecture guide]({{
-'/developer/architecture/' | relative_url }}), then follow the
-[contribution workflow]({{ '/developer/contributing/' | relative_url }}).
-The permanent [engineering specification](https://github.com/eastata/ncsync/blob/main/openspec/specs/engineering/spec.md)
-and [workflow specification](https://github.com/eastata/ncsync/blob/main/openspec/specs/workflow/spec.md)
-are the authoritative references for project-wide development and workflow
-rules; this guide is an orientation, not a replacement for them.
+## Provision and start
 
-## Build and preview this site
-
-The documentation check requires Docker and the prebuilt
-`jekyll/jekyll:4.4.1` image pinned as
-`jekyll/jekyll@sha256:9964cb159c2c423444985a7ee546f7817ddede8126ef64f188feee5dd02a9cb4`.
-It uses the image's bundled Jekyll and HTML Proofer; it does not install gems.
-From the repository root run `scripts/check-docs.sh` for offline build and link
-checks.
-
-The site toolchain runs inside the pinned Docker image; do not install Ruby,
-Bundler, Node, or npm on the host. The checker requires a local Docker daemon
-and the image to have been provisioned already. Image acquisition may need
-network access; once present, the check runs offline. For a preview, set `OUT`
-to a disposable writable host directory (for example, a fresh temporary
-directory), mount the documentation source read-only, and keep generated files
-in `OUT`. Provision the exact image when needed with:
-
-```sh
-docker pull jekyll/jekyll@sha256:9964cb159c2c423444985a7ee546f7817ddede8126ef64f188feee5dd02a9cb4
+```text
+Provision new storage and private configuration
+  → check
+  → enroll once
+  → sync-once to verify remote access
+  → serve under your supervisor
+  → status for monitoring
 ```
 
-Then start the preview:
+The [installation guide]({{ '/usage/getting-started/' | relative_url }})
+contains the complete Docker mounts and a systemd example. Reuse those
+boundaries in your packaging rather than invoking a shell inside the image.
+The [command reference]({{ '/usage/reference/' | relative_url }})
+defines results and exit codes.
 
-```sh
-OUT=$(mktemp -d)
-docker run --rm --publish 4000:4000 \
-  --mount type=bind,src="$PWD/docs",dst=/srv/jekyll,readonly \
-  --mount type=bind,src="$OUT",dst=/tmp/site \
-  --entrypoint /bin/sh \
-  jekyll/jekyll@sha256:9964cb159c2c423444985a7ee546f7817ddede8126ef64f188feee5dd02a9cb4 \
-  -ec 'jekyll build --safe --config /srv/jekyll/_config.yml \
-          --source /srv/jekyll --destination /tmp/site --baseurl "" &&
-       jekyll serve --safe --config /srv/jekyll/_config.yml \
-          --host 0.0.0.0 --port 4000 --source /srv/jekyll \
-          --destination /tmp/site --baseurl ""'
-```
+Enrollment is an explicit first-use action for empty storage. Do not run it on
+every start. The first runtime command initializes state only when the enrolled
+control namespace has no existing state artifacts.
 
-Open `http://localhost:4000/` while the container is running. For a site served
-under a path such as `/ncsync-test`, set `--baseurl /ncsync-test` in both Jekyll
-commands and open `http://localhost:4000/ncsync-test/`; use an empty base URL
-for a site at `/`, as above. Remove the temporary output directory after
-stopping the preview. Do not publish it or put private repository material in
-the site.
+`check` validates configuration, not connectivity. `check --readiness`
+intentionally returns `3` after a verified enrollment and does not probe remote
+credentials or repository recovery. Do not use it as a conventional container
+health check.
+
+## Supervise the process
+
+Run `serve` continuously. It polls every minute and queues a full scan every
+24 hours; optional Client Push accelerates discovery but does not replace
+polling. Do not create a competing cron-based synchronization loop.
+
+Your supervisor should:
+
+1. Ensure the intended persistent storage is mounted before starting.
+2. Send SIGTERM for a planned stop and allow **at least 30 seconds** to finish.
+3. Wait **at least 30 seconds** before restarting a failed process.
+4. Retain stdout/stderr with bounded log size and retention.
+5. Preserve the same storage and source identity across restarts.
+
+Cancellation returns `130`; account for this in planned-stop handling.
+Recoverable dependency failures are retried inside `serve`, so do not restart
+on every waiting/degraded status.
+
+For recognized storage-session failures, ncsync stops session workers and closes
+state and the lock before reopening with bounded waits, at most five minutes
+between attempts. It replays durable publication work before resuming. If
+closing fails, the process exits for delayed supervisor restart.
+
+Unknown/corrupt state requires intervention, not a crash loop or automatic
+re-enrollment. Preserve the allocation and follow
+[state troubleshooting]({{ '/usage/troubleshooting/' | relative_url }}#corrupt-unsupported-or-unexpected-state).
+These mechanisms do not guarantee recovery from failed hardware or all storage
+fault combinations.
+
+## Build a useful status screen
+
+Query `status` in the existing service container, or invoke it with the same
+configuration and storage while stopped. Do not add a second service writer.
+Use [Status JSON]({{ '/reference/status/' | relative_url }}) as the field reference.
+
+Show separate indicators for:
+
+- **Process:** running, stopped, or unavailable.
+- **Synchronization:** working, waiting, current, or incomplete.
+- **Content checks:** local scrub and remote-audit coverage, including missed
+  counts and last-complete times.
+- **Action needed:** a readable explanation of the bounded blocked reason.
+
+A reachable local endpoint and exit `0` from `status` are not proof of remote
+health. Preserve unfamiliar values as “unknown,” not “healthy.” Avoid promising
+a deletion countdown or a point-in-time copy.
+
+## Configure, update, and troubleshoot
+
+Use the [configuration reference]({{ '/reference/configuration/' | relative_url }})
+for defaults, environment overrides, and resource ceilings. Let users select a
+source folder and manage credentials without exposing the password as an
+environment variable. Configuration is loaded per command: restart to apply it.
+Recreate containers after bind-mounted secret replacement to avoid stale inodes.
+
+Pin and test a chosen image digest for your release. Check
+[upstream releases](https://github.com/eastata/ncsync/releases) before updating.
+Only the current stored-state/enrollment format is supported; there is no
+automatic migration, rebuild, or safe-downgrade guarantee. Never implement an
+“erase state and retry” fallback.
+
+Use [How synchronization works]({{ '/usage/behavior/' | relative_url }}) to
+explain transfers, audits, and deletion to users. Start failure investigation
+with [Troubleshooting]({{ '/usage/troubleshooting/' | relative_url }}), not
+direct database edits.
+
+## Source and integration testing
+
+For deeper investigation, use these focused repository entry points:
+
+| Need | GitHub |
+| --- | --- |
+| Runtime composition, process recovery, status generation | [cmd/ncsync](https://github.com/eastata/ncsync/tree/main/cmd/ncsync) |
+| Configuration validation | [internal/config](https://github.com/eastata/ncsync/tree/main/internal/config) |
+| Storage identity and confinement | [internal/volume](https://github.com/eastata/ncsync/tree/main/internal/volume) |
+| Disposable Nextcloud integration runner | [scripts/integration.sh](https://github.com/eastata/ncsync/blob/main/scripts/integration.sh) |
+| Application checks and contributor prerequisites | [Makefile](https://github.com/eastata/ncsync/blob/main/Makefile) |
+| Image packaging and licensing | [Dockerfile](https://github.com/eastata/ncsync/blob/main/Dockerfile), [third-party notices](https://github.com/eastata/ncsync/blob/main/third_party/README.md) |
+
+The repository's Compose runner is disposable test tooling, not a production
+deployment or persistent development server. Never give it production data or
+credentials. Test your own host boot, reader permissions, shutdown, update, and
+failure handling separately; an upstream test pass does not validate your app
+or device.

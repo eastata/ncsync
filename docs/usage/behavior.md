@@ -1,145 +1,132 @@
 ---
 layout: default
-title: Synchronization behavior
+title: How synchronization works
 permalink: /usage/behavior/
+section: develop
 ---
 
-# Synchronization behavior
+# How synchronization works
 
-## A one-way mirror, not a backup
+ncsync maintains a **one-way mirror** of selected Nextcloud content. It never
+uploads local edits. Treat downloaded files as read-only: local changes are
+not a way to update the source and may be repaired by later synchronization.
 
-ncsync copies the selected Nextcloud folder to its local mirror. **It never
-uploads local changes to Nextcloud.** A local edit, replacement, or deletion is
-not a way to change the source; do not use the mirror as a second place to edit
-files.
+A mirror is neither versioned nor immutable. Source changes or corruption can
+reach the local copy; keep a separate historical backup if you need recovery
+of older versions.
 
-> **The mirror is not a historical backup.** It is neither versioned nor
-> immutable. Changes, deletions, or corruption at the source can be reflected
-> locally. Keep a separate, independent backup if you need to recover earlier
-> versions or protect against source loss.
-{: .callout-warning }
+## From Nextcloud to local files
 
-See the [Usage overview]({{ '/usage/' | relative_url }}) and
-[operation and status]({{ '/usage/operations/' | relative_url }}) for related
-guidance.
+```text
+Nextcloud listings → saved synchronization work
+  → verified download in private staging
+  → journaled publication into mirror/
 
-## How changes are found
+Local scrub / remote byte audit → repair through the same download path
+```
 
-ncsync polls Nextcloud and performs full enumerations to discover changes over
-time. An incremental poll checks selected metadata and can skip unchanged
-directories; a full enumeration traverses the remote tree without relying on
-directory ETag pruning. Both kinds of work can be interrupted, retried, or
-resumed. **Neither is a point-in-time snapshot:** files may change while a
-listing is in progress, so a completed pass describes observations gathered
-over time, not one atomic view of the server.
+### Finding changes
 
-Optional Nextcloud Client Push can make discovery quicker. Its notifications
-are coalesced change hints that request an ordinary synchronization pass—not a
-durable, ordered record of every change. Push can disconnect, be unavailable, or
-merge several changes into one hint. It never replaces polling or full
-enumeration; those remain necessary to discover changes eventually.
+`serve` polls every minute and queues a full enumeration every 24 hours.
+Incremental polls may skip directories with unchanged metadata; a full
+enumeration traverses the remote tree without that shortcut.
 
-Remote listings are streamed in bounded form and checked against the configured
-server, DAV root, and expected paths/depth. A truncated, malformed, duplicate,
-aliased, or out-of-scope response is not accepted as a complete listing. Entries
-seen before a listing fails are only provisional observations; they cannot
-prove that other entries are absent.
+Optional Nextcloud Client Push sends hints to request an ordinary pass. Hints
+can merge or disappear during outages; push does not replace polling.
 
-## Transfers and content assurance
+Listings are checked for expected paths, depth, and scope. Malformed,
+truncated, duplicate, aliased, or out-of-scope responses cannot establish a
+complete listing or prove that files are missing.
 
-When a file needs copying, ncsync streams it into private staging, checks
-response framing and size, verifies supported server checksums, and computes a
-local digest before publishing the file. If a transfer is interrupted, a saved
-checkpoint may be resumed only when the size and strong ETag are known, the
-checkpoint matches the source and path, and the server returns a valid range for
-that same version. Otherwise ncsync safely starts over. A changed source,
-missing or weak validator, rejected range, or insufficient checkpoint evidence
-can mean bytes are transferred again; **zero retransmission is not promised**.
+Scans observe changes **over time**, not an atomic server snapshot. Files can
+change during a pass.
 
-An ETag is a change validator, not a content checksum. Size and modification
-time alone do not prove that bytes are identical. When reliable source
-verification metadata is unavailable, content assurance is reduced; even a
-matching digest cannot establish that Nextcloud's current bytes are historically
-correct.
+### Copying files
 
-### Reconciliation is not a byte audit
+Downloads stream into private staging with bounded memory. ncsync checks size,
+response framing, and supported server checksums, and computes a local SHA-256
+digest before publication. Individual files are capped at **4 GiB**.
 
-Reconciliation observes remote names and metadata, schedules changed content,
-and records whether work completed. That coverage is distinct from the two
-separate content audits:
+Interrupted downloads can resume only with a known size, strong ETag, matching
+source/path/version checkpoint, and valid server range response. Otherwise,
+bytes may be downloaded again. ETags are change validators, not checksums;
+when reliable source verification metadata is unavailable, assurance is reduced.
 
-- A **local scrub** reads eligible owned local files and checks their bytes
-  against the stored digest.
-- A **remote byte audit** downloads eligible source files and checks their
-  bytes against the stored digest. If it finds a mismatch, it requests repair
-  through the normal validated transfer and publication path.
+Only the journaled publisher changes mirror contents. Saved publication work
+is replayed during recovery before normal synchronization resumes.
 
-The local and remote audits have independent progress and coverage. Encrypted
-files, files without a usable digest, inaccessible files, and failed reads or
-requests may be counted as missed rather than verified. A completed
-reconciliation does not mean either audit has checked every byte, and an audit
-is not a point-in-time snapshot either.
+## Content checks
 
-## Ownership, unknown data, and encrypted scopes
+Reconciliation tracks remote names, metadata, and saved synchronization work.
+It is separate from two independent byte-checking cycles:
 
-An entry observed in Nextcloud is not automatically a locally owned file:
-ownership is established when ncsync publishes content into its mirror.
-Unknown files and local-only descendants are not adopted as source data or
-recursively removed to make a directory match. In particular, deletion applies
-only to entries ncsync owns; keep unrelated data outside the mirror allocation
-and do not assume the mirror is a general-purpose local workspace.
+- **Local scrub** reads eligible owned local files and compares them with
+  stored digests.
+- **Remote byte audit** downloads eligible source files and compares their
+  bytes with stored digests.
 
-ncsync does not decrypt encrypted Nextcloud scopes. It may observe that an
-encrypted item or directory exists, but it cannot inspect its contents.
-Incomplete, failed, excluded, encrypted, or inaccessible observations leave
-coverage incomplete and cannot authorize absence or deletion. Previously
-mirrored content under an inaccessible scope is retained. Excluding a scope
-also prevents its absence from being treated as evidence.
+Detected missing/damaged local content or remote byte drift queues repair
+through the normal validated transfer path. Audits yield to useful
+synchronization work and resume from durable per-item cursors.
 
-## Deletion holds
+Encrypted/inaccessible content, missing digests, or failed reads can leave
+coverage incomplete. A successful reconciliation or `sync-once` does not mean
+either audit checked every byte. Even a matching digest cannot prove the
+source is historically correct. See the
+[audit status fields]({{ '/reference/status/' | relative_url }}#content-audits).
 
-**Removal from the local mirror because an item disappeared remotely is off by
-default.** Enabling this policy never deletes anything from Nextcloud; it only
-governs when an owned local copy may be removed. An item missing from one
-completed observation is only a *pending absence candidate*, not a deletion
-authorization. Removal requires all of the following:
+## Ownership and encrypted content
 
-1. Two independent, complete observations find the item absent, at least
+ncsync establishes ownership when it publishes content. Unknown files and
+local-only descendants are not automatically adopted or recursively removed.
+Keep unrelated data outside the allocation.
+
+Nextcloud end-to-end encrypted content is not decrypted. Existing local bytes
+under inaccessible scopes are retained; encrypted, excluded, incomplete, or
+failed observations cannot authorize deletion.
+
+## Deletion safeguards
+
+Removal of local copies after remote deletion is **off by default**. To opt in,
+use [`policy.delete_remote`]({{ '/reference/configuration/' | relative_url }}#local-deletion-policy).
+Despite the setting's name, ncsync never deletes source files from Nextcloud.
+
+For an owned local file to be removed:
+
+1. Two independent complete observations must find it absent, at least
    **10 minutes apart**.
-2. The applicable hold has elapsed: **24 hours** for an ordinary candidate or
-   **72 hours** when the observation indicates possible bulk loss.
-3. A **fresh full scan started after that hold's deadline completes**, and the
-   item is still absent.
+2. A **24-hour hold** must elapse, extended to **72 hours** for suspected bulk
+   loss.
+3. A fresh full scan **started after the hold deadline** must complete and
+   still find it absent. This applies to both ordinary and bulk holds.
 
-That fresh post-expiry scan is required for **both** ordinary and bulk holds.
-Merely reaching the deadline, scheduling a scan, or completing an older scan
-does not satisfy it. Polls and full scans are still observations over time, not
-server snapshots, so this policy reduces risk but cannot prove that the server's
-view is semantically correct.
+An incomplete or inaccessible listing cannot confirm absence. If content
+reappears, the absence evidence is cleared. Local-only unknown descendants
+are not recursively removed.
 
-Bulk-loss protection is automatic. The current implementation classifies a
-listing as bulk when there are more than 100 pending candidates, candidates
-exceed 10% of owned entries, or the observed root is empty while owned entries
-exist. These are implementation thresholds, not user settings.
+Restarting resets elapsed-time/observation proof and schedules a fresh full
+scan. Significant wall-clock uncertainty also resets proof. Repeated
+short-lived `sync-once` processes can therefore prevent holds from maturing.
+Time passing alone never authorizes removal.
 
-If an item reappears, its absence evidence is cleared. A changed or excluded
-scope, or an incomplete or inaccessible listing, cannot continue to confirm
-absence. If the candidate no longer qualifies at the final check, its local
-content is retained.
+`deletion_confirmations` counts pending absence candidates, not observations,
+approvals, deletions, or remaining hours. There is no exact deletion ETA.
+This policy reduces risk but cannot establish that the server's view is
+semantically correct.
 
-### Restarts, clocks, and waiting
+For implementation thresholds and ordering details, inspect
+[reconciliation](https://github.com/eastata/ncsync/tree/main/internal/reconcile)
+and [publication](https://github.com/eastata/ncsync/tree/main/internal/publisher).
 
-Restarting the process resets the age and observation proof for pending
-candidates and schedules a fresh full scan. Repeated short-lived `sync-once`
-processes may therefore keep resetting the elapsed-time proof before a hold can
-mature. A wall-clock change that differs from monotonic elapsed time by more
-than two minutes also resets that proof and schedules fresh validation. Time
-passing by itself is never enough to authorize deletion.
+## Recovery limits
 
-The status field `deletion_confirmations` counts pending absence candidates. It
-does **not** count observations, deletions, approvals, or remaining hours. There
-is no exact deletion ETA: independent observations, retries, exclusions,
-process lifetime, and the required fresh full scan all affect when a candidate
-could qualify.
+Unfinished work survives clean restarts. That is not a guarantee against failed
+hardware, corrupt state, or every filesystem fault. The current implementation
+has no supported automatic state migration, rebuild, or production repair
+command.
 
-For setup and policy details, see [configuration and resources]({{ '/usage/configuration/' | relative_url }}).
+If all state artifacts disappear, loss may be indistinguishable from first
+use; existing files without ownership evidence remain unproven. Never delete
+state to repair synchronization. Follow
+[state troubleshooting]({{ '/usage/troubleshooting/' | relative_url }}#corrupt-unsupported-or-unexpected-state)
+and preserve the allocation.
