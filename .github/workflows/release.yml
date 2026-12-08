@@ -1,12 +1,14 @@
 name: Release
 
 on:
-  pull_request:
-    types: [closed]
-    branches: [main]
+  push:
+    branches: [ dev ]
+#  pull_request:
+#    types: [closed]
+#    branches: [main]
     paths-ignore:
       - '.agents/**'
-      - '.github/**'
+#      - '.github/**'
       - '.opencode/**'
       - 'docs/**'
       - 'openspec/**'
@@ -33,32 +35,24 @@ jobs:
       github.event.pull_request.merged == true &&
       github.repository == 'eastata/ncsync'
     runs-on: ubuntu-26.04-arm
-    timeout-minutes: 45
+    timeout-minutes: 5
     steps:
-      # Repository policy allows local actions only; the repository is public.
       - name: Checkout
-        uses: actions/checkout@v4
-        with:
-          ref: ${{ github.event.pull_request.merge_commit_sha }}
-          fetch-depth: 0 # full history and tags are needed for versioning
+        uses: actions/checkout@v7.0.1
 
-      - name: Calculate semantic version
-        id: semver
-        uses: PaulHatch/semantic-version@v5.4.0
+      - name: Semantic Release
+        id: semantic
+        uses: cycjimmy/semantic-release-action@v8.1.4
         with:
-          tag_prefix: 'v'
-          major_pattern: '/(^\w+(\(.+\))?!:|BREAKING CHANGE:)/'
-          minor_pattern: '/^feat(\(.+\))?:/'
-          version_format: '${major}.${minor}.${patch}'
-          bump_each_commit: false
+          skip_npm_plugin: true
+          semantic_version: 25.0.9
+#          branches: [main]
+          dry_run: true
 
-      - name: Create GitHub release
-        env:
-          GH_TOKEN: ${{ github.token }}
-          TAG: ${{ steps.semver.outputs.version_tag }}
-          SHA: ${{ github.event.pull_request.merge_commit_sha }}
+      - name: Do something when a new release published
+        if: steps.semantic.outputs.new_release_published == 'true'
         run: |
-          gh release create "$TAG" \
-            --target "$SHA" \
-            --title "$TAG" \
-            --generate-notes
+          echo ${{ steps.semantic.outputs.new_release_version }}
+          echo ${{ steps.semantic.outputs.new_release_major_version }}
+          echo ${{ steps.semantic.outputs.new_release_minor_version }}
+          echo ${{ steps.semantic.outputs.new_release_patch_version }}
