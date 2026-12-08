@@ -147,7 +147,7 @@ tests, not new hardware benchmarks.
 | R4 | Small improvement | `cmd/ncsync/loop.go` coalesces hints; `cmd/ncsync/runtime.go` fixes poll at one minute and full enumeration at 24 hours. Expose validated intervals and measure idle; a failed first measurement may require profiling and reclassification. |
 | R5 | Implemented | See [mirror](../mirror/spec.md); checkpoint reuse is verified, not a promise of zero retransmission. |
 | R6 | Implemented | `internal/resource/admission.go`, `internal/resource/priority_limiter.go` and transports enforce shared rates. `NC_NETWORK_BANDWIDTH` and `NC_AUDIT_BANDWIDTH` default to unlimited. |
-| R7 | Small improvement | `internal/audit/audit.go`, `cmd/ncsync/audit_gate.go` and admission have durable cursors, yielding and rates; audit target is fixed at 30 days and rates default unlimited. Add configurable target and runnable profiles with sizing guidance; no deadline fits every link/data size. |
+| R7 | Small improvement | `internal/audit/audit.go`, `cmd/ncsync/audit_gate.go` and admission have durable cursors, yielding and rates; audit target is fixed at 30 days and rates default unlimited. The integration runner has default/minimal/max lifecycle profiles, not measured audit-deadline evidence. Add a configurable target and measured sizing guidance; no deadline fits every link/data size. Public resource settings belong in the configuration reference, not duplicate README recipes. |
 | R8 | Implemented | `internal/staging/staging.go` reserves capacity; runtime supplies the 1 GiB/16-inode recovery reserve. This is logical admission, not a quota; real-device sizing is unvalidated. |
 
 R3 representative tests: `internal/resource/admission_test.go`; R5:

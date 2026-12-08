@@ -70,8 +70,12 @@ rollback procedures; automatic image self-updates are not required.
 After provisioning and enrollment, deployment SHALL use a single non-root
 service container with persistent state, read-only config and secrets, no
 privileged mode and no production sidecars. A tested Linux ARM64 supervision
-recipe SHALL cover the three profiles, startup, restart, shutdown, stop grace,
-delayed retries and log retention. Validation SHALL be runnable with Docker on
+recipe SHALL provide one canonical public default installation covering
+startup, restart, shutdown, stop grace, delayed retries and log retention,
+with resource adjustments delegated to the configuration reference.
+The three project acceptance profiles SHALL remain covered by the
+integration runner rather than duplicated in the README/public setup.
+Validation SHALL be runnable with Docker on
 macOS; it SHALL NOT require a separate device, VM or host reboot. Container
 lifecycle tests and static recipe checks SHALL NOT be presented as proof of
 host boot or supervisor behavior on a particular device.
@@ -80,9 +84,10 @@ host boot or supervisor behavior on a particular device.
 - **WHEN** a storage session fails
 - **THEN** workers are canceled and joined, state and lock are closed, and a failed close causes exit for delayed supervisor restart.
 
-#### Scenario: Choosing a deployment profile
-- **WHEN** an operator selects the default, minimal or max profile
-- **THEN** the recipe supplies the corresponding explicit memory and resource settings while retaining the single-container security and persistence constraints.
+#### Scenario: Choosing deployment resources
+- **WHEN** an operator follows the recommended default setup or needs different limits
+- **THEN** the installation owns the default launcher/unit, the configuration reference explains application versus container limits, and the single-container security/persistence constraints are retained.
+- **AND** internal default/minimal/max acceptance settings remain specified and exercised independently of the short README.
 
 #### Scenario: Docker lifecycle validation
 - **WHEN** the disposable Docker functional suite exercises the documented profiles
@@ -120,7 +125,7 @@ are needed before support claims.
 | M4 | Implemented | `internal/volume/`, `internal/state/`, `internal/reconcile/`, `internal/publisher/`; no automatic rebuild, and total state loss can resemble first use. |
 | M5 | Implemented | `cmd/ncsync/runtime.go`, `internal/diagnostics/`, diagnostics tests; external alerts are operator integration, not an embedded monitoring stack. |
 | M6 | R&D | Only current repository schema/config supported; no migration/rebuild API or demonstrated interrupted-upgrade recovery. Design and fault testing remain. |
-| M7 | Small improvement | `Dockerfile` and root README supply a non-root shell-free image and a statically reviewed supervision example, but full profile recipes and Docker-runnable lifecycle and recipe checks remain; effective larger-budget scaling is assessed separately under R2. |
+| M7 | Small improvement | `Dockerfile` and `docs/usage/getting-started.md` supply the non-root shell-free image boundary and canonical Docker + systemd recipe; `internal/deployment/documentation_test.go` checks the actual guide rather than README prose. `scripts/integration.sh` exercises default/minimal/max container lifecycles and effective settings. These do not execute the host launcher/systemd unit or establish device boot/storage behavior; deployment evidence remains limited accordingly, and effective larger-budget scaling remains R2. |
 | M8 | R&D | Existing unit/Linux integration tests and ARM64 CI do not establish the seven-day profiles or flash-write costs. Build a soak/fault harness and measure write amplification; never weaken durability solely for write metrics. |
 
 Representative tests: M1 `internal/controller/recovery_test.go`,

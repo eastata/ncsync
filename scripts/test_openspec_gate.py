@@ -41,6 +41,21 @@ DOCUMENTATION_TASK = f"""- [ ] T02: Reconcile documentation
 TASKS_WITH_DOCUMENTATION = TASKS.replace(
     "\n## Final validation", f"\n{DOCUMENTATION_TASK}\n## Final validation"
 ).replace("- `make workflow-test`\n", f"- `make workflow-test`\n- `{gate.DOCS_CHECK}`\n")
+DOCUMENTATION_BUILD_TASKS = TASKS.replace(
+    "T01: Test the change", "T01: Reconcile documentation"
+).replace(
+    "Scope: `internal/demo/*`", "Scope: `docs/**`"
+).replace(
+    "Empty input is handled without changing existing behavior.", gate.DOCS_ACCEPTANCE
+).replace(
+    "Category: host-unit", "Category: documentation-build"
+).replace(
+    "Environment: host", "Environment: host-toolchain"
+).replace(
+    "go test ./internal/demo", gate.DOCS_CHECK
+).replace(
+    "- `make workflow-test`\n", f"- `make workflow-test`\n- `{gate.DOCS_CHECK}`\n"
+)
 
 
 class GateTests(unittest.TestCase):
@@ -161,7 +176,8 @@ class GateTests(unittest.TestCase):
                             if "supervisor_session_id" in data else {}))
         return self.execute("prepare", **data)
 
-    def worker(self, prepared, status="SUCCESS", reason=None, change=True, **changes):
+    def worker(self, prepared, status="SUCCESS", reason=None, change=True,
+               change_path="internal/demo/demo.go", **changes):
         self.worker_count += 1
         sid = f"ses_worker{self.worker_count}"
         self.clock += 10
@@ -170,8 +186,8 @@ class GateTests(unittest.TestCase):
         self.execute("attach", session_id=sid)
         files = []
         if change:
-            self.snapshot["internal/demo/demo.go"] = str(self.worker_count)
-            files = ["internal/demo/demo.go"]
+            self.snapshot[change_path] = str(self.worker_count)
+            files = [change_path]
         data = {
             "task_id": prepared["task_id"], "round": prepared["round"], "max_rounds": prepared["max_rounds"],
             "status": status,
@@ -1595,9 +1611,7 @@ class GateTests(unittest.TestCase):
             gate.allowed_check("sh -c true")
 
     def test_documentation_check_contract_is_exact_and_classified(self):
-        tasks = TASKS.replace("Category: host-unit", "Category: documentation-build").replace(
-            "Environment: host", "Environment: host-toolchain").replace(
-            "go test ./internal/demo", gate.DOCS_CHECK)
+        tasks = DOCUMENTATION_BUILD_TASKS
         contracts, _ = gate.task_contracts(tasks)
         self.assertEqual(contracts["T01"]["checks"], [gate.DOCS_CHECK])
         self.assertEqual(gate.allowed_check(gate.DOCS_CHECK), [gate.DOCS_CHECK])
@@ -1616,16 +1630,16 @@ class GateTests(unittest.TestCase):
                 gate.task_contracts(invalid)
 
     def test_documentation_worker_and_final_tree_need_real_evidence(self):
-        tasks = TASKS.replace("Category: host-unit", "Category: documentation-build").replace(
-            "Environment: host", "Environment: host-toolchain").replace(
-            "go test ./internal/demo", gate.DOCS_CHECK)
+        tasks = DOCUMENTATION_BUILD_TASKS
+        self.snapshot = {"docs/usage/getting-started.md": "accepted public guide"}
         (self.path / "tasks.md").write_text(tasks)
         self.phase_report("plan")
         self.phase_report("review")
         self.start()
         validation = {"command": gate.DOCS_CHECK, "result": "PASS",
                       "environment": "host-toolchain", "invocation": gate.DOCS_CHECK}
-        sid, data = self.worker(self.prepare(), validations=[validation])
+        sid, data = self.worker(self.prepare(), validations=[validation],
+                                change_path="docs/usage/getting-started.md")
         with self.assertRaises(gate.GateError):
             self.execute("finish", report=data)
         tool = {"type": "assistant", "agent": gate.TASK_AGENT[0], "model": self.sessions[sid]["model"],
@@ -1661,6 +1675,24 @@ class GateTests(unittest.TestCase):
             with self.subTest(field=field), self.assertRaises(gate.GateError):
                 gate.verify_documentation_worker_check([message], invalid)
         gate.verify_documentation_worker_check([message], validation)
+
+    def test_documentation_reconciliation_can_keep_accepted_guides_unchanged(self):
+        (self.path / "tasks.md").write_text(DOCUMENTATION_BUILD_TASKS)
+        self.phase_report("plan")
+        self.phase_report("review")
+        self.start()
+        validation = {"command": gate.DOCS_CHECK, "result": "PASS",
+                      "environment": "host-toolchain", "invocation": gate.DOCS_CHECK}
+        sid, data = self.worker(
+            self.prepare(), change=False, validations=[validation],
+            summary="Compared requirements with the accepted public docs; no guide edit needed.")
+        self.messages[sid].insert(1, {
+            "content": [{"type": "tool", "name": "shell", "state": {
+                "status": "completed", "input": {"command": gate.DOCS_CHECK},
+                "metadata": {"exit": 0}}}]})
+        self.execute("finish", report=data)
+        self.complete()
+        self.assertEqual(data["files_changed"], [])
 
     def test_validation_timeout_kills_process_group(self):
         self.start()
