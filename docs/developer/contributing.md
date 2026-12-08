@@ -1,52 +1,35 @@
 ---
 layout: default
-title: Contribution workflow and site build
+title: Contribute to ncsync
 permalink: /developer/contributing/
+section: develop
+toc: false
 ---
 
-# Contribution workflow and site build
+# Contribute to ncsync
 
-Use the project `ops-*` skills in the primary session to guide changes through
-the high-level sequence below. The OpenSpec CLI helps inspect and validate
-change artifacts; follow the skill prompts for the appropriate commands and
-phase. The [workflow specification](https://github.com/eastata/ncsync/blob/main/openspec/specs/workflow/spec.md)
-and [engineering specification](https://github.com/eastata/ncsync/blob/main/openspec/specs/engineering/spec.md)
-are authoritative for process and engineering constraints. This overview does
-not restate their detailed rules.
+For source changes, use the
+[repository](https://github.com/eastata/ncsync), its
+[project instructions](https://github.com/eastata/ncsync/blob/main/AGENTS.md),
+and the [Makefile](https://github.com/eastata/ncsync/blob/main/Makefile)
+for current prerequisites and checks.
 
-1. **Plan — `ops-plan`:** Find the permanent requirements relevant to the work
-   and shape a change proposal, design, and bounded implementation tasks.
-2. **Review — `ops-review`:** Review the planned artifacts and validate the
-   change before implementation begins.
-3. **Apply — `ops-apply`:** Implement the approved tasks and gather the checks
-   and evidence required for the change.
-4. **Archive — `ops-archive`:** Once the change is complete and accepted, archive
-   its proposal and record.
+The [disposable integration runner](https://github.com/eastata/ncsync/blob/main/scripts/integration.sh)
+tests against a temporary Nextcloud environment. It is not a persistent
+development server. Use test data and credentials only.
 
-In a source checkout, permanent specifications live under
-`openspec/specs/`; active proposals and designs are under `openspec/changes/`,
-and completed history is under `openspec/changes/archive/`. These are
-repository-only source paths, not generated-site URLs. The project skills are
-in `.opencode/skills/` in the checkout.
+## Documentation changes
 
-For component orientation, see [Repository and architecture]({{
-'/developer/architecture/' | relative_url }}). For the test categories and
-their prerequisites, see [Tests and troubleshooting]({{
-'/developer/testing/' | relative_url }}); start with [Developer getting
-started]({{ '/developer/' | relative_url }}) for checkout and toolchain setup.
+The site is Jekyll, with sources and configuration in
+[`docs/`](https://github.com/eastata/ncsync/tree/main/docs).
+From a checkout, run `scripts/check-docs.sh` for offline root/subpath builds
+and local link/fragment checks. It needs Docker and the preprovisioned
+digest-pinned Jekyll image named in the
+[checker source](https://github.com/eastata/ncsync/blob/main/scripts/check-docs.sh).
+There is no need to install Ruby, Bundler, Node, or npm on the host.
 
-The site's source is under `docs/`; `scripts/check-docs.sh` builds root and
-subpath variants with a pinned prebuilt Jekyll image, then checks generated
-local links, assets and fragments without requesting external URLs. Docker and
-the pinned image are prerequisites. The script uses read-only repository
-inputs and removes its private scratch output on exit.
-
-The checker does not verify external-link availability or freshness. Its
-README-link check confirms that local source paths exist, not that their
-fragments work. Automated checks also cannot establish that examples are safe
-for a particular system, that a device is compatible, or that the guides are
-clear in actual use; review examples and external references manually. These
-checks are not independent user testing or runtime/hardware validation.
-
-See [Developer getting started]({{ '/developer/' | relative_url }}) and the
-[project's Usage guides]({{ '/usage/' | relative_url }}).
+The checker includes static theme contrast checks, but not browser-based
+accessibility or interaction review. It does not test external links, command
+examples, or device compatibility. Review those separately. For app/add-on
+development instead of upstream changes, use
+[Build an integration]({{ '/developer/' | relative_url }}).

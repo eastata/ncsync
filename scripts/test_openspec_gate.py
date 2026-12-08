@@ -41,6 +41,21 @@ DOCUMENTATION_TASK = f"""- [ ] T02: Reconcile documentation
 TASKS_WITH_DOCUMENTATION = TASKS.replace(
     "\n## Final validation", f"\n{DOCUMENTATION_TASK}\n## Final validation"
 ).replace("- `make workflow-test`\n", f"- `make workflow-test`\n- `{gate.DOCS_CHECK}`\n")
+DOCUMENTATION_BUILD_TASKS = TASKS.replace(
+    "T01: Test the change", "T01: Reconcile documentation"
+).replace(
+    "Scope: `internal/demo/*`", "Scope: `docs/**`"
+).replace(
+    "Empty input is handled without changing existing behavior.", gate.DOCS_ACCEPTANCE
+).replace(
+    "Category: host-unit", "Category: documentation-build"
+).replace(
+    "Environment: host", "Environment: host-toolchain"
+).replace(
+    "go test ./internal/demo", gate.DOCS_CHECK
+).replace(
+    "- `make workflow-test`\n", f"- `make workflow-test`\n- `{gate.DOCS_CHECK}`\n"
+)
 
 
 class GateTests(unittest.TestCase):
@@ -161,7 +176,8 @@ class GateTests(unittest.TestCase):
                             if "supervisor_session_id" in data else {}))
         return self.execute("prepare", **data)
 
-    def worker(self, prepared, status="SUCCESS", reason=None, change=True, **changes):
+    def worker(self, prepared, status="SUCCESS", reason=None, change=True,
+               change_path="internal/demo/demo.go", **changes):
         self.worker_count += 1
         sid = f"ses_worker{self.worker_count}"
         self.clock += 10
@@ -170,8 +186,8 @@ class GateTests(unittest.TestCase):
         self.execute("attach", session_id=sid)
         files = []
         if change:
-            self.snapshot["internal/demo/demo.go"] = str(self.worker_count)
-            files = ["internal/demo/demo.go"]
+            self.snapshot[change_path] = str(self.worker_count)
+            files = [change_path]
         data = {
             "task_id": prepared["task_id"], "round": prepared["round"], "max_rounds": prepared["max_rounds"],
             "status": status,
@@ -550,9 +566,45 @@ class GateTests(unittest.TestCase):
     def test_protected_paths_cannot_be_scoped_in(self):
         for name in ("AGENTS.md", ".agents/skills/custom/SKILL.md", "opencode.jsonc",
                      "nested/opencode.json", "nested/AGENTS.md", "Makefile",
-                     "scripts/test_openspec_gate.py"):
+                     "scripts/test_openspec_gate.py", ".github/AGENTS.md",
+                     ".github/.opencode/agents/ops-task.md"):
             with self.subTest(name=name):
                 self.assertFalse(gate.scoped_files([name], ["*"]))
+
+    def test_github_files_are_scoped_implementation_not_controls(self):
+        for name in (".github/workflows/release.yml", ".github/workflows/tests.yml",
+                     ".github/release/helper.py", ".github/CODEOWNERS"):
+            with self.subTest(name=name):
+                self.assertTrue(gate.scoped_files([name], [".github/**"]))
+                self.assertFalse(gate.scoped_files([name], ["internal/demo/*"]))
+                self.assertFalse(gate.workflow_control_file(name))
+        self.assertTrue(gate.workflow_control_file(".github/AGENTS.md"))
+        self.assertTrue(gate.workflow_control_file(".github/.opencode/agents/ops-task.md"))
+        with self.assertRaises(gate.GateError):
+            gate.control_only_transition({}, {".github/workflows/release.yml": "changed"})
+
+    def test_github_workflow_fingerprint_and_worker_attribution(self):
+        workflow = self.root / ".github/workflows/release.yml"
+        workflow.parent.mkdir(parents=True)
+        before = gate.fingerprint(self.path)
+        workflow.write_text("release workflow\n")
+        self.assertEqual(gate.fingerprint(self.path), before)
+        tasks = (self.path / "tasks.md")
+        tasks.write_text(tasks.read_text().replace("`internal/demo/*`", "`.github/workflows/*`"))
+        self.phase_report("plan")
+        self.phase_report("review")
+        self.start()
+        prepared = self.prepare()
+        self.snapshot[".github/workflows/release.yml"] = "new workflow"
+        _, report = self.worker(prepared, change=False,
+                                files_changed=[".github/workflows/release.yml"])
+        self.execute("finish", report=report)
+        self.complete()
+        self.assertEqual(self.journal()["last_snapshot"][".github/workflows/release.yml"],
+                         "new workflow")
+        self.snapshot[".github/workflows/release.yml"] = "unaccounted edit"
+        with self.assertRaises(gate.GateError):
+            self.execute("prepare", task_id="T01", handoff_summary="Unexpected edit.")
 
     def test_checkbox_only_helper_and_acceptance_required(self):
         self.start()
@@ -1559,9 +1611,7 @@ class GateTests(unittest.TestCase):
             gate.allowed_check("sh -c true")
 
     def test_documentation_check_contract_is_exact_and_classified(self):
-        tasks = TASKS.replace("Category: host-unit", "Category: documentation-build").replace(
-            "Environment: host", "Environment: host-toolchain").replace(
-            "go test ./internal/demo", gate.DOCS_CHECK)
+        tasks = DOCUMENTATION_BUILD_TASKS
         contracts, _ = gate.task_contracts(tasks)
         self.assertEqual(contracts["T01"]["checks"], [gate.DOCS_CHECK])
         self.assertEqual(gate.allowed_check(gate.DOCS_CHECK), [gate.DOCS_CHECK])
@@ -1580,16 +1630,16 @@ class GateTests(unittest.TestCase):
                 gate.task_contracts(invalid)
 
     def test_documentation_worker_and_final_tree_need_real_evidence(self):
-        tasks = TASKS.replace("Category: host-unit", "Category: documentation-build").replace(
-            "Environment: host", "Environment: host-toolchain").replace(
-            "go test ./internal/demo", gate.DOCS_CHECK)
+        tasks = DOCUMENTATION_BUILD_TASKS
+        self.snapshot = {"docs/usage/getting-started.md": "accepted public guide"}
         (self.path / "tasks.md").write_text(tasks)
         self.phase_report("plan")
         self.phase_report("review")
         self.start()
         validation = {"command": gate.DOCS_CHECK, "result": "PASS",
                       "environment": "host-toolchain", "invocation": gate.DOCS_CHECK}
-        sid, data = self.worker(self.prepare(), validations=[validation])
+        sid, data = self.worker(self.prepare(), validations=[validation],
+                                change_path="docs/usage/getting-started.md")
         with self.assertRaises(gate.GateError):
             self.execute("finish", report=data)
         tool = {"type": "assistant", "agent": gate.TASK_AGENT[0], "model": self.sessions[sid]["model"],
@@ -1625,6 +1675,24 @@ class GateTests(unittest.TestCase):
             with self.subTest(field=field), self.assertRaises(gate.GateError):
                 gate.verify_documentation_worker_check([message], invalid)
         gate.verify_documentation_worker_check([message], validation)
+
+    def test_documentation_reconciliation_can_keep_accepted_guides_unchanged(self):
+        (self.path / "tasks.md").write_text(DOCUMENTATION_BUILD_TASKS)
+        self.phase_report("plan")
+        self.phase_report("review")
+        self.start()
+        validation = {"command": gate.DOCS_CHECK, "result": "PASS",
+                      "environment": "host-toolchain", "invocation": gate.DOCS_CHECK}
+        sid, data = self.worker(
+            self.prepare(), change=False, validations=[validation],
+            summary="Compared requirements with the accepted public docs; no guide edit needed.")
+        self.messages[sid].insert(1, {
+            "content": [{"type": "tool", "name": "shell", "state": {
+                "status": "completed", "input": {"command": gate.DOCS_CHECK},
+                "metadata": {"exit": 0}}}]})
+        self.execute("finish", report=data)
+        self.complete()
+        self.assertEqual(data["files_changed"], [])
 
     def test_validation_timeout_kills_process_group(self):
         self.start()
@@ -1901,6 +1969,145 @@ class RestartTests(unittest.TestCase):
 
 
 class AgentContractTests(unittest.TestCase):
+    def test_default_context_does_not_bootstrap_openspec(self):
+        root = Path(__file__).resolve().parent.parent
+        text = (root / "AGENTS.md").read_text()
+        self.assertIn("`🪶` as its first", text)
+        self.assertIn("OpenSpec is inactive by default", text)
+        self.assertIn("only when the user selects the `openspec` primary agent", text)
+        self.assertIn("without adopting the workflow", text)
+        self.assertNotIn("openspec/specs/", text)
+        self.assertNotIn("openspec/config.yaml", text)
+        self.assertLess(len(text), 1200)
+        config = json.loads((root / "opencode.json").read_text())
+        self.assertNotIn("instructions", config)
+        self.assertNotIn("default_agent", config)
+        self.assertNotIn("build", config.get("agents", {}))
+        self.assertFalse((root / ".opencode/agents/build.md").exists())
+
+    def test_openspec_primary_agent_is_opt_in_and_bootstraps_context(self):
+        root = Path(__file__).resolve().parent.parent
+        text, _ = self.agent("openspec")
+        frontmatter, body = text.split("---", 2)[1:]
+        self.assertRegex(frontmatter, r"(?m)^mode: primary$")
+        self.assertRegex(frontmatter, r'(?m)^color: "#A855F7"$')
+        for field in ("model", "hidden", "disabled"):
+            self.assertNotRegex(frontmatter, rf"(?m)^{field}:")
+        self.assertIn("load `ops-context` with the skill tool", body)
+        self.assertIn("does not authorize a phase", body)
+        self.assertIn("fresh Build session", body)
+        context = (root / ".opencode/skills/ops-context/SKILL.md").read_text()
+        self.assertIn("selected `openspec` primary agent", context)
+
+    def test_context_skill_owns_bootstrap_and_canary(self):
+        root = Path(__file__).resolve().parent.parent
+        text = (root / ".opencode/skills/ops-context/SKILL.md").read_text()
+        frontmatter, body = text.split("---", 2)[1:]
+        self.assertNotIn("opencode/autoinvoke: false", frontmatter)
+        self.assertNotIn("disable-model-invocation: true", frontmatter)
+        self.assertIn("`🔮` as the very first character", body)
+        for path in ("openspec/specs/engineering/spec.md",
+                     "openspec/specs/workflow/spec.md", "openspec/config.yaml"):
+            self.assertIn(path, body)
+            self.assertTrue((root / path).is_file())
+        self.assertIn("machine-readable reports", body)
+        self.assertIn("does not start a phase", body)
+        self.assertIn("start a new session", body)
+        self.assertIn("single owner of the shared bootstrap", body)
+        self.assertIn("once per session", body)
+        self.assertIn("only after both reads succeed", body)
+        self.assertIn("instead of reading it separately", body)
+        self.assertIn("changed inputs", body)
+        self.assertIn("missing inputs after", body)
+        self.assertIn("not a shared on-disk flag", body)
+        self.assertIn("never let deduplication skip required CLI state", body)
+
+    def test_startup_includes_greetings_before_any_response(self):
+        root = Path(__file__).resolve().parent.parent
+        text, _ = self.agent("openspec")
+        body = text.split("---", 2)[2]
+        self.assertIn("Your first action in a fresh session must be to load `ops-context`", body)
+        self.assertIn("Complete its bootstrap before any user-facing response", body)
+        self.assertIn('greetings, acknowledgements, "Test"', body)
+        self.assertIn("not something deferred until project work", body)
+        self.assertIn("completed bootstrap are already model-visible", body)
+        self.assertIn("do not\nclaim activation or invent the activated canary", body)
+        # Keep the canary owned by the skill: merely selecting the agent must
+        # not fake successful context loading by prescribing its emoji here.
+        self.assertNotIn("🔮", body)
+        self.assertNotIn("Before project work", body)
+        default = (root / "AGENTS.md").read_text()
+        self.assertIn("`ops-context` before any reply, even a greeting", default)
+
+    def test_workflow_skills_are_explicit_only(self):
+        root = Path(__file__).resolve().parent.parent
+        paths = list((root / ".opencode/skills").glob("ops-*/SKILL.md"))
+        paths += list((root / ".agents/skills").glob("openspec*/SKILL.md"))
+        self.assertGreaterEqual(len(paths), 12)
+        for path in paths:
+            with self.subTest(skill=path.parent.name):
+                frontmatter, body = path.read_text().split("---", 2)[1:]
+                if path.parent.name == "ops-context":
+                    self.assertNotIn("opencode/autoinvoke: false", frontmatter)
+                    continue
+                self.assertIn("metadata:\n  opencode/autoinvoke: false", frontmatter)
+                if (path.parent.name.startswith("ops-")
+                        and path.parent.name != "ops-context"):
+                    self.assertTrue(body.lstrip().startswith(
+                        "Use only in the selected `openspec` primary agent."))
+                    self.assertIn("only if its instructions are missing", body)
+                    self.assertIn("Reuse its shared bootstrap", body)
+                    self.assertNotIn("Read AGENTS.md", body)
+                    self.assertNotIn("engineering and workflow specs", body)
+                    self.assertNotIn("authorizes that bootstrap", body)
+
+    def test_only_openspec_primary_can_use_workflow_tools(self):
+        root = Path(__file__).resolve().parent.parent
+        global_rules = json.loads((root / "opencode.json").read_text())["permissions"]
+        _, primary_rules = self.agent("openspec")
+        _, worker_rules = self.agent("ops-task")
+        primary_rules = global_rules + primary_rules
+        worker_rules = global_rules + worker_rules
+        skills = [path.parent.name for path in
+                  (root / ".opencode/skills").glob("ops-*/SKILL.md")]
+        for skill in skills:
+            with self.subTest(skill=skill):
+                self.assertEqual(self.effect(global_rules, "skill", skill), "deny")
+                self.assertEqual(self.effect(primary_rules, "skill", skill), "allow")
+                self.assertEqual(self.effect(worker_rules, "skill", skill),
+                                 "allow" if skill == "ops-context" else "deny")
+        self.assertEqual(self.effect(global_rules, "subagent", "ops-task"), "deny")
+        self.assertEqual(self.effect(primary_rules, "subagent", "ops-task"), "allow")
+        for agent in ("general", "explore", "openspec", "other-agent"):
+            self.assertEqual(self.effect(primary_rules, "subagent", agent), "deny")
+        self.assertEqual(self.effect(worker_rules, "subagent", "ops-task"), "deny")
+        for skill in ("openspec-apply-change", "openspec-sync-specs",
+                      "openspec-archive-change"):
+            self.assertEqual(self.effect(primary_rules, "skill", skill), "deny")
+        # Out-of-spec coding permissions are not changed by the workflow boundary.
+        self.assertEqual(self.effect(global_rules, "edit", "internal/demo.go"), "allow")
+        self.assertEqual(self.effect(global_rules, "subagent", "general"), "allow")
+
+    def test_worker_assignment_has_origin_and_no_duplicate_bootstrap(self):
+        root = Path(__file__).resolve().parent.parent
+        worker, _ = self.agent("ops-task")
+        apply = (root / ".opencode/skills/ops-apply/SKILL.md").read_text()
+        self.assertIn("only from the `openspec` primary agent", worker)
+        self.assertIn("BLOCKED/MISSING_CONTEXT", worker)
+        self.assertIn("only if its instructions", worker)
+        self.assertIn("Reuse its bootstrap and unchanged inputs", worker)
+        self.assertIn("Identify yourself as", apply)
+        self.assertIn("do not copy the shared bootstrap", apply)
+
+    def test_worker_can_load_only_context_skill_and_keeps_json_contract(self):
+        text, rules = self.agent("ops-task")
+        self.assertEqual(self.effect(rules, "skill", "ops-context"), "allow")
+        for skill in ("ops-plan", "ops-apply", "openspec", "other-skill"):
+            self.assertEqual(self.effect(rules, "skill", skill), "deny")
+        self.assertIn("load `ops-context` with the skill tool", text)
+        self.assertIn("keep the final JSON report unprefixed", text)
+        self.assertIn("Report exactly one JSON object, no prose or code fence", text)
+
     def agent(self, name):
         text = (Path(__file__).resolve().parent.parent / ".opencode/agents" / f"{name}.md").read_text()
         frontmatter = text.split("---", 2)[1]
@@ -1957,11 +2164,15 @@ class AgentContractTests(unittest.TestCase):
                      ".agents/skills/custom/SKILL.md", ".opencode/skills/ops-apply/SKILL.md",
                      ".opencode/agents/ops-task.md",
                      "openspec/changes/example/tasks.md", "scripts/openspec-gate.py",
-                     "scripts/test_openspec_gate.py", "Makefile", ".github/workflows/tests.yml"):
+                     "scripts/test_openspec_gate.py", "Makefile", ".github/AGENTS.md",
+                     ".github/.opencode/agents/ops-task.md"):
             self.assertEqual(self.effect(rules, "edit", path), "deny", path)
         for action in ("question", "subagent", "execute", "opencode_session_mutate"):
             self.assertEqual(self.effect(rules, action, "*"), "deny")
         self.assertEqual(self.effect(rules, "edit", "internal/demo/demo.go"), "allow")
+        for path in (".github/workflows/release.yml", ".github/workflows/tests.yml",
+                     ".github/release/helper.py", ".github/CODEOWNERS"):
+            self.assertEqual(self.effect(rules, "edit", path), "allow", path)
         for command in ("gofmt -w internal/demo/demo.go", "make lint", "make workflow-test",
                         "go test ./internal/demo"):
             self.assertEqual(self.effect(rules, "shell", command), "allow")

@@ -143,25 +143,8 @@ EOF
     echo "HTML Proofer rejected broken root and subpath link/asset/fragment fixtures"
   '
 
-python3 - "$repo/README.md" "$repo" <<'PY'
-import os
-import re
-import sys
-from urllib.parse import unquote, urlsplit
-
-readme, root = sys.argv[1:]
-text = open(readme, encoding="utf-8").read()
-links = re.findall(r"!?\[[^\]]*\]\(([^)]+)\)", text)
-missing = []
-for raw in links:
-    target = raw.strip().split(maxsplit=1)[0].strip("<>")
-    parsed = urlsplit(target)
-    if parsed.scheme or parsed.netloc or not parsed.path:
-        continue
-    path = os.path.normpath(os.path.join(os.path.dirname(readme), unquote(parsed.path)))
-    if not os.path.exists(path):
-        missing.append(target)
-if missing:
-    raise SystemExit("README local source links missing from checkout: " + ", ".join(missing))
-print(f"README local source links exist in checkout ({len(links)} links inspected)")
-PY
+PYTHONDONTWRITEBYTECODE=1 python3 "$repo/scripts/test_check_docs.py"
+PYTHONDONTWRITEBYTECODE=1 python3 "$repo/scripts/check_docs.py" \
+  "$scratch/root" --repo "$repo"
+PYTHONDONTWRITEBYTECODE=1 python3 "$repo/scripts/check_docs.py" \
+  "$scratch/subpath/ncsync-test" --repo "$repo" --baseurl /ncsync-test

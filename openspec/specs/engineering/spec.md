@@ -142,11 +142,15 @@ scenarios SHALL be tested.
 - **THEN** it uses its own project, disposable credentials and volumes and removes its own resources on exit.
 
 ### Requirement: Documentation safety
-The root README and examples SHALL remain short, accurate and focused on
-end-user setup, configuration and behavior. `docs/` SHALL contain user-facing
-and contributor-facing practical guides, not permanent internal constraints.
-Permanent internal constraints SHALL live in OpenSpec. Review the README and
-examples even for internal changes; update affected content without irrelevant churn.
+The root README SHALL remain a minimal GitHub/GHCR introduction with absolute
+links to public guides, not a second setup/configuration manual. `docs/` SHALL
+own practical guides for low-experience users and integration developers, with
+shared references and focused GitHub links for infrequent contributor details.
+Permanent AI-agent requirements and process documentation SHALL live in
+`openspec/`, not public guides. Each topic SHALL have one canonical explanation;
+necessary local safety warnings MAY be repeated. Review affected examples
+without irrelevant churn. See [documentation](../documentation/spec.md) for
+the audience, presentation, accessibility, and verification contracts.
 
 #### Scenario: Preparing an example
 - **WHEN** documentation or test examples are written
@@ -172,10 +176,13 @@ none need changes, and building the site.
 | Category | Current tests and requirements | Focused execution |
 | --- | --- | --- |
 | Host unit | Docker-free package tests and in-process fakes, including `internal/*/*_test.go` and `cmd/ncsync/loop_test.go`; no independently provisioned service | `go test -race` on affected packages |
+| Documentation contracts and gate fixtures | Static canonical deployment checks in `internal/deployment`, Python standard-library generated-site/contrast/link checker fixtures in `scripts/test_check_docs.py`; no browser, Docker, or external services for these focused tests | `go test -race ./internal/deployment`; `PYTHONDONTWRITEBYTECODE=1 python3 -m unittest scripts/test_check_docs.py` |
 | Linux storage regression | `cmd/ncsync/storage_linux_test.go`, real guarded storage and cross-component recovery with disposable local directories; Linux and filesystem guard prerequisites, no Compose or external service | `go test -race ./cmd/ncsync` on Linux |
 | Workflow controls | `scripts/test_openspec_gate.py`; Python and mocked OpenCode APIs, no external service | `make workflow-test` |
+| Third-party notice collector | `scripts/test_collect_licenses.py`; Python standard library and local fixtures | `PYTHONDONTWRITEBYTECODE=1 python3 -m unittest scripts/test_collect_licenses.py` |
 | Compose functional | `scripts/integration.sh`; disposable Nextcloud, dependencies and TLS proxy, local Docker/Compose | `scripts/integration.sh` when relevant and at milestones |
-| Documentation build | `scripts/check-docs.sh` when present; local Docker and a pinned prebuilt documentation image, with source inputs read-only and disposable output; image acquisition may need network, but checks run offline | `scripts/check-docs.sh` for every proposed change |
+| Documentation build | `scripts/check-docs.sh`; root/subpath Jekyll and local HTML/CSS/font/redirect/README checks plus positive/negative fixtures, local Docker and a pinned prebuilt image, read-only inputs and disposable output; acquisition may need network but checks are offline | `scripts/check-docs.sh` for every proposed change |
+| Documentation browser review | Home/user/developer pages at desktop/narrow widths, dark-only appearance, font success/failure, keyboard focus/navigation, copy feedback, code/tables/callouts; browser required | Report browser checks separately when presentation or interaction changes; static success is not browser evidence |
 | Resource/performance/soak | Profile and seven-day scenarios in resources specification; not implemented | Not represented as passing suite commands |
 
 Go package commands may include more than one category depending on build tags.
@@ -183,7 +190,9 @@ On Linux, `go test -race ./...` includes Linux-only storage regression tests;
 on macOS it does not. A Linux VM or disposable local Docker container can provide
 Linux where the host cannot, but a passing host-only run is not equivalent.
 GitHub Actions SHALL run the complete applicable Go suite on Linux ARM64, vet,
-pinned lint and the Compose functional suite, with failures propagated.
+pinned lint, third-party notice collector tests and the Compose functional
+suite, with failures propagated. The current workflow does not run the
+documentation build or its Python fixtures.
 
 The complete currently implemented Compose functional suite is `scripts/integration.sh`. It needs
 Linux ARM64 or macOS ARM64 with Docker Desktop, Compose v2, `openssl` and
@@ -199,12 +208,16 @@ are:
 1. Start Nextcloud, dependencies and TLS proxy; enroll an empty volume.
 2. Upload and synchronize a fixture; compare published bytes.
 3. Update the fixture, restart for one-shot passes and check new bytes and
-   offline status. Planned extension: exercise the documented supervision
-   profiles with container startup, graceful stop, restart, persisted state
-   and security/resource checks. This does not test host boot or systemd.
-4. Tear down the disposable project.
+   offline status.
+4. Exercise the default, minimal, and max acceptance containers with startup,
+   graceful stop, restart, persisted state, fixture-byte comparisons, and
+   effective security/resource checks. These are project integration profiles,
+   not three required copies of public installation recipes. This does not
+   execute the public host launcher, test host boot/systemd, or establish
+   measured resource envelopes.
+5. Tear down the disposable project.
 
-Push, interrupted transfer, outage, profile and soak workflows are **not**
+Push, interrupted transfer, outage and soak workflows are **not**
 currently covered by that runner. Add future functional, performance and soak
 scenarios once to this ordered plan and to the runner, minimizing duplication.
 The profile acceptance and seven-day soak targets are specified in

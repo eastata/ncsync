@@ -1,10 +1,18 @@
 ---
 name: ops-archive
 description: Verify and archive a completed ncsync OpenSpec change in the current primary session.
+metadata:
+  opencode/autoinvoke: false
 ---
 
-Read AGENTS.md, engineering and workflow specs, approved planning artifacts,
-implementation and validation evidence. Run
+Use only in the selected `openspec` primary agent. Otherwise stop and ask the
+user to select it; do not activate from Build or a worker. Before phase work,
+load `ops-context` with the skill tool only if its instructions are missing.
+Reuse its shared bootstrap and already loaded unchanged inputs; refresh only
+changed or missing inputs according to that skill.
+
+Inspect approved planning artifacts, implementation and validation evidence,
+reusing unchanged inputs already in context. Run
 `python3 scripts/openspec-gate.py check-archive CHANGE`; stop on failure.
 If the fingerprint is stale, report the read-only `python3
 scripts/openspec-gate.py drift CHANGE` diagnostic and direct the user to the

@@ -1,18 +1,16 @@
 name: Tests
 
-# PR #1 uses this branch in the upstream repository. Do not use PR events:
-# a fork must not trigger workflows in the upstream repository.
 on:
-  push:
-    branches:
-      - init
+  pull_request:
+    branches: [main]
+    types: [opened, synchronize, reopened]
 
 permissions: {}
 
 jobs:
   arm64-tests:
     if: github.repository == 'eastata/ncsync'
-    runs-on: ubuntu-24.04-arm
+    runs-on: ubuntu-26.04-arm
     timeout-minutes: 45
     steps:
       # Repository policy allows local actions only; the repository is public.
@@ -47,6 +45,8 @@ jobs:
         run: go vet ./...
       - name: Lint
         run: golangci-lint run ./...
+      - name: Third-party notice collector tests
+        run: PYTHONDONTWRITEBYTECODE=1 python3 -m unittest scripts/test_collect_licenses.py
       - name: Go unit and Linux storage regression tests
         run: go test -count=1 -race ./...
       - name: Compose functional tests

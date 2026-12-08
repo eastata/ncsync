@@ -1,0 +1,28 @@
+- id: run
+  label: Run ncsync
+  url: /usage/getting-started/
+  links:
+    - label: Install and first sync
+      url: /usage/getting-started/
+    - label: Everyday tasks
+      url: /usage/operations/
+    - label: Troubleshooting
+      url: /usage/troubleshooting/
+- id: develop
+  label: Build an integration
+  url: /developer/
+  links:
+    - label: Integration guide
+      url: /developer/
+    - label: How synchronization works
+      url: /usage/behavior/
+- id: reference
+  label: Reference
+  url: /reference/configuration/
+  links:
+    - label: Configuration
+      url: /reference/configuration/
+    - label: Commands and exit codes
+      url: /usage/reference/
+    - label: Status JSON
+      url: /reference/status/

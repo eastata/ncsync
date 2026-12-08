@@ -8,6 +8,10 @@ Only implementation tasks use subagents. This is a cooperative
 control, not a security boundary against users, arbitrary code, shell access or
 configuration changes. The primary session may change workflow controls when
 explicitly requested by the user; workers SHALL NOT change them.
+GitHub Actions and other `.github/` files are implementation, not OpenSpec
+workflow controls, and workers MAY edit them within approved task scope. This
+does not unprotect agent instructions or other independently protected controls
+that happen to reside under `.github/`.
 
 ## Requirements
 
@@ -277,6 +281,9 @@ in the contract.
 Scopes and commands use backticks. Scope paths are repository-relative and
 cannot authorize workflow-control edits. Exact commands must be supported by the
 setup-managed validation allowlist; unsupported commands need setup/human action.
+GitHub implementation files are included in source-tree attribution and final
+validation, not the planning fingerprint; unaccounted edits still block execution
+and archive. Changes to independently protected controls still invalidate approval.
 Reserve the last task slot for `TNN: Reconcile documentation`, scoped at least
 to `docs/**`. Its Acceptance line SHALL contain the exact sentence: "Compare the
 proposal and implemented changes with `docs/`; update affected guides or record

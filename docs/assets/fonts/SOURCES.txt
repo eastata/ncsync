@@ -1,0 +1,27 @@
+Self-hosted, unmodified Latin WOFF2 files from the Google Fonts distribution.
+No browser requests to Google Fonts are required.
+
+Inter: normal, variable weight 100–900 (distribution v20)
+inter-latin-variable.woff2
+https://fonts.gstatic.com/s/inter/v20/UcC73FwrK3iLTeHuS_nVMrMxCp50SjIa1ZL7W0Q5nw.woff2
+Licence: Inter-OFL.txt
+https://github.com/google/fonts/blob/main/ofl/inter/OFL.txt
+
+IBM Plex Mono: normal, static weights 400, 500, 600, 700 (distribution v23)
+ibm-plex-mono-latin-400.woff2
+https://fonts.gstatic.com/s/ibmplexmono/v23/-F63fjptAgt5VM-kVkqdyU8n1i8q131nj-o.woff2
+ibm-plex-mono-latin-500.woff2
+https://fonts.gstatic.com/s/ibmplexmono/v23/-F6qfjptAgt5VM-kVkqdyU8n3twJwlBFgsAXHNk.woff2
+ibm-plex-mono-latin-600.woff2
+https://fonts.gstatic.com/s/ibmplexmono/v23/-F6qfjptAgt5VM-kVkqdyU8n3vAOwlBFgsAXHNk.woff2
+ibm-plex-mono-latin-700.woff2
+https://fonts.gstatic.com/s/ibmplexmono/v23/-F6qfjptAgt5VM-kVkqdyU8n3pQPwlBFgsAXHNk.woff2
+Licence: IBMPlexMono-OFL.txt (Reserved Font Name: Plex)
+https://github.com/google/fonts/blob/main/ofl/ibmplexmono/OFL.txt
+
+Weight declarations were checked against the distribution's modern-browser CSS:
+https://fonts.googleapis.com/css2?family=Inter:wght@100..900&family=IBM+Plex+Mono:wght@400;500;600;700&display=swap
+
+Only the normal Latin faces are bundled. Characters not covered use the system
+fallback stacks; unsupported styles are not synthesized. font-display: swap
+keeps text visible while loading.

@@ -1,21 +1,59 @@
 ---
 layout: default
-title: Home
+title: Keep a local copy of your Nextcloud files
 permalink: /
+section: home
+toc: false
 ---
 
-# ncsync
+# Keep a local copy of your Nextcloud files
 
-ncsync copies a selected part of a Nextcloud account to local storage as a
-**one-way mirror**. It does not upload local changes to Nextcloud. Its intended
-use is a maintained local copy for constrained devices and low-bandwidth links.
+ncsync downloads a selected Nextcloud folder and keeps the local copy updated.
+It runs in the background and **never uploads local changes**.
 
-**A mirror is not a backup.** Changes or corruption at the source can affect the
-mirror, and it does not preserve historical versions. Keep an independent,
-versioned backup if you need historical recovery.
+<div class="path-cards">
+  <a class="path-card" href="{{ '/usage/getting-started/' | relative_url }}"><strong>Run ncsync</strong><span>Install on a Linux ARM64 device with Docker, then check your first sync.</span></a>
+  <a class="path-card" href="{{ '/developer/' | relative_url }}"><strong>Build an integration</strong><span>Wrap ncsync in an app, add-on, or supervisor. Learn its lifecycle and interfaces.</span></a>
+</div>
 
-Begin with the [Usage overview]({{ '/usage/' | relative_url }}) and its
-[getting-started guide]({{ '/usage/getting-started/' | relative_url }}). People
-working on the project can use the [Developer guides]({{ '/developer/' |
-relative_url }}). Linux ARM64 is the production target; particular devices,
-storage media and resource envelopes are not thereby validated.
+## Requirements and installation
+
+The documented installation uses **Linux ARM64, Docker, and systemd**, with
+administrator access and a terminal. You also need a Nextcloud HTTPS address,
+an app password, and dedicated persistent storage.
+
+| Where you want to run it | Start here |
+| --- | --- |
+| Linux ARM64 host | Follow [Install and first sync]({{ '/usage/getting-started/' | relative_url }}). |
+| Raspberry Pi | Use a 64-bit Linux installation with Docker and systemd. The same guide applies if it meets the requirements; individual Pi models, OS versions, and storage setups have not been validated. |
+| Home Assistant | These docs do not provide a packaged add-on or a Home Assistant OS installation procedure. Add-on authors should start with [Build an integration]({{ '/developer/' | relative_url }}). |
+| Router or RouterOS | There is no router-specific installation recipe here. Check the OS, CPU architecture, container features, and persistent storage first; ARM64 alone is not enough. See the [integration requirements]({{ '/developer/' | relative_url }}#runtime-and-storage). |
+
+Production targets Linux ARM64 only. macOS can be used for some development
+tasks, not for running the production mirror on macOS-native storage.
+
+## Before you install
+
+- **This is a mirror, not a versioned backup.** Keep a separate backup if you
+  need older versions or protection from source corruption.
+- Files are downloaded into `mirror/`. Treat that folder as read-only; local
+  edits are not sent back to Nextcloud.
+- Removing local copies after a remote deletion is **off by default**.
+- Individual files are limited to **4 GiB**. Nextcloud end-to-end encrypted
+  content is not decrypted.
+- The default application memory budget is **1 GiB**, with a minimum of
+  **256 MiB**. These are planning limits, not measured device requirements.
+  Allow space for downloaded files, private working data, and recovery.
+
+Read [How synchronization works]({{ '/usage/behavior/' | relative_url }}) for
+deletion safeguards, content checks, and limitations.
+
+## Already running?
+
+[Check progress, update, or change your password]({{ '/usage/operations/' | relative_url }}),
+or [find a fix by symptom]({{ '/usage/troubleshooting/' | relative_url }}).
+
+These docs describe the current repository implementation and configuration
+schema **2**, not a separate compatibility promise for every released image.
+Before upgrading, check the
+[release notes](https://github.com/eastata/ncsync/releases).

@@ -55,12 +55,10 @@ bounded host retention rather than unlimited application log files.
 - **WHEN** reconciliation is clear but audit coverage is incomplete or overdue
 - **THEN** status reports the audit condition separately.
 
-### Requirement: Safe upgrades (M6)
-The project SHALL publish versioned images and a state/config compatibility
-policy. Supported upgrades SHALL preserve enrollment, pending work and owned
-content without manual SQL or re-enrollment and refuse unsupported versions
-before mutation. Schema changes SHALL have tested migration and recovery or
-rollback procedures; automatic image self-updates are not required.
+### Requirement: Refuse unsupported state (M6)
+The service SHALL refuse unsupported repository state before mutation rather
+than silently reinitializing it. The current implementation supports the
+current repository schema and configuration, not a migration or rebuild API.
 
 #### Scenario: Unsupported version
 - **WHEN** an unsupported state version is encountered
@@ -69,9 +67,13 @@ rollback procedures; automatic image self-updates are not required.
 ### Requirement: Supervised deployment (M7)
 After provisioning and enrollment, deployment SHALL use a single non-root
 service container with persistent state, read-only config and secrets, no
-privileged mode and no production sidecars. A tested Linux ARM64 supervision
-recipe SHALL cover the three profiles, startup, restart, shutdown, stop grace,
-delayed retries and log retention. Validation SHALL be runnable with Docker on
+privileged mode and no production sidecars. A canonical public Linux ARM64
+supervision recipe SHALL cover
+startup, restart, shutdown, stop grace, delayed retries and log retention,
+with resource adjustments delegated to the configuration reference.
+The three project acceptance profiles SHALL remain covered by the
+integration runner rather than duplicated in the README/public setup.
+Validation SHALL be runnable with Docker on
 macOS; it SHALL NOT require a separate device, VM or host reboot. Container
 lifecycle tests and static recipe checks SHALL NOT be presented as proof of
 host boot or supervisor behavior on a particular device.
@@ -80,9 +82,10 @@ host boot or supervisor behavior on a particular device.
 - **WHEN** a storage session fails
 - **THEN** workers are canceled and joined, state and lock are closed, and a failed close causes exit for delayed supervisor restart.
 
-#### Scenario: Choosing a deployment profile
-- **WHEN** an operator selects the default, minimal or max profile
-- **THEN** the recipe supplies the corresponding explicit memory and resource settings while retaining the single-container security and persistence constraints.
+#### Scenario: Choosing deployment resources
+- **WHEN** an operator follows the recommended default setup or needs different limits
+- **THEN** the installation owns the default launcher/unit, the configuration reference explains application versus container limits, and the single-container security/persistence constraints are retained.
+- **AND** internal default/minimal/max acceptance settings remain specified and exercised independently of the short README.
 
 #### Scenario: Docker lifecycle validation
 - **WHEN** the disposable Docker functional suite exercises the documented profiles
@@ -94,15 +97,24 @@ host boot or supervisor behavior on a particular device.
 - **THEN** the recipe sets a stop grace of at least 30 seconds, a failed-process retry delay of at least 30 seconds and bounded host log retention.
 - **AND** static recipe checks are distinguished from execution of the host supervisor.
 
-### Requirement: Sustained stability (M8)
-Each resource profile SHALL pass a seven-day soak with churn, outage, process
+## Roadmap targets
+
+These targets are not established by the current implementation or tests.
+They remain goals, not claims about supported upgrades or sustained operation.
+
+### Safe upgrades (M6)
+Maintain versioned images and establish a state/config compatibility policy. Supported
+upgrades should preserve enrollment, pending work and owned content without
+manual SQL or re-enrollment. Schema changes need tested migration and recovery
+or rollback procedures; automatic image self-updates are not required.
+
+### Sustained stability (M8)
+Each resource profile should pass a seven-day soak with churn, outage, process
 restarts and storage exhaustion/recovery, without manual cleanup, lost
 acknowledged publication or OOM. Record memory, descriptors, backlog,
 reclamation and storage writes; investigate unexplained growth before release.
-
-#### Scenario: Storage fills and later recovers during soak
-- **WHEN** storage capacity is exhausted and then restored
-- **THEN** the service preserves acknowledged publication and pending work and resumes without manual cleanup.
+When storage capacity is exhausted and restored during the soak, verify that
+acknowledged publication and pending work survive and resume without manual cleanup.
 
 ## Current assessment and evidence
 
@@ -120,7 +132,7 @@ are needed before support claims.
 | M4 | Implemented | `internal/volume/`, `internal/state/`, `internal/reconcile/`, `internal/publisher/`; no automatic rebuild, and total state loss can resemble first use. |
 | M5 | Implemented | `cmd/ncsync/runtime.go`, `internal/diagnostics/`, diagnostics tests; external alerts are operator integration, not an embedded monitoring stack. |
 | M6 | R&D | Only current repository schema/config supported; no migration/rebuild API or demonstrated interrupted-upgrade recovery. Design and fault testing remain. |
-| M7 | Small improvement | `Dockerfile` and root README supply a non-root shell-free image and a statically reviewed supervision example, but full profile recipes and Docker-runnable lifecycle and recipe checks remain; effective larger-budget scaling is assessed separately under R2. |
+| M7 | Small improvement | `Dockerfile` and `docs/usage/getting-started.md` supply the non-root shell-free image boundary and canonical Docker + systemd recipe; `internal/deployment/documentation_test.go` checks the actual guide rather than README prose. `scripts/integration.sh` exercises default/minimal/max container lifecycles and effective settings. These do not execute the host launcher/systemd unit or establish device boot/storage behavior; deployment evidence remains limited accordingly, and effective larger-budget scaling remains R2. |
 | M8 | R&D | Existing unit/Linux integration tests and ARM64 CI do not establish the seven-day profiles or flash-write costs. Build a soak/fault harness and measure write amplification; never weaken durability solely for write metrics. |
 
 Representative tests: M1 `internal/controller/recovery_test.go`,

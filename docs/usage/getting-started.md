@@ -1,116 +1,77 @@
 ---
 layout: default
-title: Getting started
+title: Install and first sync
 permalink: /usage/getting-started/
+section: run
 ---
 
-# Getting started
+# Install and first sync
 
-This guide builds and enrolls one Linux ARM64 ncsync mirror, then runs its first
-synchronization. It assumes Docker with Buildx is installed and its local daemon
-is available. Run the commands on the Linux ARM64 host unless a step says
-otherwise. The image is built from this repository; this guide does not rely on
-a published image.
+This guide sets up one service that starts automatically with your device.
+You need a **Linux ARM64 host with Docker and systemd**, administrator access,
+and a terminal. See [installation options]({{ '/' | relative_url }}#requirements-and-installation)
+if you use Home Assistant or a router.
 
-ncsync copies files **from Nextcloud to a local mirror**; it does not upload
-local changes. A mirror is not a historical or immutable backup. Remote
-deletions are disabled by default.
+Run every command below **in a terminal on the Linux device**, not inside a
+container. Docker must already be installed and its local daemon running.
+Commands that use Docker need permission to access that daemon.
 
-## 1. Prepare the account and storage
+> **Use new paths and a dedicated storage folder.** If an example destination
+> already exists, inspect it before continuing. Do not overwrite an existing
+> configuration, change unfamiliar permissions, or enroll an existing mirror.
+{: .callout-warning }
 
-Choose the Nextcloud account and, optionally, a folder relative to that
-account's files. In Nextcloud, the account user creates an app password in the
-account's security settings; do not use the account's regular password. You
-will enter the app password privately in step 3.
+## 1. Prepare Nextcloud and storage
 
-Choose a **new, dedicated, persistent host directory** for ncsync, here
-`/srv/ncsync-allocation`. It must be on storage that will remain mounted and
-available across restarts. It must not overlap any other writable allocation,
-and no other process or service may write into it. Do not point ncsync at a
-general-purpose directory or an ancestor/descendant of another writable tree.
-The service's same-root lock prevents two ncsync writers using the same root;
-it cannot detect every alias or overlapping mount.
+In Nextcloud, open your account's security settings and create an **app
+password**. Do not use your normal login password.
 
-The host allocation will be mounted inside the container at `/data`. Thus
-`/srv/ncsync-allocation` on the host and `/data` in the container are two names
-for the same allocation. ncsync creates a published `mirror/`, private
-`control/` state, and a permanent lock file there. Do not modify, remove, or
-share `control/`; it is not a backup or user content. Give readers access to
-`mirror/` only, preferably read-only. The storage identity is a logical
-directory boundary, not proof of physical backing; host-side mount or backing
-changes can affect what is actually stored.
+Choose a small folder for the first sync. You will need:
 
-Provision an empty allocation on the host for the image's service UID/GID
-`1000:1000`. Ensure the intended persistent storage is mounted and
-`/srv/ncsync-allocation` does not already exist. The `mkdir` below fails rather
-than changing ownership or permissions if that path already exists:
+- The server address, such as `https://cloud.example.com/nextcloud`—not a
+  sharing link or a WebDAV file URL.
+- Your account login.
+- The folder path relative to your account's files, such as `Photos/Family`.
+
+Make sure your intended persistent disk is mounted. Create a new, empty folder
+for ncsync; this example uses `/srv/ncsync-allocation`:
 
 ```bash
 sudo mkdir -m 0700 -- /srv/ncsync-allocation &&
   sudo chown 1000:1000 -- /srv/ncsync-allocation
 ```
 
-The runtime keeps a logical reserve of 1 GiB and 16 inodes for recovery. This
-is not a filesystem quota and does not reserve physical space or protect
-against other host writers.
+The image runs as numeric user/group `1000:1000`. That account must be able to
+write here. No other service should write into this folder or an overlapping
+storage tree. If `mkdir` fails, stop and inspect the path rather than changing
+ownership of an existing folder.
 
-## 2. Build the Linux ARM64 image
+Allow space for your files and temporary downloads. ncsync also keeps a logical
+recovery allowance of 1 GiB and 16 inodes; this does not reserve physical disk
+space.
 
-From the root of the ncsync repository on the Linux ARM64 host, build and load
-the local image:
+## 2. Create configuration and a private password file
 
-```bash
-docker buildx build --platform linux/arm64 --load -t ncsync:local .
-```
-
-The final `.` means “use this repository directory as the build context.”
-The resulting image runs as UID/GID `1000:1000` and is distroless: it contains
-the ncsync executable, not a shell. Do not try to run `sh` inside it.
-
-## 3. Create private configuration and enter the app password
-
-The example uses these host paths:
-
-* Configuration: `/etc/ncsync/ncsync.json`
-* App-password file: `/etc/ncsync/nextcloud-app-password`
-
-The container will see the password file at
-`/run/secrets/nextcloud-app-password`; the JSON refers to that **container**
-path. Replace `https://cloud.example.com/nextcloud`, `your-login`, and
-`SomeSmallFolder` below with your actual HTTPS Nextcloud base URL, account
-name, and optional folder path relative to the account's files. Use `""` for
-the root of the account instead of `SomeSmallFolder` if you do not want to
-limit synchronization to a subfolder. Do not put the password in this JSON.
-
-First create the configuration directory only if it is absent. Run on the
-host:
+Create the configuration directory:
 
 ```bash
 sudo mkdir -m 0755 -- /etc/ncsync
 ```
 
-`mkdir` fails rather than changing an existing directory, file, or symlink. If
-it fails because `/etc/ncsync` already exists, do not replace it or change its
-permissions. Inspect the path:
+If it exists, use the following read-only checks. Continue only if it is a real
+directory owned by `0:0`, not a symlink, and not writable by group or others
+(`755` or `700`, for example; not `775` or `777`). Otherwise, ask the person
+responsible for the device to check it.
 
 ```bash
 sudo stat -c '%F %u:%g %a %n' /etc/ncsync
 sudo ls -ld -- /etc/ncsync
 ```
 
-Continue only if `stat` reports a real `directory` owned by `0:0` (root), and
-its permissions do not allow group or other users to write to it. For example,
-`755` and `700` meet that rule; `775` and `777` do not. `ls -ld` shows a
-symlink with `->`; if the path is a symlink, has unexpected ownership or
-permissions, or either inspection command fails, stop and ask the system
-administrator to identify it. Do not follow, replace, or "fix" an unfamiliar
-path. This check does not change the directory's existing owner or permissions.
-
-The file commands below create new private files owned by service UID `1000`
-and refuse to overwrite existing destinations. If either file already exists
-or a command fails, stop and inspect it before proceeding; preserve existing
-configuration and secrets rather than deleting or changing their permissions.
-Run on the host:
+Create the configuration below, replacing the URL, login, and folder.
+Use `"root": ""` to download the whole account. The commands refuse to
+overwrite existing files; if one fails, preserve the existing file and inspect
+the problem.
 
 ```bash
 sudo bash -c 'umask 077; set -o noclobber; cat > /etc/ncsync/ncsync.json &&
@@ -131,11 +92,8 @@ sudo bash -c 'umask 077; set -o noclobber; cat > /etc/ncsync/ncsync.json &&
 JSON
 ```
 
-Create the secret file as a private, regular `0600` file readable by the
-container's service UID `1000`. The command prompts without echoing the
-password; type or paste it only at that prompt. It creates the file only if it
-does not already exist. The password is not a command argument and is not
-placed in shell history. Do not enable shell tracing or redirect the prompt:
+Enter the app password **only at the hidden prompt** below. It will not appear
+in shell history. Do not enable shell tracing or redirect the prompt.
 
 ```bash
 sudo bash -c '
@@ -151,144 +109,158 @@ sudo bash -c '
 '
 ```
 
-Confirm both files have the expected numeric owner and private mode:
+Check ownership and permissions without displaying the password:
 
 ```bash
 sudo stat -c '%u:%g %a %n' /etc/ncsync/ncsync.json /etc/ncsync/nextcloud-app-password
 ```
 
-Expect `1000:1000 600` for each file. The configuration and secret are host
-files; both must exist before they are bind-mounted. If a permission check
-fails, stop and investigate before proceeding. Do not change permissions on an
-existing file or make the secret world-readable to work around an error.
+Expect `1000:1000 600` for both. Do not make the password world-readable to fix
+an access error.
 
-## 4. Check configuration and enroll the allocation
+The host folder `/srv/ncsync-allocation` will appear as `/data` inside the
+container. Likewise, the password appears at `/run/secrets/nextcloud-app-password`.
+The JSON uses these **container paths**, not the host paths.
 
-Every Docker command below is run on the host. Each bind mount maps an existing
-host source path (`src`) to a container path (`dst`); configuration and secret
-are mounted read-only. First validate the JSON and required settings:
+## 3. Install the container launcher
+
+Pull the production image:
 
 ```bash
-docker run --rm --read-only --user 1000:1000 \
-  --mount type=bind,src=/srv/ncsync-allocation,dst=/data,readonly \
-  --mount type=bind,src=/etc/ncsync/ncsync.json,dst=/etc/ncsync/ncsync.json,readonly \
-  --mount type=bind,src=/etc/ncsync/nextcloud-app-password,dst=/run/secrets/nextcloud-app-password,readonly \
-  ncsync:local check --config /etc/ncsync/ncsync.json
+docker pull ghcr.io/eastata/ncsync:latest
 ```
 
-Expected result: exit status `0` and `configuration valid`. This checks
-configuration only; it does not contact Nextcloud or change the allocation.
-For a configuration error, verify the HTTPS URL, account, absolute
-container-side secret path, and JSON syntax. Docker also requires each bind
-source to exist. If a runtime command cannot read the app-password file,
-recheck that it is a regular file owned by UID 1000 with mode `0600`.
+The image contains the program, not a shell. The following host script keeps
+mounts and security settings consistent across setup and service commands.
 
-Enroll once, using the same storage and configuration mounts that the service
-will use:
+Save this as a **new file**, `/usr/local/sbin/ncsync-container`, using your
+preferred administrator editor. If that path exists, inspect it rather than
+overwriting it.
 
-```bash
-docker run --rm --read-only --user 1000:1000 --cap-drop=ALL \
+```sh
+#!/bin/sh
+set -eu
+exec docker run --rm --name ncsync --stop-timeout=45 \
+  --user 1000:1000 --read-only --cap-drop=ALL \
   --security-opt=no-new-privileges \
+  --memory=1g --memory-swap=1g \
   --mount type=bind,src=/srv/ncsync-allocation,dst=/data \
   --mount type=bind,src=/etc/ncsync/ncsync.json,dst=/etc/ncsync/ncsync.json,readonly \
   --mount type=bind,src=/etc/ncsync/nextcloud-app-password,dst=/run/secrets/nextcloud-app-password,readonly \
-  ncsync:local enroll --config /etc/ncsync/ncsync.json
-```
-
-Expected result: exit status `0`; ncsync reports that it enrolled the volume
-and bound `mirror/` and private `control/` to this source and storage root.
-Enrollment establishes the source identity and initializes an empty allocation.
-If this is not a new empty allocation, or enrollment reports an identity or
-permission problem, stop and investigate the selected path, mount, ownership,
-and existing contents. Do not delete files, reset state, or enroll over an
-existing mirror to make the command succeed.
-
-Now run the read-only readiness check with the same mounts:
-
-```bash
-docker run --rm --read-only --user 1000:1000 \
-  --mount type=bind,src=/srv/ncsync-allocation,dst=/data \
-  --mount type=bind,src=/etc/ncsync/ncsync.json,dst=/etc/ncsync/ncsync.json,readonly \
-  --mount type=bind,src=/etc/ncsync/nextcloud-app-password,dst=/run/secrets/nextcloud-app-password,readonly \
-  ncsync:local check --readiness --config /etc/ncsync/ncsync.json
-```
-
-On a valid enrollment this command **intentionally exits `3`**, with a message
-that volume identity and enrollment were verified. This is not a failed
-configuration check: readiness checks storage identity and enrollment only;
-it does not test the remote credentials, network access, or repository
-recovery. Do not chain this command with `&&` as though status `3` meant
-success.
-
-## 5. Run the first synchronization
-
-Use `sync-once` to exercise the remote connection and repository, with the
-same bindings:
-
-```bash
-docker run --rm --read-only --user 1000:1000 --cap-drop=ALL \
-  --security-opt=no-new-privileges \
-  --mount type=bind,src=/srv/ncsync-allocation,dst=/data \
-  --mount type=bind,src=/etc/ncsync/ncsync.json,dst=/etc/ncsync/ncsync.json,readonly \
-  --mount type=bind,src=/etc/ncsync/nextcloud-app-password,dst=/run/secrets/nextcloud-app-password,readonly \
-  ncsync:local sync-once --config /etc/ncsync/ncsync.json
-```
-
-Exit `0` means currently due work is clear and there are no deletion
-confirmations waiting on policy. Exit `3` means durable work or a blocked
-condition remains; read the command's explanation and investigate before
-assuming synchronization is complete. The command advances bounded work and
-does not wait for every audit to finish. If it reports an authentication,
-certificate, network, or storage error, check the HTTPS URL, account, secret
-file, host connectivity, mount, and permissions. Never include the password
-when sharing diagnostics.
-
-## 6. Keep the mirror synchronized
-
-To keep synchronizing, run the same image and bindings continuously with
-`serve` instead of `sync-once`. The `-d` option returns a container ID while
-the service continues in the background. Do not start a second writer against
-this allocation:
-
-```bash
-docker run -d --name ncsync --user 1000:1000 --read-only \
-  --cap-drop=ALL --security-opt=no-new-privileges \
   --log-driver=local --log-opt max-size=10m --log-opt max-file=3 \
-  --mount type=bind,src=/srv/ncsync-allocation,dst=/data \
-  --mount type=bind,src=/etc/ncsync/ncsync.json,dst=/etc/ncsync/ncsync.json,readonly \
-  --mount type=bind,src=/etc/ncsync/nextcloud-app-password,dst=/run/secrets/nextcloud-app-password,readonly \
-  ncsync:local serve --config /etc/ncsync/ncsync.json
+  ghcr.io/eastata/ncsync:latest "$@" --config /etc/ncsync/ncsync.json
 ```
 
-While it is running, inspect status by invoking the executable directly (the
-image has no shell), and view its container logs:
+Then make this new script executable:
 
 ```bash
-docker exec ncsync /ncsync status --config /etc/ncsync/ncsync.json
-docker logs --follow ncsync
+sudo chmod 0755 /usr/local/sbin/ncsync-container
 ```
 
-`serve` stays running, polls continuously, and retries recoverable work. A
-successful `status` command prints JSON and exits `0`; it reports bounded local
-progress, not a point-in-time snapshot or proof of a historical backup. The
-logs command follows output until you press Ctrl-C; this stops following logs,
-not the service. Docker's `local` log driver rotates at 10 MiB and keeps at most
-three log files for this container.
+This recipe uses a 1 GiB container memory limit with no swap. It is not a
+measured capacity recommendation for your device. For a different budget, see
+[memory and bandwidth settings]({{ '/reference/configuration/' | relative_url }}#resources).
+If Docker warns that memory limits are unavailable, resolve the
+[host memory-limit problem]({{ '/usage/platforms/raspberry-pi/' | relative_url }})
+before continuing.
 
-**This detached `docker run -d` example is not supervised:** it does not arrange
-restart after a host reboot or recover a stopped container. Do not mistake it
-for a production service manager. A long-running deployment needs a host
-supervisor configured for graceful stop/restart and bounded log retention. See
-[deployment and storage safety]({{ '/usage/deployment/' | relative_url }})
-for deployment and storage considerations, its static supervision recipe,
-reader access, stopped-service status, and safe credential rotation. The
-deployment recipe and static checks do not establish that a particular host
-boot or systemd configuration has been tested.
-If replacing a bind-mounted secret while the service is running, the container
-may still refer to the old file inode. Check the host's mount strategy and
-restart the service safely so it opens the replacement; do not assume an atomic
-host-side replacement is visible to a running container.
+All launcher commands use the container name `ncsync`. Run them one at a time;
+do not run a second writer or a second copy of this installation.
 
-For all settings, see [configuration and resources]({{
-'/usage/configuration/' | relative_url }}); for command behavior and product
-limitations, see the [Usage overview]({{ '/usage/' | relative_url }}).
+## 4. Validate, enroll, and copy files
+
+Check your configuration:
+
+```bash
+sudo /usr/local/sbin/ncsync-container check
+```
+
+Expect exit `0` and a message starting with `configuration valid`. This checks
+settings, not the server connection.
+
+Enroll the **new, empty** storage folder once:
+
+```bash
+sudo /usr/local/sbin/ncsync-container enroll
+```
+
+Expect exit `0` and `volume enrolled`. This binds the storage to your source
+and creates `mirror/`, private `control/`, and `.ncsync.lock`. An identity,
+permission, or nonempty-folder error is a reason to stop—not to delete state.
+
+Run the first sync:
+
+```bash
+sudo /usr/local/sbin/ncsync-container sync-once
+```
+
+This tests the actual Nextcloud connection and copies files. Exit `0` means
+currently due synchronization work is clear. Exit `3` means work remains or a
+problem needs attention; read the explanation and use
+[troubleshooting]({{ '/usage/troubleshooting/' | relative_url }}).
+Neither result proves a complete content audit.
+
+Your files are now under `/srv/ncsync-allocation/mirror`. For example, if you
+selected `Photos/Family`, that folder's contents appear directly in `mirror/`.
+Treat downloaded files as read-only. Do not edit private `control/` state.
+
+## 5. Start automatically
+
+Save this as a **new** `/etc/systemd/system/ncsync.service`. Stop and inspect
+any existing unit with that name before making changes.
+
+```ini
+[Unit]
+Description=ncsync Nextcloud mirror
+After=docker.service
+Requires=docker.service
+RequiresMountsFor=/srv/ncsync-allocation
+StartLimitIntervalSec=0
+
+[Service]
+Type=simple
+ExecStart=/usr/local/sbin/ncsync-container serve
+Restart=on-failure
+RestartSec=30s
+TimeoutStopSec=60s
+KillSignal=SIGTERM
+SuccessExitStatus=130
+
+[Install]
+WantedBy=multi-user.target
+```
+
+Enable and start the service:
+
+```bash
+sudo systemctl daemon-reload
+sudo systemctl enable --now ncsync
+sudo systemctl status ncsync --no-pager
+```
+
+Expect `active (running)`. This confirms the process is running, not that every
+file is current. Now check progress:
+
+```bash
+sudo docker exec ncsync /ncsync status --config /etc/ncsync/ncsync.json
+sudo journalctl -u ncsync -n 50 --no-pager
+```
+
+Look for `readiness: "ready"` and, once due work finishes,
+`reconciliation_coverage: "current"`. The response is JSON; see
+[Check progress]({{ '/usage/operations/' | relative_url }}#check-progress)
+for a short explanation.
+
+Docker logs are rotated by the launcher. Also set appropriate host journal
+limits through journald's `SystemMaxUse` and `MaxRetentionSec`; those are
+host-wide settings, not configured by this unit.
+
+For an external disk, configure its persistent mount in the OS first.
+`RequiresMountsFor` orders startup after mounts known to systemd; it cannot
+verify the physical disk behind a directory.
+
+This is a manual deployment recipe, not certification that boot, storage, or
+systemd behavior has been tested on your device. Check the service after the
+next planned reboot, with the intended disk mounted.
+
+**Next:** [Use downloaded files, update, or change a password]({{ '/usage/operations/' | relative_url }}).

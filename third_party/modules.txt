@@ -1,0 +1,12 @@
+github.com/dustin/go-humanize|v1.1.0|MIT|LICENSE
+github.com/google/uuid|v1.6.0|BSD-3-Clause|LICENSE
+github.com/gorilla/websocket|v1.5.3|BSD-2-Clause|LICENSE
+github.com/remyoudompheng/bigfft|v0.0.0-20230129092748-24d4a6f8daec|BSD-3-Clause|LICENSE
+golang.org/x/sync|v0.25.0|BSD-3-Clause|LICENSE PATENTS
+golang.org/x/sys|v0.49.0|BSD-3-Clause|LICENSE PATENTS
+golang.org/x/text|v0.44.0|BSD-3-Clause|LICENSE PATENTS
+golang.org/x/time|v0.12.0|BSD-3-Clause|LICENSE PATENTS
+modernc.org/libc|v1.80.1|BSD-3-Clause|LICENSE LICENSE-3RD-PARTY.md
+modernc.org/mathutil|v1.7.1|BSD-3-Clause|LICENSE mersenne/LICENSE
+modernc.org/memory|v1.12.1|BSD-3-Clause|LICENSE LICENSE-GO LICENSE-MMAP-GO
+modernc.org/sqlite|v1.64.0|BSD-3-Clause|LICENSE LICENSE-SQLITE LICENSE-3RD-PARTY.md LICENSE-SQLITE_VEC
