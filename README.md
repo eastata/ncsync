@@ -314,3 +314,29 @@ make check
 
 This runs the pinned `golangci-lint`, `go vet`, race tests and workflow gate
 tests using the Go version in `.go-version` and `go.mod` and Python 3.9+.
+
+## Commit messages and releases
+
+Use Conventional Commits:
+
+`<type>[optional scope][!]: <description>`
+
+Examples:
+
+| Commit | Release |
+| --- | --- |
+| `feat(sync): add selective sync` | Minor |
+| `fix(config): handle empty path` | Patch |
+| `perf(sync): reduce memory usage` | Patch |
+| `feat(api)!: remove the v1 endpoint` | Major |
+| `docs: clarify setup instructions` | No release by default |
+| `test: add sync regression coverage` | No release by default |
+| `chore: update tooling` | No release by default |
+
+For a breaking change, add `!` after the type (and optional scope), or include a `BREAKING CHANGE:` footer:
+
+    feat(api): replace the sync endpoint
+
+    BREAKING CHANGE: clients must use the new endpoint.
+
+The release workflow analyzes commits since the previous release tag. Without a tag, it analyzes the commit history; at least one release-triggering commit is needed for an initial release.

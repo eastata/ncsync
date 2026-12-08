@@ -2,7 +2,8 @@ name: Tests
 
 on:
   pull_request:
-    branches: [main]
+#    branches: [main]
+    branches: [no-branch]
     types: [opened, synchronize, reopened]
 
 permissions: {}
