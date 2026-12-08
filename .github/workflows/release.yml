@@ -31,9 +31,9 @@ concurrency:
 
 jobs:
   release:
-    if: >-
-      github.event.pull_request.merged == true &&
-      github.repository == 'eastata/ncsync'
+#    if: >-
+#      github.event.pull_request.merged == true &&
+#      github.repository == 'eastata/ncsync'
     runs-on: ubuntu-26.04-arm
     timeout-minutes: 5
     steps:
