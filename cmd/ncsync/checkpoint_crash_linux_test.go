@@ -85,7 +85,6 @@ func TestCheckpointCrashFixture(t *testing.T) {
 }
 
 func TestCheckpointCrashReopen(t *testing.T) {
-	const size = int64(10<<20 + 257)
 	for _, c := range []checkpointCrashCase{
 		{
 			name:              "unknown-size-without-response-length-discards-tail-checkpoint",
