@@ -27,9 +27,9 @@ import (
 )
 
 const (
-	maxObjectBytes      = int64(4 << 30)
 	transferBufferBytes = 256 << 10
 	checkpointBytes     = int64(8 << 20)
+	maxInt64            = int64(1<<63 - 1)
 )
 
 // CheckpointStore is the durable per-path ownership index used by staging.
@@ -146,14 +146,23 @@ func sourceIdentity(identity state.Identity, davRoot string) (string, error) {
 	return hex.EncodeToString(sum[:]), nil
 }
 
+// checkpointSourceIdentity derives an opaque checkpoint identity from the
+// locally computed source digest. The base must not come from a remote
+// validator; eligibility is selected separately by validated transfer logic.
+func checkpointSourceIdentity(base string, eligible bool) string {
+	domain := "ncsync/transfer/response-ineligible/v1\x00"
+	if eligible {
+		domain = "ncsync/transfer/response-eligible/v1\x00"
+	}
+	sum := sha256.Sum256([]byte(domain + base))
+	return hex.EncodeToString(sum[:])
+}
+
 // Process transfers one current file observation. It returns success only after
 // verified bytes have passed through the sole journaled publisher.
 func (t *Transferer) Process(ctx context.Context, observed state.Entry) (retErr error) {
 	if observed.Kind != state.EntryFile || observed.Path == "" {
 		return errors.New("transfer requires a non-root file observation")
-	}
-	if observed.RemoteSizeKnown && observed.RemoteSize > maxObjectBytes {
-		return fmt.Errorf("remote object exceeds the %d-byte transfer limit", maxObjectBytes)
 	}
 	if observed.RemoteSize < 0 {
 		return errors.New("remote size must be nonnegative; unknown size is represented separately")
@@ -177,7 +186,9 @@ func (t *Transferer) Process(ctx context.Context, observed state.Entry) (retErr 
 	if err != nil {
 		return err
 	}
-	owner := staging.Owner{Path: observed.Path, SourceIdentity: t.sourceID, Validator: observed.Validator}
+	eligibleSource := checkpointSourceIdentity(t.sourceID, true)
+	ineligibleSource := checkpointSourceIdentity(t.sourceID, false)
+	owner := staging.Owner{Path: observed.Path, SourceIdentity: ineligibleSource, Validator: observed.Validator}
 	canResume := observed.RemoteSizeKnown && strong
 	var artifact Artifact
 	localHash := sha256.New()
@@ -185,8 +196,13 @@ func (t *Transferer) Process(ctx context.Context, observed state.Entry) (retErr 
 	if err != nil {
 		return fmt.Errorf("inspect transfer checkpoint: %w", err)
 	}
-	if exists && canResume && checkpoint.SourceIdentity == owner.SourceIdentity && checkpoint.Validator == owner.Validator {
+	resumeCandidate := exists && canResume &&
+		checkpoint.SourceIdentity == eligibleSource &&
+		checkpoint.Validator == observed.Validator &&
+		checkpoint.Offset > 0 && checkpoint.Offset < observed.RemoteSize
+	if resumeCandidate {
 		endWait := diagnostics.Waiting(ctx)
+		owner.SourceIdentity = eligibleSource
 		artifact, err = t.stager.ResumeOwned(ctx, owner, observed.RemoteSize)
 		endWait()
 		if err != nil {
@@ -208,21 +224,6 @@ func (t *Transferer) Process(ctx context.Context, observed state.Entry) (retErr 
 		if err := hashPrefix(ctx, artifact, checkpoint.Offset, localHash, serverHash); err != nil {
 			return errors.Join(fmt.Errorf("verify resumable prefix: %w", err), t.discardAndClose(ctx, observed.Path, artifact))
 		}
-		if checkpoint.Offset == observed.RemoteSize {
-			return t.finish(ctx, observed, artifact, observed.RemoteSize, localHash, serverHash)
-		}
-	}
-	if artifact == nil {
-		reserveSize := int64(0)
-		if observed.RemoteSizeKnown {
-			reserveSize = observed.RemoteSize
-		}
-		endWait := diagnostics.Waiting(ctx)
-		artifact, err = t.stager.Create(ctx, owner, reserveSize)
-		endWait()
-		if err != nil {
-			return fmt.Errorf("create private transfer artifact: %w", err)
-		}
 	}
 
 	offset := int64(0)
@@ -231,58 +232,122 @@ func (t *Transferer) Process(ctx context.Context, observed state.Entry) (retErr 
 	}
 	response, err := t.client.OpenDownload(ctx, observed.Path, dav.DownloadOptions{Offset: offset, ETag: validatorIfStrong(validator, strong)})
 	if err != nil {
-		return t.failedRequest(ctx, observed, artifact, canResume, err)
+		err = dav.WrapRemoteError(http.MethodGet, observed.Path, "open download", err)
+		if artifact != nil {
+			return t.failedRequest(ctx, observed, artifact, true, err)
+		}
+		return fmt.Errorf("open fresh DAV response: %w", err)
 	}
+	if response == nil || response.Body == nil {
+		if artifact != nil {
+			return errors.Join(errors.New("DAV response has no body"), t.discardAndClose(ctx, observed.Path, artifact))
+		}
+		return errors.New("DAV response has no body")
+	}
+	response.Body = wrapRemoteResponseBody(response.Body, observed.Path)
 	if offset > 0 && response.StatusCode == http.StatusOK {
 		closeErr := response.Body.Close()
 		discardErr := t.discardAndClose(ctx, observed.Path, artifact)
 		if err := errors.Join(closeErr, discardErr); err != nil {
 			return fmt.Errorf("restart ignored-range transfer: %w", err)
 		}
-		endWait := diagnostics.Waiting(ctx)
-		artifact, err = t.stager.Create(ctx, owner, observed.RemoteSize)
-		endWait()
+		artifact = nil
+		response, err = t.client.OpenDownload(ctx, observed.Path, dav.DownloadOptions{ETag: validatorIfStrong(validator, strong)})
 		if err != nil {
-			return fmt.Errorf("create fresh artifact after ignored range: %w", err)
+			return fmt.Errorf("reopen fresh DAV response after ignored range: %w",
+				dav.WrapRemoteError(http.MethodGet, observed.Path, "open download", err))
 		}
+		if response == nil || response.Body == nil {
+			return errors.New("fresh DAV response has no body")
+		}
+		response.Body = wrapRemoteResponseBody(response.Body, observed.Path)
 		localHash = sha256.New()
 		serverHash.reset()
 		offset = 0
-		response, err = t.client.OpenDownload(ctx, observed.Path, dav.DownloadOptions{ETag: validatorIfStrong(validator, strong)})
-		if err != nil {
-			return t.failedRequest(ctx, observed, artifact, canResume, err)
+	}
+	defer func() { retErr = errors.Join(retErr, response.Body.Close()) }()
+
+	if offset == 0 {
+		if err := validateFullResponse(observed, validator, strong, response); err != nil {
+			if artifact != nil {
+				return errors.Join(err, t.discardAndClose(ctx, observed.Path, artifact))
+			}
+			return err
+		}
+		if artifact == nil {
+			canCheckpointResponse := canResume && response.ETag == validator
+			owner.SourceIdentity = ineligibleSource
+			if canCheckpointResponse {
+				owner.SourceIdentity = eligibleSource
+			}
+			reserveSize := int64(0)
+			if observed.RemoteSizeKnown {
+				reserveSize = observed.RemoteSize
+			}
+			endWait := diagnostics.Waiting(ctx)
+			artifact, err = t.stager.Create(ctx, owner, reserveSize)
+			endWait()
+			if err != nil {
+				return errors.Join(fmt.Errorf("create private transfer artifact: %w", err), response.Body.Close())
+			}
+			canResume = canCheckpointResponse
+		}
+	} else {
+		if err := validateRangeResponse(observed, validator, strong, offset, response); err != nil {
+			if response.StatusCode == http.StatusPreconditionFailed || response.StatusCode == http.StatusRequestedRangeNotSatisfiable {
+				return errors.Join(err, t.discardAndClose(ctx, observed.Path, artifact))
+			}
+			if response.StatusCode == http.StatusPartialContent {
+				return errors.Join(err, t.discardAndClose(ctx, observed.Path, artifact))
+			}
+			return errors.Join(err, t.failedResponse(ctx, observed, artifact, true, response))
 		}
 	}
-	response.Body = &closeOnceBody{ReadCloser: response.Body}
-	defer func() { retErr = errors.Join(retErr, response.Body.Close()) }()
+
 	if response.StatusCode == http.StatusPreconditionFailed || response.StatusCode == http.StatusRequestedRangeNotSatisfiable {
 		return errors.Join(&dav.StatusError{Method: "GET", Path: observed.Path, Code: response.StatusCode, Status: response.Status}, t.discardAndClose(ctx, observed.Path, artifact))
 	}
 	if response.StatusCode != http.StatusOK && response.StatusCode != http.StatusPartialContent {
 		return t.failedResponse(ctx, observed, artifact, canResume, response)
 	}
-	if response.StatusCode == http.StatusPartialContent {
-		if offset == 0 || !strong || response.ETag != validator || response.ContentRange == nil ||
-			response.ContentRange.Start != offset || response.ContentRange.End != observed.RemoteSize-1 || response.ContentRange.Total != observed.RemoteSize {
-			return errors.Join(errors.New("range response does not match the requested object version and bounds"), t.discardAndClose(ctx, observed.Path, artifact))
-		}
-		remaining := observed.RemoteSize - offset
-		if response.ContentLength >= 0 && response.ContentLength != remaining {
-			return errors.Join(fmt.Errorf("range Content-Length %d does not match remaining size %d", response.ContentLength, remaining), t.discardAndClose(ctx, observed.Path, artifact))
-		}
-	} else {
-		if offset != 0 {
-			return errors.Join(errors.New("server returned a full response to a non-range transfer offset"), t.discardAndClose(ctx, observed.Path, artifact))
-		}
-		if strong && response.ETag != "" && response.ETag != validator {
-			return errors.Join(errors.New("download response validator differs from the listed strong version"), t.discardAndClose(ctx, observed.Path, artifact))
-		}
-		if observed.RemoteSizeKnown && response.ContentLength >= 0 && response.ContentLength != observed.RemoteSize {
-			return errors.Join(fmt.Errorf("response Content-Length %d does not match listed size %d", response.ContentLength, observed.RemoteSize), t.discardAndClose(ctx, observed.Path, artifact))
-		}
+	return t.consume(ctx, observed, artifact, response, offset, canResume, localHash, serverHash)
+}
+
+func validateFullResponse(observed state.Entry, validator string, strong bool, response *dav.DownloadResponse) error {
+	if response.StatusCode == http.StatusPreconditionFailed || response.StatusCode == http.StatusRequestedRangeNotSatisfiable ||
+		(response.StatusCode != http.StatusOK && response.StatusCode != http.StatusPartialContent) {
+		return &dav.StatusError{Method: "GET", Path: observed.Path, Code: response.StatusCode, Status: response.Status}
 	}
-	canCheckpointResponse := canResume && response.ETag == validator
-	return t.consume(ctx, observed, artifact, response, offset, canCheckpointResponse, localHash, serverHash)
+	if response.StatusCode != http.StatusOK {
+		return errors.New("server returned a partial response to a fresh transfer")
+	}
+	if strong && response.ETag != "" && response.ETag != validator {
+		return errors.New("download response validator differs from the listed strong version")
+	}
+	if observed.RemoteSizeKnown && response.ContentLength >= 0 && response.ContentLength != observed.RemoteSize {
+		return fmt.Errorf("response Content-Length %d does not match listed size %d", response.ContentLength, observed.RemoteSize)
+	}
+	return nil
+}
+
+func validateRangeResponse(observed state.Entry, validator string, strong bool, offset int64, response *dav.DownloadResponse) error {
+	if response.StatusCode == http.StatusPreconditionFailed || response.StatusCode == http.StatusRequestedRangeNotSatisfiable ||
+		(response.StatusCode != http.StatusOK && response.StatusCode != http.StatusPartialContent) {
+		return &dav.StatusError{Method: "GET", Path: observed.Path, Code: response.StatusCode, Status: response.Status}
+	}
+	if response.StatusCode != http.StatusPartialContent {
+		return errors.New("server returned a full response to a nonzero transfer offset")
+	}
+	if !strong || response.ETag != validator || response.ContentRange == nil ||
+		response.ContentRange.Start != offset || response.ContentRange.End != observed.RemoteSize-1 ||
+		response.ContentRange.Total != observed.RemoteSize {
+		return errors.New("range response does not match the requested object version and bounds")
+	}
+	remaining := observed.RemoteSize - offset
+	if response.ContentLength >= 0 && response.ContentLength != remaining {
+		return fmt.Errorf("range Content-Length %d does not match remaining size %d", response.ContentLength, remaining)
+	}
+	return nil
 }
 
 func validatorIfStrong(value string, strong bool) string {
@@ -322,55 +387,63 @@ func (t *Transferer) consume(ctx context.Context, observed state.Entry, artifact
 	if !known && response.ContentLength >= 0 {
 		limit, known = response.ContentLength, true
 	}
-	if limit < 0 || limit > maxObjectBytes {
-		return errors.Join(errors.New("response body exceeds the bounded transfer size"), t.discardAndClose(ctx, observed.Path, artifact))
+	if known && limit < 0 {
+		return errors.Join(errors.New("response body has a negative validated size"), t.discardAndClose(ctx, observed.Path, artifact))
 	}
 	if response.StatusCode == http.StatusPartialContent {
 		limit = observed.RemoteSize
+		known = true
 	}
 	buffer := make([]byte, transferBufferBytes)
 	position := offset
-	checkpointAt := position + checkpointBytes
+	lastCheckpoint := position
 	for {
 		if err := ctx.Err(); err != nil {
 			return t.interrupted(ctx, observed, artifact, resumable, digest, err)
 		}
-		readSize := len(buffer)
-		if known {
-			remaining := limit - position
-			if remaining < 0 {
-				return errors.Join(errors.New("response exceeded validated size"), t.discardAndClose(ctx, observed.Path, artifact))
-			}
-			readSize = int(min(int64(readSize), remaining+1))
-			if readSize == 0 {
-				readSize = 1
-			}
-		} else if remaining := maxObjectBytes - position; int64(readSize) > remaining+1 {
-			readSize = int(remaining + 1)
+		readSize, err := transferReadSize(len(buffer), position, limit, known)
+		if err != nil {
+			return errors.Join(err, t.discardAndClose(ctx, observed.Path, artifact))
 		}
 		n, readErr := response.Body.Read(buffer[:readSize])
+		if n < 0 || n > readSize {
+			return errors.Join(fmt.Errorf("response reader returned invalid byte count %d for a %d-byte request", n, readSize),
+				t.discardAndClose(ctx, observed.Path, artifact))
+		}
 		if n > 0 {
-			if int64(n) > maxObjectBytes-position || known && int64(n) > limit-position {
-				return errors.Join(errors.New("response body exceeds validated object bounds"), t.discardAndClose(ctx, observed.Path, artifact))
+			nextPosition, positionErr := checkedTransferPosition(position, n, limit, known)
+			if positionErr != nil {
+				return errors.Join(positionErr, t.discardAndClose(ctx, observed.Path, artifact))
 			}
 			endWait := diagnostics.Waiting(ctx)
 			written, writeErr := artifact.Write(ctx, buffer[:n])
 			endWait()
+			if written < 0 || written > n {
+				return errors.Join(fmt.Errorf("staging writer returned invalid byte count %d for a %d-byte write", written, n),
+					t.discardAndClose(ctx, observed.Path, artifact))
+			}
 			if written > 0 {
 				_, _ = digest.Write(buffer[:written])
 				serverHash.write(buffer[:written])
-				position += int64(written)
+				position, positionErr = checkedTransferPosition(position, written, limit, known)
+				if positionErr != nil {
+					return errors.Join(positionErr, t.discardAndClose(ctx, observed.Path, artifact))
+				}
 				diagnostics.MarkProgress(ctx)
 			}
 			if writeErr != nil || written != n {
 				writeErr = errors.Join(writeErr, io.ErrShortWrite)
 				return t.interrupted(ctx, observed, artifact, resumable, digest, fmt.Errorf("write verified staging bytes: %w", writeErr))
 			}
-			if resumable && position >= checkpointAt && position < limit {
+			if checkpointDue(position, lastCheckpoint) && (!known || position < limit) {
 				if err := t.syncCheckpoint(ctx, artifact, digest); err != nil {
-					return t.interrupted(ctx, observed, artifact, resumable, digest, err)
+					return t.checkpointFailed(ctx, observed, artifact, resumable, err)
 				}
-				checkpointAt = position + checkpointBytes
+				lastCheckpoint = position
+			}
+			if position != nextPosition {
+				return errors.Join(errors.New("staging write position does not match the validated response position"),
+					t.discardAndClose(ctx, observed.Path, artifact))
 			}
 		}
 		if readErr != nil {
@@ -389,19 +462,51 @@ func (t *Transferer) consume(ctx context.Context, observed state.Entry, artifact
 	if response.ContentLength >= 0 && position-offset != response.ContentLength {
 		return errors.Join(fmt.Errorf("downloaded body length %d differs from Content-Length %d", position-offset, response.ContentLength), t.discardAndClose(ctx, observed.Path, artifact))
 	}
-	if position > maxObjectBytes {
-		return errors.Join(errors.New("download exceeds the 4-GiB transfer cap"), t.discardAndClose(ctx, observed.Path, artifact))
-	}
 	if err := serverHash.verify(); err != nil {
 		return errors.Join(err, t.discardAndClose(ctx, observed.Path, artifact))
 	}
 	if err := t.syncCheckpoint(ctx, artifact, digest); err != nil {
-		return t.interrupted(ctx, observed, artifact, resumable, digest, err)
+		return t.checkpointFailed(ctx, observed, artifact, resumable, err)
 	}
 	if err := response.Body.Close(); err != nil {
 		return t.interrupted(ctx, observed, artifact, resumable, digest, fmt.Errorf("close completed DAV response: %w", err))
 	}
 	return t.finish(ctx, observed, artifact, position, digest, serverHash)
+}
+
+// transferReadSize leaves room for one byte beyond a validated boundary so an
+// overlong response can be detected without requesting an unbounded buffer.
+func transferReadSize(bufferSize int, position, limit int64, known bool) (int, error) {
+	if bufferSize <= 0 || position < 0 || position > maxInt64 {
+		return 0, errors.New("invalid transfer read bounds")
+	}
+	boundary := maxInt64
+	if known {
+		if limit < 0 || position > limit {
+			return 0, errors.New("position exceeds validated transfer size")
+		}
+		boundary = limit
+	}
+	remaining := boundary - position
+	if remaining < int64(bufferSize) {
+		return int(remaining) + 1, nil
+	}
+	return bufferSize, nil
+}
+
+func checkedTransferPosition(position int64, count int, limit int64, known bool) (int64, error) {
+	if position < 0 || count < 0 || position > maxInt64 || int64(count) > maxInt64-position {
+		return 0, errors.New("transfer position overflows int64")
+	}
+	incremented := int64(count)
+	if known && (limit < 0 || position > limit || incremented > limit-position) {
+		return 0, errors.New("response body exceeds validated size")
+	}
+	return position + incremented, nil
+}
+
+func checkpointDue(position, lastCheckpoint int64) bool {
+	return position >= lastCheckpoint && position-lastCheckpoint >= checkpointBytes
 }
 
 func (t *Transferer) syncCheckpoint(ctx context.Context, artifact Artifact, digest hash.Hash) error {
@@ -456,6 +561,15 @@ func (t *Transferer) interrupted(ctx context.Context, observed state.Entry, arti
 	if resumable {
 		checkpointErr := t.syncCheckpoint(ctx, artifact, digest)
 		return errors.Join(cause, checkpointErr, artifact.Close())
+	}
+	return errors.Join(cause, t.discardAndClose(ctx, observed.Path, artifact))
+}
+
+// A failed barrier must not be retried through interrupted: doing so could
+// advance a checkpoint after its caller already treated durability as failed.
+func (t *Transferer) checkpointFailed(ctx context.Context, observed state.Entry, artifact Artifact, resumable bool, cause error) error {
+	if resumable {
+		return errors.Join(cause, artifact.Close())
 	}
 	return errors.Join(cause, t.discardAndClose(ctx, observed.Path, artifact))
 }
@@ -575,4 +689,22 @@ type closeOnceBody struct {
 func (b *closeOnceBody) Close() error {
 	b.once.Do(func() { b.err = b.ReadCloser.Close() })
 	return b.err
+}
+
+type remoteResponseBody struct {
+	io.ReadCloser
+	path string
+}
+
+func (b *remoteResponseBody) Read(p []byte) (int, error) {
+	n, err := b.ReadCloser.Read(p)
+	return n, dav.WrapRemoteError(http.MethodGet, b.path, "read response body", err)
+}
+
+func (b *remoteResponseBody) Close() error {
+	return dav.WrapRemoteError(http.MethodGet, b.path, "close response body", b.ReadCloser.Close())
+}
+
+func wrapRemoteResponseBody(body io.ReadCloser, path string) io.ReadCloser {
+	return &closeOnceBody{ReadCloser: &remoteResponseBody{ReadCloser: body, path: path}}
 }

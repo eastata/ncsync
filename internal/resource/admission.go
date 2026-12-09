@@ -21,7 +21,6 @@ const (
 	MaxWorkers = 32
 
 	minimumMemoryBytes  = int64(256 << 20)
-	transferObjectCap   = int64(4 << 30)
 	maxRateBurst        = 1 << 20
 	maxAuditRateChunk   = 64 << 10
 	controlBurstReserve = int64(64 << 10)
@@ -63,7 +62,6 @@ type Plan struct {
 	DataRequests          int64
 	Sockets               int64
 	MemoryReservations    int64
-	StagingBytes          int64
 	StagingInodes         int64
 	NetworkBytesPerSecond int64
 	AuditBytesPerSecond   int64
@@ -163,10 +161,6 @@ func Derive(requested Requested, host Host) (Plan, error) {
 	if requests > 1 {
 		dataRequests-- // keep one request slot available for control and shutdown work.
 	}
-	stagingBytes := int64(math.MaxInt64)
-	if workers <= math.MaxInt64/transferObjectCap {
-		stagingBytes = workers * transferObjectCap
-	}
 	return Plan{
 		MemoryBudgetBytes:     budget,
 		GoMemoryLimitBytes:    goMemoryLimit,
@@ -178,7 +172,6 @@ func Derive(requested Requested, host Host) (Plan, error) {
 		DataRequests:          dataRequests,
 		Sockets:               sockets,
 		MemoryReservations:    max(int64(1<<20), budget-workerMemory),
-		StagingBytes:          stagingBytes,
 		StagingInodes:         max(int64(1), workers*2),
 		NetworkBytesPerSecond: requested.NetworkBytesPerSecond,
 		AuditBytesPerSecond:   requested.AuditBytesPerSecond,
@@ -203,15 +196,14 @@ const (
 	Worker Class = iota
 	Descriptor
 	Memory
-	StagingByte
 	StagingInode
 	Request
 	ControlRequest
 	Socket
 )
 
-// Admission is a shared collection of weighted permits and an optional
-// aggregate application-byte limiter.
+// Admission is a shared collection of weighted permits and optional
+// aggregate application-byte limiters.
 type Admission struct {
 	plan         Plan
 	pools        map[Class]*semaphore.Weighted
@@ -222,7 +214,7 @@ type Admission struct {
 func NewAdmission(plan Plan) *Admission {
 	limits := map[Class]int64{
 		Worker: plan.Workers, Descriptor: plan.Descriptors,
-		Memory: plan.MemoryReservations, StagingByte: plan.StagingBytes,
+		Memory:       plan.MemoryReservations,
 		StagingInode: plan.StagingInodes, Request: plan.DataRequests,
 		ControlRequest: min(int64(1), plan.Requests), Socket: plan.Sockets,
 	}
@@ -311,8 +303,6 @@ func poolSize(plan Plan, class Class) int64 {
 		return plan.Descriptors
 	case Memory:
 		return plan.MemoryReservations
-	case StagingByte:
-		return plan.StagingBytes
 	case StagingInode:
 		return plan.StagingInodes
 	case Request:

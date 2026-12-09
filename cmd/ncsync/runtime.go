@@ -124,15 +124,18 @@ func runContinuousSessions(
 			if !isStorageSessionFailure(err) {
 				return commandResult{}, fmt.Errorf("open guarded service session: %w", err)
 			}
-			slog.Warn("storage session unavailable; bounded recovery probe scheduled", "class", runtimeErrorClass(err))
+			delay := policy.Next(0)
+			slog.Warn(runtimeFailureDetail(err),
+				"component", "runtime", "event", "failure", "class", "storage", "retry_after", delay.String())
 			recovering = true
-			if err := waitForStorageRetry(ctx, policy.Next(0)); err != nil {
+			if err := waitForStorageRetry(ctx, delay); err != nil {
 				return commandResult{ExitCode: 130, Message: "service stopped while waiting for storage recovery\n"}, nil
 			}
 			continue
 		}
 		if recovering {
-			slog.Info("storage session recovered; durable publication replay completed")
+			slog.Info("storage session recovered; durable publication replay completed",
+				"component", "runtime", "event", "recovered")
 		}
 		policy.Reset()
 
@@ -141,13 +144,15 @@ func runContinuousSessions(
 		if ctx.Err() != nil {
 			return commandResult{ExitCode: 130, Message: "service stopped; durable unfinished work will resume on the next start\n"}, nil
 		}
-		if errors.Is(serveErr, errStorageSessionRecovery) || isStorageSessionFailure(serveErr) {
+		if isServeStorageFailure(serveErr) {
 			if closeErr != nil {
 				return commandResult{}, errors.Join(fmt.Errorf("close failed storage session: %w", closeErr), serveErr)
 			}
-			slog.Warn("storage session stopped; bounded recovery probe scheduled", "class", runtimeErrorClass(serveErr))
+			delay := policy.Next(0)
+			slog.Warn(runtimeFailureDetail(serveErr),
+				"component", "runtime", "event", "failure", "class", "storage", "retry_after", delay.String())
 			recovering = true
-			if err := waitForStorageRetry(ctx, policy.Next(0)); err != nil {
+			if err := waitForStorageRetry(ctx, delay); err != nil {
 				return commandResult{ExitCode: 130, Message: "service stopped while waiting for storage recovery\n"}, nil
 			}
 			continue
@@ -175,26 +180,12 @@ func storageRecoveryError(err error) error {
 }
 
 func isStorageSessionFailure(err error) bool {
-	if err == nil {
-		return false
-	}
-	if errors.Is(err, volume.ErrIdentity) || errors.Is(err, volume.ErrLocked) {
-		return true
-	}
-	for _, storageErr := range []error{
-		syscall.EIO, syscall.EROFS, syscall.EACCES, syscall.EPERM,
-		syscall.ENOSPC, syscall.EDQUOT, syscall.ENODEV, syscall.ENOTCONN,
-		syscall.ESTALE, syscall.ENOENT,
-	} {
-		if errors.Is(err, storageErr) {
-			return true
-		}
-	}
-	return false
+	return matchLocalFailures(err).session
 }
 
 func isServeStorageFailure(err error) bool {
-	return errors.Is(err, errStorageSessionRecovery) || isStorageSessionFailure(err)
+	matches := matchLocalFailures(err)
+	return matches.recovery || matches.session
 }
 
 func openEngine(ctx context.Context, generation config.Generation) (*engine, error) {
@@ -361,7 +352,8 @@ func runOneShot(
 			parts = append(parts, fmt.Sprintf("%d encrypted/excluded scope(s) remain uncovered", excluded))
 		}
 		if err != nil && err != reconcile.ErrIncomplete {
-			parts = append(parts, "one or more reconciliation operations failed", "failure_class="+runtimeErrorClass(err))
+			parts = append(parts, "one or more reconciliation operations failed",
+				"failure_class="+runtimeErrorClass(err), "failure_detail="+runtimeFailureDetail(err))
 		}
 		parts = append(parts, "local_scrub="+localCoverage, "remote_byte_audit="+remoteCoverage)
 		return commandResult{ExitCode: 3, Message: strings.Join(parts, "; ") + "\n"}, nil
@@ -450,7 +442,7 @@ func (e *engine) serve(ctx context.Context) (commandResult, error) {
 			e.updateRuntimeStatus(context.WithoutCancel(serveCtx), progress, readiness, reason)
 		},
 	})
-	if errors.Is(err, errStorageSessionRecovery) {
+	if matchLocalFailures(err).recovery {
 		e.invalidateStorageReadiness()
 	}
 	stopRuntime()
@@ -765,11 +757,7 @@ func (e *engine) close() error {
 }
 
 func (e *engine) recordControllerState(state controller.State, err error, retry time.Duration) {
-	if err == nil {
-		slog.Debug("runtime state changed", "state", state)
-		return
-	}
-	slog.Warn("runtime work is waiting for recovery", "state", state, "class", runtimeErrorClass(err), "retry_in", retry)
+	slog.Debug("runtime state changed", "state", state, "class", runtimeErrorClass(err), "retry_after", retry.String())
 }
 
 type statusSnapshot struct {
@@ -1052,11 +1040,11 @@ func runtimeErrorClass(err error) string {
 	if err == nil {
 		return "none"
 	}
+	matches := matchLocalFailures(err)
 	switch {
-	case errors.Is(err, volume.ErrIdentity), errors.Is(err, volume.ErrNotEnrolled), errors.Is(err, volume.ErrUnsupported),
-		errors.Is(err, volume.ErrLocked):
+	case hasLocalVolumeFailure(err, volume.ErrIdentity, volume.ErrNotEnrolled, volume.ErrUnsupported, volume.ErrLocked):
 		return "storage_identity"
-	case isStorageSessionFailure(err):
+	case matches.capacity || matches.fileTooLarge || matches.quota || matches.permission || matches.io || matches.session:
 		return "storage_io"
 	case errors.Is(err, dav.ErrAuth), errors.Is(err, push.ErrAuthentication):
 		return "authentication"
@@ -1065,6 +1053,46 @@ func runtimeErrorClass(err error) string {
 	default:
 		return "dependency_or_internal"
 	}
+}
+
+func hasLocalVolumeFailure(err error, sentinels ...error) bool {
+	if err == nil {
+		return false
+	}
+	pending := []error{err}
+	visited := 0
+	for len(pending) > 0 && visited < maxFailureTreeNodes {
+		last := len(pending) - 1
+		current := pending[last]
+		pending = pending[:last]
+		if current == nil {
+			continue
+		}
+		visited++
+		if isRemoteFailureBoundary(current) {
+			continue
+		}
+		for _, sentinel := range sentinels {
+			if sameError(current, sentinel) {
+				return true
+			}
+		}
+		if joined, ok := current.(interface{ Unwrap() []error }); ok {
+			children := joined.Unwrap()
+			remaining := maxFailureTreeNodes - visited - len(pending)
+			if remaining > 0 {
+				if len(children) > remaining {
+					children = children[:remaining]
+				}
+				pending = append(pending, children...)
+			}
+			continue
+		}
+		if wrapped, ok := current.(interface{ Unwrap() error }); ok {
+			pending = append(pending, wrapped.Unwrap())
+		}
+	}
+	return false
 }
 
 func renderRuntimeFailure(err error) string {
@@ -1077,7 +1105,10 @@ func renderRuntimeFailure(err error) string {
 	case "authentication":
 		message += "; verify the protected app-password file and server account permissions"
 	default:
-		message += "; verify the protected secret file, server reachability, and service-volume capacity"
+		message += "; verify server reachability, dependency health, and service logs"
+	}
+	if detail := runtimeFailureDetail(err); detail != "" {
+		message += "; failure_detail=" + detail
 	}
 	return message + "\n"
 }

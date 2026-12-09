@@ -26,7 +26,7 @@ const (
 	reclaimVersion      = 1
 	reclaimPageSize     = 64
 	maxProgressBytes    = 32 << 10
-	stagingMaxBytes     = int64(4 << 30)
+	stagingByteTarget   = int64(4 << 30)
 	stagingMaxInodes    = int64(64)
 	retiredMaxIntents   = 64
 )
@@ -163,7 +163,7 @@ func (r *Reclaimer) RunBatch(ctx context.Context) (bool, error) {
 		return false, err
 	}
 	cutoffNS := r.cutoff()
-	stageOffset, stageDone, _, _, err := r.staging.ReclaimOrphans(ctx, current.StagingOffset, time.Unix(0, cutoffNS), reclaimPageSize, stagingMaxBytes, stagingMaxInodes)
+	stageOffset, stageDone, _, _, err := r.staging.ReclaimOrphans(ctx, current.StagingOffset, time.Unix(0, cutoffNS), reclaimPageSize, stagingByteTarget, stagingMaxInodes)
 	if err != nil {
 		return false, fmt.Errorf("reclaim aged unreferenced staging artifacts: %w", err)
 	}
@@ -172,7 +172,7 @@ func (r *Reclaimer) RunBatch(ctx context.Context) (bool, error) {
 	} else {
 		current.StagingOffset = stageOffset
 	}
-	checkpoints, checkpointsDone, _, _, err := r.staging.ReclaimAbandonedCheckpoints(ctx, current.Checkpoints, cutoffNS, reclaimPageSize, stagingMaxBytes, stagingMaxInodes)
+	checkpoints, checkpointsDone, _, _, err := r.staging.ReclaimAbandonedCheckpoints(ctx, current.Checkpoints, cutoffNS, reclaimPageSize, stagingByteTarget, stagingMaxInodes)
 	if err != nil {
 		return false, fmt.Errorf("reclaim abandoned staging checkpoints: %w", err)
 	}
@@ -181,7 +181,7 @@ func (r *Reclaimer) RunBatch(ctx context.Context) (bool, error) {
 	} else {
 		current.Checkpoints = checkpoints
 	}
-	retired, retiredDone, err := r.publisher.ReclaimPublished(ctx, current.Retired, cutoffNS, retiredMaxIntents, stagingMaxBytes, stagingMaxInodes)
+	retired, retiredDone, err := r.publisher.ReclaimPublished(ctx, current.Retired, cutoffNS, retiredMaxIntents, stagingByteTarget, stagingMaxInodes)
 	if err != nil {
 		return false, fmt.Errorf("reclaim completed retirement artifacts: %w", err)
 	}

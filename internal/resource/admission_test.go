@@ -59,7 +59,7 @@ func TestDeriveWorkerLimits(t *testing.T) {
 			if plan.Workers != tc.workers {
 				t.Fatalf("workers = %d, want %d", plan.Workers, tc.workers)
 			}
-			if plan.Requests > plan.Workers || plan.StagingInodes != 2*plan.Workers || plan.StagingBytes != plan.Workers*transferObjectCap {
+			if plan.Requests > plan.Workers || plan.StagingInodes != 2*plan.Workers {
 				t.Fatalf("worker-dependent limits do not match worker count: %+v", plan)
 			}
 		})

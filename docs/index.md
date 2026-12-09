@@ -39,8 +39,11 @@ tasks, not for running the production mirror on macOS-native storage.
 - Files are downloaded into `mirror/`. Treat that folder as read-only; local
   edits are not sent back to Nextcloud.
 - Removing local copies after a remote deletion is **off by default**.
-- Individual files are limited to **4 GiB**. Nextcloud end-to-end encrypted
-  content is not decrypted.
+- Files above **4 GiB** are eligible for transfer; there is no application
+  payload ceiling at that size. Actual files remain subject to signed 64-bit
+  protocol sizes, process and filesystem limits, per-file limits, available
+  capacity, quotas, and permissions. This does not guarantee support on any
+  particular device. Nextcloud end-to-end encrypted content is not decrypted.
 - The default application memory budget is **1 GiB**, with a minimum of
   **256 MiB**. These are planning limits, not measured device requirements.
   Allow space for downloaded files, private working data, and recovery.

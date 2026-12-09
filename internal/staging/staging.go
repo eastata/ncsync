@@ -27,7 +27,6 @@ const (
 	stagingDirectory = "control/staging"
 	stagingPrefix    = stagingDirectory + "/"
 	artifactIDBytes  = 16
-	maxArtifactBytes = int64(4 << 30)
 )
 
 var (
@@ -151,12 +150,12 @@ func (m *Manager) Create(ctx context.Context, owner Owner, expectedBytes int64) 
 	if owner.Path == "" || owner.SourceIdentity == "" || len(owner.SourceIdentity) > 4096 || len(owner.Validator) > 4096 {
 		return nil, errors.New("staging owner path or source identity is invalid")
 	}
-	if expectedBytes < 0 || expectedBytes > maxArtifactBytes {
-		return nil, fmt.Errorf("staged object size must be between zero and %d bytes", maxArtifactBytes)
+	if expectedBytes < 0 {
+		return nil, errors.New("staged object size must be nonnegative")
 	}
 	reservation, err := m.reserve(ctx, expectedBytes, 1)
 	if err != nil {
-		return nil, err
+		return nil, fmt.Errorf("reserve staging capacity for owner %q extent [0,%d): %w", owner.Path, expectedBytes, err)
 	}
 	m.artifactMu.Lock()
 	defer m.artifactMu.Unlock()
@@ -190,7 +189,7 @@ func (m *Manager) Create(ctx context.Context, owner Owner, expectedBytes int64) 
 		if err != nil {
 			deleteErr := m.checkpoints.DeleteCheckpoint(context.WithoutCancel(ctx), owner.Path, name)
 			reservation.Close()
-			return nil, errors.Join(fmt.Errorf("create private staging artifact: %w", err), deleteErr)
+			return nil, errors.Join(fmt.Errorf("create staging artifact for owner %q extent [0,%d): %w", owner.Path, expectedBytes, err), deleteErr)
 		}
 		artifact := &Artifact{manager: m, owner: owner, name: name, file: opened, reservation: reservation, reservedThrough: expectedBytes, writable: true}
 		reservation.consumeInode()
@@ -268,6 +267,7 @@ func (m *Manager) ReclaimOrphans(ctx context.Context, cursor int64, cutoff time.
 	if done {
 		return 0, true, 0, 0, nil
 	}
+	processed := false
 	for _, entry := range entries {
 		if err := ctx.Err(); err != nil {
 			return position, false, removedBytes, removedInodes, err
@@ -291,10 +291,14 @@ func (m *Manager) ReclaimOrphans(ctx context.Context, cursor int64, cutoff time.
 		if statErr != nil || closeErr != nil {
 			return position, false, removedBytes, removedInodes, errors.Join(fmt.Errorf("stat aged staging candidate: %w", statErr), closeErr)
 		}
-		if !info.Mode().IsRegular() || info.Mode().Perm() != 0o600 || !info.ModTime().Before(cutoff) || info.Size() < 0 || info.Size() > maxArtifactBytes {
+		if !info.Mode().IsRegular() || info.Mode().Perm() != 0o600 || !info.ModTime().Before(cutoff) || info.Size() < 0 {
 			continue
 		}
-		if removedInodes >= maxInodes || info.Size() > maxBytes-removedBytes {
+		if removedInodes >= maxInodes {
+			continue
+		}
+		overTarget := info.Size() > maxBytes-removedBytes
+		if overTarget && processed {
 			continue
 		}
 		referenced, err := m.checkpoints.HasCheckpointArtifact(ctx, ref)
@@ -312,6 +316,10 @@ func (m *Manager) ReclaimOrphans(ctx context.Context, cursor int64, cutoff time.
 		}
 		removedBytes += info.Size()
 		removedInodes++
+		processed = true
+		if overTarget {
+			break
+		}
 	}
 	if removedInodes > 0 {
 		if err := m.storage.SyncDirectory(stagingDirectory); err != nil {
@@ -337,6 +345,7 @@ func (m *Manager) ReclaimAbandonedCheckpoints(ctx context.Context, cursor state.
 	if err != nil {
 		return state.CheckpointReclaimCursor{}, false, 0, 0, fmt.Errorf("read aged checkpoint page: %w", err)
 	}
+	processed := false
 	for _, checkpoint := range checkpoints {
 		if err := ctx.Err(); err != nil {
 			return cursor, false, removedBytes, removedInodes, err
@@ -359,14 +368,18 @@ func (m *Manager) ReclaimAbandonedCheckpoints(ctx context.Context, cursor state.
 			if statErr != nil || closeErr != nil {
 				return cursor, false, removedBytes, removedInodes, errors.Join(fmt.Errorf("stat aged checkpoint artifact: %w", statErr), closeErr)
 			}
-			if !info.Mode().IsRegular() || info.Mode().Perm() != 0o600 || info.Size() < 0 || info.Size() > maxArtifactBytes {
+			if !info.Mode().IsRegular() || info.Mode().Perm() != 0o600 || info.Size() < 0 {
 				continue
 			}
 			size = info.Size()
-			if removedInodes >= maxInodes || size > maxBytes-removedBytes {
+			if removedInodes >= maxInodes {
+				continue
+			}
+			if size > maxBytes-removedBytes && processed {
 				continue
 			}
 		}
+		overTarget := !missing && size > maxBytes-removedBytes
 		deleted, err := m.checkpoints.DeleteAbandonedCheckpoint(ctx, checkpoint, cutoffNS)
 		if err != nil {
 			return cursor, false, removedBytes, removedInodes, fmt.Errorf("clear abandoned checkpoint owner: %w", err)
@@ -374,6 +387,7 @@ func (m *Manager) ReclaimAbandonedCheckpoints(ctx context.Context, cursor state.
 		if !deleted {
 			continue
 		}
+		processed = true
 		if !missing {
 			if err := m.storage.Remove(checkpoint.ArtifactRef); err != nil && !errors.Is(err, fs.ErrNotExist) {
 				return cursor, false, removedBytes, removedInodes, fmt.Errorf("remove abandoned checkpoint artifact: %w", err)
@@ -383,6 +397,9 @@ func (m *Manager) ReclaimAbandonedCheckpoints(ctx context.Context, cursor state.
 			}
 			removedBytes += size
 			removedInodes++
+			if overTarget {
+				break
+			}
 		}
 	}
 	return next, done, removedBytes, removedInodes, nil
@@ -392,14 +409,10 @@ func (m *Manager) reserve(ctx context.Context, bytes, inodes int64) (*reservatio
 	if bytes < 0 || inodes < 0 || bytes == 0 && inodes == 0 {
 		return nil, errors.New("staging reservation must be positive")
 	}
-	r := &reservation{manager: m, remainingBytes: bytes, remainingInodes: inodes}
-	if bytes > 0 {
-		release, err := m.admission.Acquire(ctx, resource.StagingByte, bytes)
-		if err != nil {
-			return nil, fmt.Errorf("reserve aggregate staging bytes: %w", err)
-		}
-		r.releasePermits = append(r.releasePermits, release)
+	if err := ctx.Err(); err != nil {
+		return nil, err
 	}
+	r := &reservation{manager: m}
 	if inodes > 0 {
 		release, err := m.admission.Acquire(ctx, resource.StagingInode, inodes)
 		if err != nil {
@@ -408,7 +421,16 @@ func (m *Manager) reserve(ctx context.Context, bytes, inodes int64) (*reservatio
 		}
 		r.inodePermit = release
 	}
-	if err := m.addCapacity(bytes, inodes); err != nil {
+	if err := ctx.Err(); err != nil {
+		r.release()
+		return nil, err
+	}
+	if err := m.addCapacityContext(ctx, bytes, inodes); err != nil {
+		r.release()
+		return nil, err
+	}
+	r.remainingBytes, r.remainingInodes = bytes, inodes
+	if err := ctx.Err(); err != nil {
 		r.release()
 		return nil, err
 	}
@@ -416,19 +438,33 @@ func (m *Manager) reserve(ctx context.Context, bytes, inodes int64) (*reservatio
 }
 
 func (m *Manager) addCapacity(bytes, inodes int64) error {
+	return m.addCapacityContext(context.Background(), bytes, inodes)
+}
+
+func (m *Manager) addCapacityContext(ctx context.Context, bytes, inodes int64) error {
+	if err := ctx.Err(); err != nil {
+		return err
+	}
 	m.mu.Lock()
 	defer m.mu.Unlock()
+	if err := ctx.Err(); err != nil {
+		return err
+	}
+	if bytes < 0 || inodes < 0 || m.reservedBytes < 0 || m.reservedInodes < 0 ||
+		m.reservedBytes > math.MaxInt64-bytes || m.reservedInodes > math.MaxInt64-inodes {
+		return ErrCapacity
+	}
 	capacity, err := m.storage.Capacity()
 	if err != nil {
 		return fmt.Errorf("read verified volume capacity: %w", err)
+	}
+	if err := ctx.Err(); err != nil {
+		return err
 	}
 	if capacity.AvailableBytes < m.policy.RecoveryBytes || m.reservedBytes > capacity.AvailableBytes-m.policy.RecoveryBytes || bytes > capacity.AvailableBytes-m.policy.RecoveryBytes-m.reservedBytes {
 		return ErrCapacity
 	}
 	if capacity.AvailableInodes < m.policy.RecoveryInodes || m.reservedInodes > capacity.AvailableInodes-m.policy.RecoveryInodes || inodes > capacity.AvailableInodes-m.policy.RecoveryInodes-m.reservedInodes {
-		return ErrCapacity
-	}
-	if m.reservedBytes > math.MaxInt64-bytes || m.reservedInodes > math.MaxInt64-inodes {
 		return ErrCapacity
 	}
 	m.reservedBytes += bytes
@@ -441,7 +477,6 @@ type reservation struct {
 	mu              sync.Mutex
 	remainingBytes  int64
 	remainingInodes int64
-	releasePermits  []func()
 	inodePermit     func()
 	closed          bool
 }
@@ -450,23 +485,28 @@ func (r *reservation) grow(ctx context.Context, bytes int64) error {
 	if bytes <= 0 {
 		return nil
 	}
-	release, err := r.manager.admission.Acquire(ctx, resource.StagingByte, bytes)
-	if err != nil {
-		return fmt.Errorf("grow aggregate staging reservation: %w", err)
-	}
-	if err := r.manager.addCapacity(bytes, 0); err != nil {
-		release()
+	if err := ctx.Err(); err != nil {
 		return err
 	}
 	r.mu.Lock()
 	defer r.mu.Unlock()
 	if r.closed {
-		r.manager.releaseCapacity(bytes, 0)
-		release()
 		return os.ErrClosed
 	}
+	if err := ctx.Err(); err != nil {
+		return err
+	}
+	if r.remainingBytes > math.MaxInt64-bytes {
+		return ErrCapacity
+	}
+	if err := r.manager.addCapacityContext(ctx, bytes, 0); err != nil {
+		return err
+	}
+	if err := ctx.Err(); err != nil {
+		r.manager.releaseCapacity(bytes, 0)
+		return err
+	}
 	r.remainingBytes += bytes
-	r.releasePermits = append(r.releasePermits, release)
 	return nil
 }
 
@@ -505,13 +545,10 @@ func (r *reservation) release() {
 	r.closed = true
 	bytes, inodes := r.remainingBytes, r.remainingInodes
 	r.remainingBytes, r.remainingInodes = 0, 0
-	permits, inodePermit := r.releasePermits, r.inodePermit
-	r.releasePermits, r.inodePermit = nil, nil
+	inodePermit := r.inodePermit
+	r.inodePermit = nil
 	r.mu.Unlock()
 	r.manager.releaseCapacity(bytes, inodes)
-	for _, release := range permits {
-		release()
-	}
 	if inodePermit != nil {
 		inodePermit()
 	}
@@ -544,8 +581,8 @@ type Artifact struct {
 
 func (a *Artifact) Ref() string { return a.name }
 
-// Write reserves any estimate overrun before writing and enforces the 4-GiB
-// object limit with checked 64-bit accounting.
+// Write reserves any estimate overrun before writing and uses checked 64-bit
+// extent accounting.
 func (a *Artifact) Write(ctx context.Context, payload []byte) (int, error) {
 	a.mu.Lock()
 	defer a.mu.Unlock()
@@ -558,25 +595,31 @@ func (a *Artifact) Write(ctx context.Context, payload []byte) (int, error) {
 	if !a.writable {
 		return 0, errors.New("reopened staging artifact is read-only")
 	}
-	if int64(len(payload)) > maxArtifactBytes-a.offset {
-		return 0, errors.New("staged object exceeds the 4-GiB per-file limit")
+	if a.offset < 0 || int64(len(payload)) > math.MaxInt64-a.offset {
+		return 0, fmt.Errorf("write staging artifact for owner %q extent [%d,+%d): staged write extent overflows int64", a.owner.Path, a.offset, len(payload))
 	}
 	wanted := a.offset + int64(len(payload))
 	if wanted > a.reservedThrough {
+		if a.reservation == nil {
+			return 0, fmt.Errorf("reserve staging artifact for owner %q extent [%d,%d): %w", a.owner.Path, a.offset, wanted, ErrCapacity)
+		}
 		if err := a.reservation.grow(ctx, wanted-a.reservedThrough); err != nil {
-			return 0, err
+			return 0, fmt.Errorf("reserve staging artifact for owner %q extent [%d,%d): %w", a.owner.Path, a.reservedThrough, wanted, err)
 		}
 		a.reservedThrough = wanted
 	}
 	n, err := a.file.Write(payload)
+	if n < 0 || n > len(payload) {
+		return 0, fmt.Errorf("write staging artifact for owner %q extent [%d,%d): invalid write count %d", a.owner.Path, a.offset, wanted, n)
+	}
 	if n > 0 {
 		a.offset += int64(n)
 	}
 	if err != nil {
-		return n, fmt.Errorf("write private staged bytes: %w", err)
+		return n, fmt.Errorf("write staging artifact for owner %q extent [%d,%d): %w", a.owner.Path, wanted-int64(len(payload)), wanted, err)
 	}
 	if n != len(payload) {
-		return n, io.ErrShortWrite
+		return n, fmt.Errorf("write staging artifact for owner %q extent [%d,%d): %w", a.owner.Path, wanted-int64(len(payload)), wanted, io.ErrShortWrite)
 	}
 	return n, nil
 }
@@ -596,23 +639,25 @@ func (a *Artifact) SyncCheckpoint(ctx context.Context, digest []byte) error {
 		return errors.New("staging checkpoint digest must be empty or SHA-256")
 	}
 	if err := a.file.Sync(); err != nil {
-		return fmt.Errorf("sync staged payload: %w", err)
+		return fmt.Errorf("sync staging artifact for owner %q extent [0,%d): %w", a.owner.Path, a.offset, err)
 	}
 	info, err := a.file.Stat()
 	if err != nil {
-		return fmt.Errorf("inspect staged payload: %w", err)
+		return fmt.Errorf("stat staging artifact for owner %q extent [0,%d): %w", a.owner.Path, a.offset, err)
 	}
 	if info.Size() != a.offset {
-		return errors.New("staged payload size differs from its sequential write offset")
+		return fmt.Errorf("stat staging artifact for owner %q extent [0,%d): staged payload size %d differs from sequential write offset", a.owner.Path, a.offset, info.Size())
 	}
 	checkpoint := state.Checkpoint{Path: a.owner.Path, SourceIdentity: a.owner.SourceIdentity,
 		Validator: a.owner.Validator, Offset: a.offset, Digest: append([]byte(nil), digest...), ArtifactRef: a.name}
 	a.manager.artifactMu.Lock()
 	defer a.manager.artifactMu.Unlock()
 	if err := a.manager.checkpoints.UpdateCheckpoint(ctx, checkpoint); err != nil {
-		return fmt.Errorf("commit staged checkpoint reference: %w", err)
+		return fmt.Errorf("commit checkpoint for staging artifact owner %q extent [0,%d): %w", a.owner.Path, a.offset, err)
 	}
-	a.reservation.consumeBytes(a.offset - a.checkpointedOffset)
+	if a.reservation != nil {
+		a.reservation.consumeBytes(a.offset - a.checkpointedOffset)
+	}
 	a.checkpointedOffset = a.offset
 	return nil
 }
@@ -628,9 +673,40 @@ func (a *Artifact) Read(payload []byte) (int, error) {
 	if a.offset != a.checkpointedOffset {
 		return 0, errors.New("staged bytes are not fully checkpointed")
 	}
-	n, err := a.file.ReadAt(payload, a.readOffset)
+	if a.readOffset < 0 || a.readOffset > a.checkpointedOffset {
+		return 0, fmt.Errorf("read staging artifact for owner %q extent [%d,+%d): read offset is outside checkpointed extent [0,%d)", a.owner.Path, a.readOffset, len(payload), a.checkpointedOffset)
+	}
+	if len(payload) == 0 {
+		return 0, nil
+	}
+	if a.readOffset == a.checkpointedOffset {
+		return 0, io.EOF
+	}
+	remaining := a.checkpointedOffset - a.readOffset
+	readBuffer := payload
+	if int64(len(readBuffer)) > remaining {
+		readBuffer = readBuffer[:int(remaining)]
+	}
+	start := a.readOffset
+	end := start + int64(len(readBuffer))
+	n, err := a.file.ReadAt(readBuffer, start)
+	if n < 0 || n > len(readBuffer) {
+		return 0, fmt.Errorf("read staging artifact for owner %q extent [%d,%d): invalid read count %d", a.owner.Path, a.readOffset, end, n)
+	}
 	a.readOffset += int64(n)
-	return n, err
+	if err != nil {
+		if err == io.EOF {
+			if a.readOffset < a.checkpointedOffset {
+				return n, fmt.Errorf("read staging artifact for owner %q extent [%d,%d): %w", a.owner.Path, start, end, io.ErrUnexpectedEOF)
+			}
+			return n, nil
+		}
+		return n, fmt.Errorf("read staging artifact for owner %q extent [%d,%d): %w", a.owner.Path, start, end, err)
+	}
+	if n != len(readBuffer) {
+		return n, fmt.Errorf("read staging artifact for owner %q extent [%d,%d): %w", a.owner.Path, start, end, io.ErrUnexpectedEOF)
+	}
+	return n, nil
 }
 
 func (a *Artifact) Close() error {
@@ -643,6 +719,9 @@ func (a *Artifact) Close() error {
 	var closeErr error
 	if a.file != nil {
 		closeErr = a.file.Close()
+		if closeErr != nil {
+			closeErr = fmt.Errorf("close staging artifact for owner %q extent [0,%d): %w", a.owner.Path, a.offset, closeErr)
+		}
 		a.file = nil
 	}
 	reservation := a.reservation
@@ -672,7 +751,7 @@ func (m *Manager) OpenOwned(ctx context.Context, path string) (*Artifact, error)
 		m.artifactMu.Unlock()
 		return nil, fs.ErrNotExist
 	}
-	if !validArtifactName(checkpoint.ArtifactRef) || checkpoint.Offset < 0 || checkpoint.Offset > maxArtifactBytes {
+	if !validArtifactName(checkpoint.ArtifactRef) || checkpoint.Offset < 0 {
 		m.artifactMu.Unlock()
 		return nil, ErrArtifact
 	}
@@ -681,21 +760,23 @@ func (m *Manager) OpenOwned(ctx context.Context, path string) (*Artifact, error)
 	fail := func(cause error, opened file) (*Artifact, error) {
 		var closeErr error
 		if opened != nil {
-			closeErr = opened.Close()
+			if err := opened.Close(); err != nil {
+				closeErr = fmt.Errorf("close staging artifact for owner %q extent [0,%d): %w", checkpoint.Path, checkpoint.Offset, err)
+			}
 		}
 		m.releaseArtifact(checkpoint.ArtifactRef)
 		return nil, errors.Join(cause, closeErr)
 	}
 	opened, err := m.storage.OpenFile(checkpoint.ArtifactRef, unix.O_RDONLY, 0)
 	if err != nil {
-		return fail(fmt.Errorf("open owned staging artifact: %w", err), nil)
+		return fail(fmt.Errorf("open staging artifact for owner %q extent [0,%d): %w", checkpoint.Path, checkpoint.Offset, err), nil)
 	}
 	info, err := opened.Stat()
 	if err != nil {
-		return fail(fmt.Errorf("inspect owned staging artifact: %w", err), opened)
+		return fail(fmt.Errorf("stat staging artifact for owner %q extent [0,%d): %w", checkpoint.Path, checkpoint.Offset, err), opened)
 	}
-	if info.Size() != checkpoint.Offset || info.Size() > maxArtifactBytes {
-		return fail(errors.New("owned staging artifact size contradicts its checkpoint"), opened)
+	if !info.Mode().IsRegular() || info.Size() < 0 || info.Size() != checkpoint.Offset {
+		return fail(fmt.Errorf("stat staging artifact for owner %q extent [0,%d): owned artifact size or type contradicts its checkpoint", checkpoint.Path, checkpoint.Offset), opened)
 	}
 	return &Artifact{manager: m, owner: Owner{Path: checkpoint.Path, SourceIdentity: checkpoint.SourceIdentity, Validator: checkpoint.Validator}, name: checkpoint.ArtifactRef, file: opened, offset: info.Size(), checkpointedOffset: info.Size(), reservedThrough: info.Size(), active: true}, nil
 }
@@ -704,7 +785,7 @@ func (m *Manager) OpenOwned(ctx context.Context, path string) (*Artifact, error)
 // verifies the checkpointed prefix before removing any uncheckpointed tail and
 // reserves only the remaining known transfer bytes.
 func (m *Manager) ResumeOwned(ctx context.Context, owner Owner, expectedSize int64) (*Artifact, error) {
-	if expectedSize < 0 || expectedSize > maxArtifactBytes {
+	if expectedSize < 0 {
 		return nil, ErrArtifact
 	}
 	m.artifactMu.Lock()
@@ -718,7 +799,7 @@ func (m *Manager) ResumeOwned(ctx context.Context, owner Owner, expectedSize int
 		return nil, fs.ErrNotExist
 	}
 	if checkpoint.Path != owner.Path || checkpoint.SourceIdentity != owner.SourceIdentity || checkpoint.Validator != owner.Validator ||
-		!validArtifactName(checkpoint.ArtifactRef) || checkpoint.Offset < 0 || checkpoint.Offset > expectedSize || checkpoint.Offset > maxArtifactBytes {
+		!validArtifactName(checkpoint.ArtifactRef) || checkpoint.Offset < 0 || checkpoint.Offset > expectedSize {
 		m.artifactMu.Unlock()
 		return nil, ErrArtifact
 	}
@@ -727,18 +808,21 @@ func (m *Manager) ResumeOwned(ctx context.Context, owner Owner, expectedSize int
 	opened, err := m.storage.OpenFile(checkpoint.ArtifactRef, unix.O_RDWR, 0)
 	if err != nil {
 		m.releaseArtifact(checkpoint.ArtifactRef)
-		return nil, fmt.Errorf("open owned resumable artifact: %w", err)
+		return nil, fmt.Errorf("open staging artifact for owner %q extent [0,%d): %w", owner.Path, checkpoint.Offset, err)
 	}
 	fail := func(err error) (*Artifact, error) {
-		closeErr := opened.Close()
+		var closeErr error
+		if cause := opened.Close(); cause != nil {
+			closeErr = fmt.Errorf("close staging artifact for owner %q extent [0,%d): %w", owner.Path, checkpoint.Offset, cause)
+		}
 		m.releaseArtifact(checkpoint.ArtifactRef)
 		return nil, errors.Join(err, closeErr)
 	}
 	info, err := opened.Stat()
 	if err != nil {
-		return fail(fmt.Errorf("inspect resumable artifact: %w", err))
+		return fail(fmt.Errorf("stat staging artifact for owner %q extent [0,%d): %w", owner.Path, checkpoint.Offset, err))
 	}
-	if !info.Mode().IsRegular() || info.Size() < checkpoint.Offset || info.Size() > maxArtifactBytes {
+	if !info.Mode().IsRegular() || info.Size() < checkpoint.Offset || info.Size() < 0 {
 		return fail(ErrArtifact)
 	}
 	if checkpoint.Offset == 0 {
@@ -754,19 +838,21 @@ func (m *Manager) ResumeOwned(ctx context.Context, owner Owner, expectedSize int
 	var offset int64
 	for offset < checkpoint.Offset {
 		if err := ctx.Err(); err != nil {
-			return fail(err)
+			return fail(fmt.Errorf("verify staging artifact for owner %q extent [%d,%d): %w", owner.Path, offset, checkpoint.Offset, err))
 		}
 		want := int64(len(buffer))
 		if left := checkpoint.Offset - offset; left < want {
 			want = left
 		}
+		start := offset
+		end := start + want
 		n, readErr := opened.ReadAt(buffer[:int(want)], offset)
 		if n > 0 {
 			_, _ = hash.Write(buffer[:n])
 			offset += int64(n)
 		}
 		if readErr != nil || n == 0 {
-			return fail(errors.Join(ErrArtifact, readErr, io.ErrUnexpectedEOF))
+			return fail(fmt.Errorf("read staging artifact for owner %q extent [%d,%d): %w", owner.Path, start, end, errors.Join(ErrArtifact, readErr, io.ErrUnexpectedEOF)))
 		}
 	}
 	if checkpoint.Offset > 0 && !equalDigest(checkpoint.Digest, hash.Sum(nil)) {
@@ -774,20 +860,20 @@ func (m *Manager) ResumeOwned(ctx context.Context, owner Owner, expectedSize int
 	}
 	if info.Size() != checkpoint.Offset {
 		if err := opened.Truncate(checkpoint.Offset); err != nil {
-			return fail(fmt.Errorf("discard uncheckpointed staging tail: %w", err))
+			return fail(fmt.Errorf("truncate staging artifact tail for owner %q extent [%d,%d): %w", owner.Path, checkpoint.Offset, info.Size(), err))
 		}
 		if err := opened.Sync(); err != nil {
-			return fail(fmt.Errorf("sync truncated staging tail: %w", err))
+			return fail(fmt.Errorf("sync truncated staging artifact for owner %q extent [0,%d): %w", owner.Path, checkpoint.Offset, err))
 		}
 	}
 	if _, err := opened.Seek(checkpoint.Offset, io.SeekStart); err != nil {
-		return fail(fmt.Errorf("seek to durable staging prefix: %w", err))
+		return fail(fmt.Errorf("seek staging artifact for owner %q extent [%d,%d): %w", owner.Path, checkpoint.Offset, checkpoint.Offset, err))
 	}
 	var reservation *reservation
 	if remaining := expectedSize - checkpoint.Offset; remaining > 0 {
 		reservation, err = m.reserve(ctx, remaining, 0)
 		if err != nil {
-			return fail(fmt.Errorf("reserve resumed transfer capacity: %w", err))
+			return fail(fmt.Errorf("reserve resumed transfer capacity for owner %q extent [%d,%d): %w", owner.Path, checkpoint.Offset, expectedSize, err))
 		}
 	}
 	return &Artifact{manager: m, owner: owner, name: checkpoint.ArtifactRef, file: opened,

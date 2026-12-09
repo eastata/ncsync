@@ -10,6 +10,7 @@ import (
 	"strings"
 	"testing"
 	"time"
+	"unicode/utf8"
 )
 
 func TestMonitorPreservesExternalWaits(t *testing.T) {
@@ -89,5 +90,46 @@ func TestLoggerBoundsOutputAndRedactsURLs(t *testing.T) {
 	}
 	if sink.Len() == 0 || sink.Len() > 4096 {
 		t.Fatalf("unexpected log output size: %d", sink.Len())
+	}
+}
+
+func TestSafeDetail(t *testing.T) {
+	urlDetail := SafeDetail("remote endpoint https://alice:fixture-password@example.test/safe/path?token=fixture-token&note=fixture-secret")
+	if !strings.Contains(urlDetail, "https://example.test/safe/path") {
+		t.Fatalf("safe URL origin/path was not retained: %q", urlDetail)
+	}
+	if strings.Contains(urlDetail, "?") {
+		t.Fatalf("URL query was not removed: %q", urlDetail)
+	}
+	for _, secret := range []string{"fixture-secret", "fixture-password", "fixture-token", "alice"} {
+		if strings.Contains(urlDetail, secret) {
+			t.Fatalf("URL detail contains sensitive value %q: %q", secret, urlDetail)
+		}
+	}
+
+	credentialDetail := SafeDetail("password=fixture-password token=fixture-token")
+	for _, secret := range []string{"fixture-password", "fixture-token"} {
+		if strings.Contains(credentialDetail, secret) {
+			t.Fatalf("credential assignment leaked %q: %q", secret, credentialDetail)
+		}
+	}
+
+	multibyteInput := strings.Repeat("界", 300)
+	multibyteDetail := SafeDetail(multibyteInput)
+	if len(multibyteDetail) == 0 || len(multibyteDetail) > 512 ||
+		len(multibyteDetail) < 500 || len(multibyteDetail) >= len(multibyteInput) ||
+		!utf8.ValidString(multibyteDetail) {
+		t.Fatalf("plain multibyte detail was not UTF-8 truncated near its bound: %d bytes", len(multibyteDetail))
+	}
+
+	hostile := SafeDetail("first\r\nsecond\x00third\u2028fourth\u202e\x1b\xff")
+	if strings.ContainsAny(hostile, "\r\n\x00") || strings.Contains(hostile, "\u2028") ||
+		strings.Contains(hostile, "\u202e") || strings.Contains(hostile, "\x1b") ||
+		!utf8.ValidString(hostile) || !strings.Contains(hostile, "\uFFFD") {
+		t.Fatalf("hostile controls or invalid UTF-8 were not normalized: %q", hostile)
+	}
+
+	if got := SafeDetail(strings.Repeat("x", maxInputMessageBytes+1)); got != "[detail omitted: input too large]" {
+		t.Fatalf("oversized input was not refused: %q", got)
 	}
 }

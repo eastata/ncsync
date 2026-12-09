@@ -41,6 +41,76 @@ type reclaimTestStorage struct {
 	root string
 }
 
+type reclaimSizedFileInfo struct {
+	os.FileInfo
+	size int64
+}
+
+func (i reclaimSizedFileInfo) Size() int64 { return i.size }
+
+type reclaimSizedFile struct {
+	file
+	size int64
+}
+
+func (f reclaimSizedFile) Stat() (os.FileInfo, error) {
+	info, err := f.file.Stat()
+	if err != nil {
+		return nil, err
+	}
+	return reclaimSizedFileInfo{FileInfo: info, size: f.size}, nil
+}
+
+type reclaimSizedStorage struct {
+	reclaimTestStorage
+	sizes     map[string]int64
+	removeErr error
+	syncErr   error
+	events    *[]string
+}
+
+func (s reclaimSizedStorage) record(event string) {
+	if s.events != nil {
+		*s.events = append(*s.events, event)
+	}
+}
+
+func (s reclaimSizedStorage) OpenRetiredObject(name string) (file, error) {
+	opened, err := s.reclaimTestStorage.OpenRetiredObject(name)
+	if err != nil {
+		return nil, err
+	}
+	size, synthetic := s.sizes[name]
+	if !synthetic {
+		return opened, nil
+	}
+	return reclaimSizedFile{file: opened, size: size}, nil
+}
+
+func (s reclaimSizedStorage) Remove(name string) error {
+	s.record("remove:" + name)
+	if s.removeErr != nil {
+		return s.removeErr
+	}
+	return s.reclaimTestStorage.Remove(name)
+}
+
+func (s reclaimSizedStorage) RemoveDirectory(name string) error {
+	s.record("remove-directory:" + name)
+	if s.removeErr != nil {
+		return s.removeErr
+	}
+	return s.reclaimTestStorage.RemoveDirectory(name)
+}
+
+func (s reclaimSizedStorage) SyncDirectory(name string) error {
+	s.record("sync:" + name)
+	if s.syncErr != nil {
+		return s.syncErr
+	}
+	return s.reclaimTestStorage.SyncDirectory(name)
+}
+
 func (s reclaimTestStorage) path(name string) string {
 	return filepath.Join(s.root, filepath.FromSlash(name))
 }
@@ -92,6 +162,7 @@ type reclaimIntentPageCall struct {
 type reclaimTestRepository struct {
 	intents map[string]state.Intent
 	calls   []reclaimIntentPageCall
+	events  *[]string
 }
 
 func (*reclaimTestRepository) GetEntry(context.Context, string) (state.Entry, bool, error) {
@@ -127,6 +198,9 @@ func (*reclaimTestRepository) CompleteIntent(context.Context, state.Intent, *sta
 func (r *reclaimTestRepository) DeleteIntent(_ context.Context, id string) error {
 	if _, found := r.intents[id]; !found {
 		return errors.New("test intent does not exist")
+	}
+	if r.events != nil {
+		*r.events = append(*r.events, "delete-intent:"+id)
 	}
 	delete(r.intents, id)
 	return nil
@@ -246,6 +320,326 @@ func TestReclaimPublishedRemovesAgedCompletedArtifactsInBoundedPages(t *testing.
 			t.Errorf("page call %d = %+v, want status published, limit 2, cursor %+v", index+1, call, wantCursors[index])
 		}
 	}
+}
+
+func TestReclaimLargeRetirementArtifacts(t *testing.T) {
+	ctx := context.Background()
+	makeID := func(last byte) string {
+		return hex.EncodeToString([]byte{
+			0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, last,
+		})
+	}
+	setup := func(t *testing.T, intents ...state.Intent) (reclaimTestStorage, *reclaimTestRepository) {
+		t.Helper()
+		root := t.TempDir()
+		storage := reclaimTestStorage{root: root}
+		if err := os.MkdirAll(storage.path(retiredDirectory), 0o700); err != nil {
+			t.Fatal(err)
+		}
+		repository := &reclaimTestRepository{intents: make(map[string]state.Intent)}
+		for _, intent := range intents {
+			repository.intents[intent.ID] = intent
+		}
+		return storage, repository
+	}
+	writeArtifact := func(t *testing.T, storage reclaimTestStorage, intent state.Intent, payload []byte) {
+		t.Helper()
+		old, err := decodeOld(intent)
+		if err != nil {
+			t.Fatal(err)
+		}
+		if err := os.WriteFile(storage.path(old.Ref), payload, 0o600); err != nil {
+			t.Fatal(err)
+		}
+	}
+	assertPresence := func(t *testing.T, repository *reclaimTestRepository, storage reclaimTestStorage, intent state.Intent, wantIntent, wantObject bool) {
+		t.Helper()
+		old, err := decodeOld(intent)
+		if err != nil {
+			t.Fatal(err)
+		}
+		_, intentFound := repository.intents[intent.ID]
+		_, objectErr := os.Stat(storage.path(old.Ref))
+		objectFound := objectErr == nil
+		if intentFound != wantIntent || objectFound != wantObject {
+			t.Errorf("intent/object existence = %v/%v, want %v/%v (stat error %v)", intentFound, objectFound, wantIntent, wantObject, objectErr)
+		}
+	}
+	assertRemaining := func(t *testing.T, repository *reclaimTestRepository, storage reclaimTestStorage, intent state.Intent, exists bool) {
+		t.Helper()
+		assertPresence(t, repository, storage, intent, exists, exists)
+	}
+	assertEvents := func(t *testing.T, events, want []string) {
+		t.Helper()
+		if len(events) != len(want) {
+			t.Fatalf("storage/repository events = %v, want %v", events, want)
+		}
+		for i := range want {
+			if events[i] != want[i] {
+				t.Fatalf("storage/repository events = %v, want %v", events, want)
+			}
+		}
+	}
+
+	for _, test := range []struct {
+		name string
+		size int64
+	}{
+		{name: "above target", size: 6},
+		{name: "MaxInt64", size: int64(^uint64(0) >> 1)},
+	} {
+		t.Run(test.name, func(t *testing.T) {
+			id1, id2, id3 := makeID(1), makeID(2), makeID(3)
+			first, firstPayload := makeReclaimTestIntent(t, id1, 10, statePublished)
+			second, secondPayload := makeReclaimTestIntent(t, id2, 20, statePublished)
+			third, thirdPayload := makeReclaimTestIntent(t, id3, 30, statePublished)
+			base, repository := setup(t, first, second, third)
+			writeArtifact(t, base, first, firstPayload)
+			writeArtifact(t, base, second, secondPayload)
+			writeArtifact(t, base, third, thirdPayload)
+			firstOld, _ := decodeOld(first)
+			secondOld, _ := decodeOld(second)
+			thirdOld, _ := decodeOld(third)
+			storage := reclaimSizedStorage{reclaimTestStorage: base, sizes: map[string]int64{
+				firstOld.Ref: test.size, secondOld.Ref: test.size,
+				thirdOld.Ref: 2,
+			}}
+			published := &Publisher{storage: storage, repo: repository, replayed: true}
+			cursor, done, err := published.ReclaimPublished(ctx, state.IntentCursor{}, 100, 3, 5, 1)
+			if err != nil || done {
+				t.Fatalf("oversized-object batch = (%+v, %v, %v), want one-object partial page", cursor, done, err)
+			}
+			if cursor != (state.IntentCursor{CreatedUnixNS: first.CreatedUnixNS, ID: first.ID, Valid: true}) {
+				t.Fatalf("cursor after oversized object = %+v, want first intent", cursor)
+			}
+			assertRemaining(t, repository, base, first, false)
+			assertRemaining(t, repository, base, second, true)
+			assertRemaining(t, repository, base, third, true)
+		})
+	}
+
+	t.Run("inode limit", func(t *testing.T) {
+		id := makeID(4)
+		oldRef, newRef := retiredDirectory+"/"+id+".old", retiredDirectory+"/"+id+".new"
+		oldIdentity, _ := json.Marshal(objectIdentity{Kind: state.EntryDirectory, Ref: oldRef})
+		newIdentity, _ := json.Marshal(newIdentity{Kind: state.EntryDirectory, Ref: newRef, Inode: 1})
+		intent := state.Intent{ID: id, Version: intentVersion, Kind: intentDirectory, Path: "directory",
+			State: statePublished, OldIdentity: string(oldIdentity), NewIdentity: string(newIdentity), CreatedUnixNS: 10}
+		base, repository := setup(t, intent)
+		if err := os.Mkdir(base.path(oldRef), 0o700); err != nil {
+			t.Fatal(err)
+		}
+		if err := os.Mkdir(base.path(newRef), 0o700); err != nil {
+			t.Fatal(err)
+		}
+		storage := reclaimSizedStorage{reclaimTestStorage: base, sizes: map[string]int64{oldRef: 6, newRef: 0}}
+		published := &Publisher{storage: storage, repo: repository, replayed: true}
+		cursor, done, err := published.ReclaimPublished(ctx, state.IntentCursor{}, 100, 1, 5, 1)
+		if err != nil || done || cursor != (state.IntentCursor{CreatedUnixNS: intent.CreatedUnixNS, ID: intent.ID, Valid: true}) {
+			t.Fatalf("over-inode-limit page = (%+v, %v, %v), want bounded page without reclaim", cursor, done, err)
+		}
+		if _, found := repository.intents[id]; !found {
+			t.Fatal("two-inode directory intent was reclaimed under a one-inode limit")
+		}
+		assertReclaimTestObjectExists(t, base.path(oldRef))
+		assertReclaimTestObjectExists(t, base.path(newRef))
+	})
+
+	t.Run("zero and missing objects then cursor wrap", func(t *testing.T) {
+		zero := state.Intent{ID: makeID(5), Version: intentVersion, Kind: intentDelete,
+			Path: "zero-cost", State: statePublished, CreatedUnixNS: 10}
+		missing, _ := makeReclaimTestIntent(t, makeID(6), 20, statePublished)
+		large, payload := makeReclaimTestIntent(t, makeID(7), 30, statePublished)
+		base, repository := setup(t, zero, missing, large)
+		writeArtifact(t, base, large, payload)
+		largeOld, _ := decodeOld(large)
+		storage := reclaimSizedStorage{reclaimTestStorage: base, sizes: map[string]int64{largeOld.Ref: 6}}
+		published := &Publisher{storage: storage, repo: repository, replayed: true}
+		cursor, done, err := published.ReclaimPublished(ctx, state.IntentCursor{}, 100, 3, 5, 2)
+		if err != nil || done {
+			t.Fatalf("zero/missing-object page = (%+v, %v, %v), want a full page", cursor, done, err)
+		}
+		if cursor != (state.IntentCursor{CreatedUnixNS: large.CreatedUnixNS, ID: large.ID, Valid: true}) {
+			t.Fatalf("cursor after skipped oversized object = %+v, want large intent", cursor)
+		}
+		if _, found := repository.intents[zero.ID]; found {
+			t.Error("zero-cost completed intent was not processed")
+		}
+		if _, found := repository.intents[missing.ID]; found {
+			t.Error("missing-object completed intent was not processed")
+		}
+		assertRemaining(t, repository, base, large, true)
+
+		// Follow the cursor returned for this partial page to its actual end
+		// before the caller wraps; this confirms the skipped object was scanned.
+		cursor, done, err = published.ReclaimPublished(ctx, cursor, 100, 3, 5, 2)
+		if err != nil || !done || cursor != (state.IntentCursor{}) {
+			t.Fatalf("post-skip cursor completion = (%+v, %v, %v), want empty completed page", cursor, done, err)
+		}
+
+		// After completing the scan, the caller wraps to the beginning; now
+		// the previously skipped object is first and may use the empty batch.
+		cursor, done, err = published.ReclaimPublished(ctx, state.IntentCursor{}, 100, 3, 5, 2)
+		if err != nil || !done || cursor != (state.IntentCursor{CreatedUnixNS: large.CreatedUnixNS, ID: large.ID, Valid: true}) {
+			t.Fatalf("wrapped oversized-object page = (%+v, %v, %v), want sole completed intent", cursor, done, err)
+		}
+		assertRemaining(t, repository, base, large, false)
+	})
+
+	t.Run("cancellation preserves intent and artifact", func(t *testing.T) {
+		intent, payload := makeReclaimTestIntent(t, makeID(10), 10, statePublished)
+		base, repository := setup(t, intent)
+		writeArtifact(t, base, intent, payload)
+		old, _ := decodeOld(intent)
+		storage := reclaimSizedStorage{reclaimTestStorage: base, sizes: map[string]int64{old.Ref: 6}}
+		published := &Publisher{storage: storage, repo: repository, replayed: true}
+		cancelled, cancel := context.WithCancel(ctx)
+		cancel()
+		if _, _, err := published.ReclaimPublished(cancelled, state.IntentCursor{}, 100, 1, 5, 1); !errors.Is(err, context.Canceled) {
+			t.Fatalf("cancelled reclamation error = %v, want context cancellation", err)
+		}
+		assertRemaining(t, repository, base, intent, true)
+	})
+
+	t.Run("replay after unlink failure", func(t *testing.T) {
+		intent, payload := makeReclaimTestIntent(t, makeID(8), 10, statePublished)
+		base, repository := setup(t, intent)
+		writeArtifact(t, base, intent, payload)
+		old, _ := decodeOld(intent)
+		unlinkFailure := errors.New("unlink failed")
+		events := []string{}
+		repository.events = &events
+		storage := reclaimSizedStorage{reclaimTestStorage: base,
+			sizes: map[string]int64{old.Ref: 6}, removeErr: unlinkFailure, events: &events}
+		published := &Publisher{storage: storage, repo: repository, replayed: true}
+		_, _, err := published.ReclaimPublished(ctx, state.IntentCursor{}, 100, 1, 5, 1)
+		if !errors.Is(err, unlinkFailure) {
+			t.Fatalf("unlink failure identity = %v, want %v", err, unlinkFailure)
+		}
+		assertRemaining(t, repository, base, intent, true)
+		assertEvents(t, events, []string{"remove:" + old.Ref})
+
+		storage.removeErr = nil
+		published.storage = storage
+		if err := published.Replay(ctx); err != nil {
+			t.Fatalf("replay after unlink failure: %v", err)
+		}
+		assertRemaining(t, repository, base, intent, false)
+		assertEvents(t, events, []string{
+			"remove:" + old.Ref,
+			"remove:" + old.Ref, "sync:" + retiredDirectory, "delete-intent:" + intent.ID,
+		})
+	})
+
+	t.Run("replay after post-unlink sync failure", func(t *testing.T) {
+		intent, payload := makeReclaimTestIntent(t, makeID(11), 10, statePublished)
+		base, repository := setup(t, intent)
+		writeArtifact(t, base, intent, payload)
+		old, _ := decodeOld(intent)
+		syncFailure := errors.New("directory sync failed")
+		events := []string{}
+		repository.events = &events
+		storage := reclaimSizedStorage{reclaimTestStorage: base,
+			sizes: map[string]int64{old.Ref: 6}, syncErr: syncFailure, events: &events}
+		published := &Publisher{storage: storage, repo: repository, replayed: true}
+		_, _, err := published.ReclaimPublished(ctx, state.IntentCursor{}, 100, 1, 5, 1)
+		if !errors.Is(err, syncFailure) {
+			t.Fatalf("initial sync failure identity = %v, want %v", err, syncFailure)
+		}
+		assertPresence(t, repository, base, intent, true, false)
+		assertEvents(t, events, []string{"remove:" + old.Ref, "sync:" + retiredDirectory})
+
+		if err := published.Replay(ctx); !errors.Is(err, syncFailure) {
+			t.Fatalf("replay while directory sync fails = %v, want identity %v", err, syncFailure)
+		}
+		assertPresence(t, repository, base, intent, true, false)
+		assertEvents(t, events, []string{
+			"remove:" + old.Ref, "sync:" + retiredDirectory,
+			"sync:" + retiredDirectory,
+		})
+
+		storage.syncErr = nil
+		published.storage = storage
+		if err := published.Replay(ctx); err != nil {
+			t.Fatalf("replay after directory sync recovers: %v", err)
+		}
+		assertRemaining(t, repository, base, intent, false)
+		assertEvents(t, events, []string{
+			"remove:" + old.Ref, "sync:" + retiredDirectory,
+			"sync:" + retiredDirectory, "sync:" + retiredDirectory,
+			"delete-intent:" + intent.ID,
+		})
+	})
+
+	t.Run("replay syncs missing prepared directory before forgetting", func(t *testing.T) {
+		id := makeID(12)
+		preparedRef := retiredDirectory + "/" + id + ".new"
+		newIdentity, err := json.Marshal(newIdentity{Kind: state.EntryDirectory, Ref: preparedRef, Inode: 1})
+		if err != nil {
+			t.Fatal(err)
+		}
+		intent := state.Intent{ID: id, Version: intentVersion, Kind: intentDirectory, Path: "directory",
+			State: statePublished, NewIdentity: string(newIdentity), CreatedUnixNS: 10}
+		base, repository := setup(t, intent)
+		if err := os.Mkdir(base.path(preparedRef), 0o700); err != nil {
+			t.Fatal(err)
+		}
+		syncFailure := errors.New("prepared directory sync failed")
+		events := []string{}
+		repository.events = &events
+		storage := reclaimSizedStorage{reclaimTestStorage: base, syncErr: syncFailure, events: &events}
+		published := &Publisher{storage: storage, repo: repository, replayed: true}
+		_, _, err = published.ReclaimPublished(ctx, state.IntentCursor{}, 100, 1, 1, 1)
+		if !errors.Is(err, syncFailure) {
+			t.Fatalf("prepared directory sync failure identity = %v, want %v", err, syncFailure)
+		}
+		assertReclaimTestObjectMissing(t, base.path(preparedRef))
+		if _, found := repository.intents[intent.ID]; !found {
+			t.Fatal("prepared-directory intent was forgotten after sync failure")
+		}
+		assertEvents(t, events, []string{"remove-directory:" + preparedRef, "sync:" + retiredDirectory})
+
+		if err := published.Replay(ctx); !errors.Is(err, syncFailure) {
+			t.Fatalf("replay while prepared directory sync fails = %v, want identity %v", err, syncFailure)
+		}
+		if _, found := repository.intents[intent.ID]; !found {
+			t.Fatal("intent was forgotten while missing prepared directory namespace remained unsynced")
+		}
+		assertEvents(t, events, []string{
+			"remove-directory:" + preparedRef, "sync:" + retiredDirectory,
+			"sync:" + retiredDirectory,
+		})
+
+		storage.syncErr = nil
+		published.storage = storage
+		if err := published.Replay(ctx); err != nil {
+			t.Fatalf("replay after prepared directory sync recovers: %v", err)
+		}
+		if _, found := repository.intents[intent.ID]; found {
+			t.Fatal("prepared-directory intent remains after successful replay")
+		}
+		assertEvents(t, events, []string{
+			"remove-directory:" + preparedRef, "sync:" + retiredDirectory,
+			"sync:" + retiredDirectory, "sync:" + retiredDirectory,
+			"delete-intent:" + intent.ID,
+		})
+	})
+
+	t.Run("actual digest remains authoritative", func(t *testing.T) {
+		intent, payload := makeReclaimTestIntent(t, makeID(9), 10, statePublished)
+		base, repository := setup(t, intent)
+		old, _ := decodeOld(intent)
+		payload[0] ^= 0xff
+		if err := os.WriteFile(base.path(old.Ref), payload, 0o600); err != nil {
+			t.Fatal(err)
+		}
+		storage := reclaimSizedStorage{reclaimTestStorage: base, sizes: map[string]int64{old.Ref: int64(^uint64(0) >> 1)}}
+		published := &Publisher{storage: storage, repo: repository, replayed: true}
+		if _, _, err := published.ReclaimPublished(ctx, state.IntentCursor{}, 100, 1, 5, 1); err == nil {
+			t.Fatal("retired object with an unproven digest was reclaimed")
+		}
+		assertRemaining(t, repository, base, intent, true)
+	})
 }
 
 func makeReclaimTestIntent(t *testing.T, id string, created int64, status int) (state.Intent, []byte) {

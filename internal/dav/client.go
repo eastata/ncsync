@@ -57,6 +57,119 @@ func (e *RequestError) Error() string {
 
 func (e *RequestError) Unwrap() error { return e.Cause }
 
+// RemoteError marks an error observed at the remote DAV boundary. Its message
+// deliberately excludes the underlying error, which may contain a full URL or
+// transport details; Cause remains available through Unwrap.
+type RemoteError struct {
+	Method    string
+	Path      string
+	Operation string
+	Cause     error
+}
+
+func (e *RemoteError) Error() string {
+	return fmt.Sprintf("%s %q: %s failed", safeRemoteMethod(e.Method), safeRemotePath(e.Path), safeRemoteOperation(e.Operation))
+}
+
+func (e *RemoteError) Unwrap() error { return e.Cause }
+
+// WrapRemoteError marks a remote operation error without exposing its cause.
+// Exact EOF and nil retain their identity. Existing single-branch wrappers are
+// returned unchanged; joined errors are intentionally treated as one boundary.
+func WrapRemoteError(method, path, operation string, err error) error {
+	if err == nil || err == io.EOF {
+		return err
+	}
+	for current := err; current != nil; {
+		if _, ok := current.(*RemoteError); ok {
+			return err
+		}
+		if _, ok := current.(interface{ Unwrap() []error }); ok {
+			// A pre-marked branch means this is already a joined result. Do not
+			// claim its independent local branches as remote provenance.
+			if hasRemoteErrorBranch(current) {
+				return err
+			}
+			break
+		}
+		unwrapper, ok := current.(interface{ Unwrap() error })
+		if !ok {
+			break
+		}
+		current = unwrapper.Unwrap()
+	}
+	return &RemoteError{
+		Method: safeRemoteMethod(method), Path: safeRemotePath(path),
+		Operation: safeRemoteOperation(operation), Cause: err,
+	}
+}
+
+func hasRemoteErrorBranch(err error) bool {
+	for current := err; current != nil; {
+		switch current.(type) {
+		case *RemoteError, *RequestError, *StatusError:
+			return true
+		}
+		if joined, ok := current.(interface{ Unwrap() []error }); ok {
+			for _, branch := range joined.Unwrap() {
+				if hasRemoteErrorBranch(branch) {
+					return true
+				}
+			}
+			return false
+		}
+		unwrapper, ok := current.(interface{ Unwrap() error })
+		if !ok {
+			return false
+		}
+		current = unwrapper.Unwrap()
+	}
+	return false
+}
+
+func safeRemoteMethod(value string) string {
+	switch value {
+	case http.MethodGet, "PROPFIND":
+		return value
+	default:
+		return "DAV"
+	}
+}
+
+func safeRemoteOperation(value string) string {
+	switch value {
+	case "open download", "open audit", "read response body", "close response body", "read", "read body":
+		return value
+	default:
+		return "remote operation"
+	}
+}
+
+func safeRemotePath(value string) string {
+	parsed, err := url.Parse(value)
+	if err == nil {
+		value = parsed.EscapedPath()
+	} else if strings.Contains(value, "://") || strings.HasPrefix(value, "//") {
+		value = "<remote>"
+	} else if query := strings.IndexAny(value, "?#"); query >= 0 {
+		value = value[:query]
+	}
+	value = strings.ReplaceAll(value, "\\", "/")
+	var safe strings.Builder
+	for _, r := range value {
+		if safe.Len() >= 256 {
+			safe.WriteString("…")
+			break
+		}
+		if r < 0x20 || r == 0x7f {
+			safe.WriteByte('?')
+		} else {
+			safe.WriteRune(r)
+		}
+	}
+	return safe.String()
+}
+
 // Entry describes one remote file or directory. Path is relative to the sync
 // root, without leading or trailing slash ("" is the root itself).
 type Entry struct {
@@ -195,6 +308,8 @@ type idleBody struct {
 	timer     *time.Timer
 	cancel    context.CancelFunc
 	idle      time.Duration
+	method    string
+	path      string
 	ctx       context.Context
 	admission *resource.Admission
 	release   func()
@@ -228,7 +343,7 @@ func (b *idleBody) Read(p []byte) (int, error) {
 	if n > 0 {
 		diagnostics.MarkProgress(b.ctx)
 	}
-	return n, err
+	return n, WrapRemoteError(b.method, b.path, "read response body", err)
 }
 
 func (b *idleBody) Close() error {
@@ -238,7 +353,7 @@ func (b *idleBody) Close() error {
 	if b.release != nil {
 		b.release()
 	}
-	return err
+	return WrapRemoteError(b.method, b.path, "close response body", err)
 }
 
 // do performs one request. Dependency retries belong to the controller so
@@ -319,7 +434,7 @@ func (c *Client) doWithBudget(ctx context.Context, method, rel string, hdr map[s
 	}
 	resp.Body = &idleBody{
 		ReadCloser: resp.Body, timer: timer, cancel: cancel, idle: c.idle,
-		ctx: rctx, admission: c.admission, release: releaseRequest, audit: audit,
+		method: method, path: rel, ctx: rctx, admission: c.admission, release: releaseRequest, audit: audit,
 	}
 	keepRequestPermit = true
 	return resp, nil
@@ -422,7 +537,10 @@ func (c *Client) OpenDownload(ctx context.Context, rel string, opt DownloadOptio
 	}
 	resp, err := c.do(ctx, "GET", rel, hdr, "")
 	if err != nil {
-		return nil, err
+		if ctx.Err() != nil {
+			return nil, err
+		}
+		return nil, WrapRemoteError(http.MethodGet, rel, "open download", err)
 	}
 	if resp.StatusCode != http.StatusOK && resp.StatusCode != http.StatusPartialContent {
 		return &DownloadResponse{Body: resp.Body, StatusCode: resp.StatusCode, Status: resp.Status, ContentLength: -1}, nil
@@ -491,7 +609,10 @@ type AuditResponse struct {
 func (c *Client) OpenAudit(ctx context.Context, rel string) (*AuditResponse, error) {
 	resp, err := c.doWithBudget(ctx, http.MethodGet, rel, map[string]string{"Accept-Encoding": "identity"}, "", true)
 	if err != nil {
-		return nil, err
+		if ctx.Err() != nil {
+			return nil, err
+		}
+		return nil, WrapRemoteError(http.MethodGet, rel, "open audit", err)
 	}
 	if resp.StatusCode != http.StatusOK {
 		closeErr := resp.Body.Close()
