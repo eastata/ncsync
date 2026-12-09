@@ -193,6 +193,10 @@ func isStorageSessionFailure(err error) bool {
 	return false
 }
 
+func isServeStorageFailure(err error) bool {
+	return errors.Is(err, errStorageSessionRecovery) || isStorageSessionFailure(err)
+}
+
 func openEngine(ctx context.Context, generation config.Generation) (*engine, error) {
 	plan, err := resource.Derive(generation.ResourceRequest(), resource.Detect())
 	if err != nil {
@@ -287,20 +291,64 @@ func (e *engine) validateObservation(ctx context.Context, expected state.Entry) 
 }
 
 func (e *engine) syncOnce(ctx context.Context) (commandResult, error) {
-	_, maintenanceErr := e.runMaintenanceBatch(ctx)
-	err := errors.Join(maintenanceErr, e.runWorkPass(ctx))
+	return runOneShot(
+		ctx,
+		e.runMaintenanceBatch,
+		e.reconciler.Run,
+		e.repository,
+		func(batchCtx context.Context, kind int) error {
+			_, err := e.auditor.RunBatch(batchCtx, kind)
+			return err
+		},
+		time.Now,
+	)
+}
+
+type oneShotRepository interface {
+	reconciliationSuccessRecorder
+	HasWork(context.Context) (bool, error)
+	AbsenceCounts(context.Context) (int64, int64, error)
+	ExcludedWorkCount(context.Context) (int64, error)
+	GetAuditProgress(context.Context, int) (state.AuditProgress, error)
+}
+
+func runOneShot(
+	ctx context.Context,
+	maintenance func(context.Context) (bool, error),
+	reconcilePass func(context.Context) error,
+	repository oneShotRepository,
+	runAuditBatch func(context.Context, int) error,
+	now func() time.Time,
+) (commandResult, error) {
+	if ctx == nil || maintenance == nil || reconcilePass == nil || repository == nil || runAuditBatch == nil || now == nil {
+		return commandResult{}, errors.New("one-shot synchronization requires context, maintenance, reconciliation, repository, audits, and clock")
+	}
+
+	_, maintenanceErr := maintenance(ctx)
+	reconcileErr := runReconciliationSuccessPass(ctx, reconcilePass, repository, now)
+	if ctx.Err() != nil {
+		// Keep the previous sync-once cancellation classification. Do not start
+		// audit batches once reconciliation has observed cancellation.
+		return commandResult{ExitCode: 130, Message: "sync-once canceled; completed durable work is retained and unfinished work will resume"}, nil
+	}
+	localAuditErr := runAuditBatch(ctx, state.AuditLocal)
+	remoteAuditErr := runAuditBatch(ctx, state.AuditRemote)
 	if ctx.Err() != nil {
 		return commandResult{ExitCode: 130, Message: "sync-once canceled; completed durable work is retained and unfinished work will resume"}, nil
 	}
-	hasWork, statusErr := e.repository.HasWork(ctx)
-	holds, _, holdErr := e.repository.AbsenceCounts(ctx)
-	excluded, excludedErr := e.repository.ExcludedWorkCount(ctx)
-	localAudit, remoteAudit, auditStatusErr := e.auditProgress(ctx)
+	err := errors.Join(maintenanceErr, reconcileErr, localAuditErr, remoteAuditErr)
+
+	hasWork, statusErr := repository.HasWork(ctx)
+	holds, _, holdErr := repository.AbsenceCounts(ctx)
+	excluded, excludedErr := repository.ExcludedWorkCount(ctx)
+	localAudit, localStatusErr := repository.GetAuditProgress(ctx, state.AuditLocal)
+	remoteAudit, remoteStatusErr := repository.GetAuditProgress(ctx, state.AuditRemote)
+	auditStatusErr := errors.Join(localStatusErr, remoteStatusErr)
 	if statusErr != nil || holdErr != nil || excludedErr != nil || auditStatusErr != nil {
 		return commandResult{}, errors.Join(statusErr, holdErr, excludedErr, auditStatusErr)
 	}
-	localCoverage := auditCoverage(localAudit, time.Now())
-	remoteCoverage := auditCoverage(remoteAudit, time.Now())
+	localCoverage := auditCoverage(localAudit, now())
+	remoteCoverage := auditCoverage(remoteAudit, now())
 	if err != nil || hasWork || holds > 0 {
 		parts := []string{"sync-once incomplete"}
 		if hasWork {
@@ -319,16 +367,6 @@ func (e *engine) syncOnce(ctx context.Context) (commandResult, error) {
 		return commandResult{ExitCode: 3, Message: strings.Join(parts, "; ") + "\n"}, nil
 	}
 	return commandResult{ExitCode: 0, Message: fmt.Sprintf("sync-once complete; durable reconciliation work is clear; deletion holds=0; local_scrub=%s; remote_byte_audit=%s\n", localCoverage, remoteCoverage)}, nil
-}
-
-func (e *engine) runWorkPass(ctx context.Context) error {
-	reconcileErr := e.reconciler.Run(ctx)
-	if err := ctx.Err(); err != nil {
-		return errors.Join(reconcileErr, err)
-	}
-	_, localErr := e.auditor.RunBatch(ctx, state.AuditLocal)
-	_, remoteErr := e.auditor.RunBatch(ctx, state.AuditRemote)
-	return errors.Join(reconcileErr, localErr, remoteErr)
 }
 
 func (e *engine) serve(ctx context.Context) (commandResult, error) {
@@ -386,14 +424,13 @@ func (e *engine) serve(ctx context.Context) (commandResult, error) {
 	}()
 	err = runScheduler(serveCtx, schedulerOptions{
 		Run: func(runCtx context.Context) error {
-			e.updateRuntimeStatus(runCtx, "working", "ready", "none")
-			runErr := e.reconciler.Run(runCtx)
-			e.updateRuntimeStatus(context.WithoutCancel(runCtx), "idle", "ready", runtimeErrorClass(runErr))
-			return runErr
+			recorder := serveReconciliationSuccessRecorder{recorder: e.repository, status: e.status}
+			return runServeReconciliationPass(runCtx, e.reconciler.Run, recorder, time.Now,
+				e.updateRuntimeStatus)
 		}, ScheduleFullScan: e.reconciler.ScheduleFullScan,
 		Listener: e.listener,
 		Poll:     defaultPollInterval, FullScanInterval: defaultFullScanInterval,
-		Logger: slog.Default(), Probe: e.probe, StorageFailure: isStorageSessionFailure,
+		Logger: slog.Default(), Probe: e.probe, StorageFailure: isServeStorageFailure,
 		RefreshCredentials: e.refreshCredentials, RecreateTransports: e.client.CloseIdleConnections,
 		StateChanged: func(next controller.State, stateErr error, retry time.Duration) {
 			e.recordControllerState(next, stateErr, retry)
@@ -448,15 +485,7 @@ func markStatusUnavailable(status *runtimeStatusStore, reason string) {
 	if status == nil {
 		return
 	}
-	snapshot := status.Snapshot()
-	snapshot.GeneratedAt = time.Now()
-	snapshot.Readiness = "unavailable"
-	snapshot.Progress = "waiting"
-	snapshot.RetryReason = reason
-	snapshot.BlockedReason = actionableBlockedReason(reason)
-	snapshot.ReconciliationCoverage = "incomplete"
-	snapshot.ContentAuditCoverage = "incomplete"
-	status.Replace(snapshot)
+	status.MarkUnavailable(reason, time.Now())
 }
 
 func (e *engine) runAuditLoop(ctx context.Context, kind int, storageFailure func(error)) {
@@ -594,22 +623,32 @@ func (e *engine) statusSnapshot(ctx context.Context, progress, readiness, reason
 	if err != nil {
 		return statusSnapshot{}, err
 	}
-	localCoverage := auditCoverage(localAudit, time.Now())
-	remoteCoverage := auditCoverage(remoteAudit, time.Now())
+	var lastReconciliationSuccessNS int64
+	var lastReconciliationSuccessKnown bool
+	if readiness != "unavailable" {
+		lastReconciliationSuccessNS, lastReconciliationSuccessKnown, err = e.repository.LastReconciliationSuccess(ctx)
+		if err != nil {
+			return statusSnapshot{}, err
+		}
+	}
+	responseTime := time.Now()
+	localCoverage := auditCoverage(localAudit, responseTime)
+	remoteCoverage := auditCoverage(remoteAudit, responseTime)
 	contentCoverage := combinedAuditCoverage(localCoverage, remoteCoverage)
 	if readiness != "ready" {
 		contentCoverage = "incomplete"
 	}
-	return statusSnapshot{GeneratedAt: time.Now(), Readiness: readiness, Progress: progress,
+	return statusSnapshot{GeneratedAt: responseTime, Readiness: readiness, Progress: progress,
 		BlockedReason: actionableBlockedReason(reason),
-		Workers:       e.monitor.Snapshot(time.Now()),
+		Workers:       e.monitor.Snapshot(responseTime),
 		RetryReason:   reason, ReconciliationCoverage: coverage, ContentAuditCoverage: contentCoverage,
 		LocalScrubCoverage: localCoverage, LocalScrubLastCompleteNS: localAudit.LastComplete, LocalScrubCycleEntries: localAudit.CycleSeen,
 		LocalScrubCycleMissed: localAudit.CycleMissed, LocalScrubLastMissed: localAudit.LastMissed,
 		RemoteByteAuditCoverage: remoteCoverage, RemoteByteAuditLastCompleteNS: remoteAudit.LastComplete,
 		RemoteByteAuditCycleEntries: remoteAudit.CycleSeen, RemoteByteAuditCycleMissed: remoteAudit.CycleMissed,
 		RemoteByteAuditLastMissed: remoteAudit.LastMissed,
-		UnresolvedDurableWork:     hasWork, DeletionConfirmations: confirmations, ExcludedScopes: excluded}, nil
+		UnresolvedDurableWork:     hasWork, DeletionConfirmations: confirmations, ExcludedScopes: excluded,
+		ReconciliationSuccessNS: lastReconciliationSuccessNS, ReconciliationSuccessKnown: lastReconciliationSuccessKnown}, nil
 }
 
 func (e *engine) auditProgress(ctx context.Context) (state.AuditProgress, state.AuditProgress, error) {
@@ -657,13 +696,30 @@ func (e *engine) updateRuntimeStatus(ctx context.Context, progress, readiness, r
 	if e.status == nil {
 		return
 	}
-	snapshot, err := e.statusSnapshot(ctx, progress, readiness, reason)
+	_ = e.refreshRuntimeStatus(ctx, progress, readiness, reason, e.statusSnapshot)
+}
+
+type runtimeStatusSnapshotFunc func(context.Context, string, string, string) (statusSnapshot, error)
+
+func (e *engine) refreshRuntimeStatus(
+	ctx context.Context,
+	progress, readiness, reason string,
+	refresh runtimeStatusSnapshotFunc,
+) error {
+	if e.status == nil {
+		return nil
+	}
+	if refresh == nil {
+		return errors.New("runtime status refresh requires a snapshot reader")
+	}
+	snapshot, err := refresh(ctx, progress, readiness, reason)
 	if err != nil {
 		slog.Warn("could not refresh durable status snapshot", "class", runtimeErrorClass(err))
 		markStatusUnavailable(e.status, runtimeErrorClass(err))
-		return
+		return err
 	}
 	e.status.Replace(snapshot)
+	return nil
 }
 
 func (e *engine) refreshCredentials(context.Context) (bool, error) {
@@ -737,17 +793,30 @@ type statusSnapshot struct {
 	UnresolvedDurableWork         bool                       `json:"unresolved_durable_work"`
 	DeletionConfirmations         int64                      `json:"deletion_confirmations"`
 	ExcludedScopes                int64                      `json:"excluded_scopes"`
+	SyncUnconfirmedSeconds        *int64                     `json:"sync_unconfirmed_seconds"`
 	Workers                       []diagnostics.WorkerSignal `json:"workers"`
+
+	ReconciliationSuccessNS    int64 `json:"-"`
+	ReconciliationSuccessKnown bool  `json:"-"`
 }
 
 type runtimeStatusStore struct {
-	mu       sync.RWMutex
-	snapshot statusSnapshot
-	monitor  *diagnostics.Monitor
+	mu                      sync.RWMutex
+	snapshot                statusSnapshot
+	monitor                 *diagnostics.Monitor
+	now                     func() time.Time
+	recordingReconciliation bool
+	reconciliationFailed    bool
 }
 
 func (s *runtimeStatusStore) Replace(snapshot statusSnapshot) {
 	s.mu.Lock()
+	if s.recordingReconciliation || s.reconciliationFailed {
+		clearReconciliationEvidence(&snapshot)
+	}
+	if s.reconciliationFailed {
+		applyReconciliationFailure(&snapshot)
+	}
 	s.snapshot = snapshot
 	s.mu.Unlock()
 }
@@ -755,11 +824,87 @@ func (s *runtimeStatusStore) Replace(snapshot statusSnapshot) {
 func (s *runtimeStatusStore) Snapshot() statusSnapshot {
 	s.mu.RLock()
 	snapshot := s.snapshot
+	recording := s.recordingReconciliation
+	failed := s.reconciliationFailed
 	s.mu.RUnlock()
+	if recording {
+		clearReconciliationEvidence(&snapshot)
+	}
+	if failed {
+		applyReconciliationFailure(&snapshot)
+	}
+	now := time.Now
+	if s.now != nil {
+		now = s.now
+	}
+	responseTime := now()
+	snapshot.GeneratedAt = responseTime
+	snapshot.SyncUnconfirmedSeconds = reconciliationSuccessAgeSeconds(
+		snapshot.ReconciliationSuccessNS, snapshot.ReconciliationSuccessKnown, responseTime,
+	)
 	if s.monitor != nil {
-		snapshot.Workers = s.monitor.Snapshot(time.Now())
+		snapshot.Workers = s.monitor.Snapshot(responseTime)
 	}
 	return snapshot
+}
+
+func (s *runtimeStatusStore) beginReconciliationRecord() bool {
+	s.mu.Lock()
+	defer s.mu.Unlock()
+	if s.reconciliationFailed {
+		return false
+	}
+	s.recordingReconciliation = true
+	clearReconciliationEvidence(&s.snapshot)
+	return true
+}
+
+func (s *runtimeStatusStore) finishReconciliationRecord() {
+	s.mu.Lock()
+	if !s.reconciliationFailed {
+		s.recordingReconciliation = false
+	}
+	s.mu.Unlock()
+}
+
+func (s *runtimeStatusStore) failReconciliationRecord() {
+	s.mu.Lock()
+	s.recordingReconciliation = false
+	s.reconciliationFailed = true
+	applyReconciliationFailure(&s.snapshot)
+	s.mu.Unlock()
+}
+
+func (s *runtimeStatusStore) MarkUnavailable(reason string, generatedAt time.Time) {
+	s.mu.Lock()
+	s.snapshot.GeneratedAt = generatedAt
+	s.snapshot.Readiness = "unavailable"
+	s.snapshot.Progress = "waiting"
+	s.snapshot.RetryReason = reason
+	s.snapshot.BlockedReason = actionableBlockedReason(reason)
+	s.snapshot.ReconciliationCoverage = "incomplete"
+	s.snapshot.ContentAuditCoverage = "incomplete"
+	clearReconciliationEvidence(&s.snapshot)
+	if s.reconciliationFailed {
+		applyReconciliationFailure(&s.snapshot)
+	}
+	s.mu.Unlock()
+}
+
+func clearReconciliationEvidence(snapshot *statusSnapshot) {
+	snapshot.ReconciliationSuccessNS = 0
+	snapshot.ReconciliationSuccessKnown = false
+	snapshot.SyncUnconfirmedSeconds = nil
+}
+
+func applyReconciliationFailure(snapshot *statusSnapshot) {
+	clearReconciliationEvidence(snapshot)
+	snapshot.Readiness = "unavailable"
+	snapshot.Progress = "waiting"
+	snapshot.RetryReason = "storage"
+	snapshot.BlockedReason = actionableBlockedReason("storage")
+	snapshot.ReconciliationCoverage = "incomplete"
+	snapshot.ContentAuditCoverage = "incomplete"
 }
 
 func startStatusEndpoint(guard *volume.Guard, status *runtimeStatusStore) (func() error, error) {
@@ -838,9 +983,14 @@ func readRuntimeStatus(ctx context.Context, generation config.Generation) (resul
 	if err != nil {
 		return commandResult{}, err
 	}
-	localCoverage := auditCoverage(localAudit, time.Now())
-	remoteCoverage := auditCoverage(remoteAudit, time.Now())
-	snapshot := statusSnapshot{GeneratedAt: time.Now(), Readiness: "ready", Progress: "not_running",
+	lastReconciliationSuccessNS, lastReconciliationSuccessKnown, err := repository.LastReconciliationSuccess(ctx)
+	if err != nil {
+		return commandResult{}, err
+	}
+	responseTime := time.Now()
+	localCoverage := auditCoverage(localAudit, responseTime)
+	remoteCoverage := auditCoverage(remoteAudit, responseTime)
+	snapshot := statusSnapshot{GeneratedAt: responseTime, Readiness: "ready", Progress: "not_running",
 		RetryReason: "none", BlockedReason: "none",
 		ReconciliationCoverage: coverage, ContentAuditCoverage: combinedAuditCoverage(localCoverage, remoteCoverage),
 		LocalScrubCoverage: localCoverage, LocalScrubLastCompleteNS: localAudit.LastComplete,
@@ -848,7 +998,9 @@ func readRuntimeStatus(ctx context.Context, generation config.Generation) (resul
 		RemoteByteAuditCoverage: remoteCoverage, RemoteByteAuditLastCompleteNS: remoteAudit.LastComplete,
 		RemoteByteAuditCycleEntries: remoteAudit.CycleSeen, RemoteByteAuditCycleMissed: remoteAudit.CycleMissed,
 		RemoteByteAuditLastMissed: remoteAudit.LastMissed,
-		UnresolvedDurableWork:     hasWork, DeletionConfirmations: confirmations, ExcludedScopes: excluded}
+		UnresolvedDurableWork:     hasWork, DeletionConfirmations: confirmations, ExcludedScopes: excluded,
+		ReconciliationSuccessNS: lastReconciliationSuccessNS, ReconciliationSuccessKnown: lastReconciliationSuccessKnown,
+		SyncUnconfirmedSeconds: reconciliationSuccessAgeSeconds(lastReconciliationSuccessNS, lastReconciliationSuccessKnown, responseTime)}
 	return encodeStatus(snapshot)
 }
 

@@ -123,8 +123,12 @@ workflow checks, not application tests.
 Run the most relevant likely-to-fail focused check first, followed by required
 common and task-specific gates. A focused check SHALL NOT replace a required
 gate. Do not rerun an identical check on the same tree and
-environment during a session. Report failures, unavailable tools and unrun
-checks accurately.
+environment during a session when intact captured evidence is available.
+Run cheap relevant lint/static checks early enough for ordinary scoped repair.
+Focused filters SHALL select the promised regressions; inspect actual assertions
+and execution output, not test names alone. Report failures, unavailable tools,
+skipped/excluded tests and unrun checks accurately. Tool-owned check records
+SHALL distinguish command success from semantic acceptance.
 
 #### Scenario: A required tool is unavailable
 - **WHEN** a required check cannot run

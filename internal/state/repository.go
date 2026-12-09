@@ -17,7 +17,8 @@ import (
 )
 
 const (
-	repositorySchemaVersion = 9
+	repositorySchemaVersion = 10
+	legacySchemaVersion     = 9
 	repositoryApplicationID = 0x4e435359 // "NCSY"
 	defaultCacheKiB         = 4096
 	maxPageSize             = 256
@@ -377,7 +378,7 @@ func validateInspectionRepository(ctx context.Context, repository *Repository, i
 	if err := connection.QueryRowContext(ctx, "PRAGMA user_version").Scan(&schemaVersion); err != nil {
 		return fmt.Errorf("read inspected SQLite schema version: %w", err)
 	}
-	if schemaVersion != repositorySchemaVersion {
+	if schemaVersion != repositorySchemaVersion && schemaVersion != legacySchemaVersion {
 		return fmt.Errorf("inspected state repository schema %d is unsupported", schemaVersion)
 	}
 	if applicationID != repositoryApplicationID {
@@ -386,7 +387,7 @@ func validateInspectionRepository(ctx context.Context, repository *Repository, i
 	if err := checkIdentity(ctx, connection, identity); err != nil {
 		return err
 	}
-	if err := checkSchema(ctx, connection); err != nil {
+	if err := checkSchema(ctx, connection, schemaVersion); err != nil {
 		return err
 	}
 	return nil
@@ -425,25 +426,19 @@ func (r *Repository) initialize(ctx context.Context, identity Identity, cacheKiB
 	if err := connection.QueryRowContext(ctx, "PRAGMA user_version").Scan(&schemaVersion); err != nil {
 		return fmt.Errorf("read SQLite schema version: %w", err)
 	}
-	if schemaVersion != 0 && schemaVersion != repositorySchemaVersion {
-		return fmt.Errorf("unsupported state repository schema %d (expected %d)", schemaVersion, repositorySchemaVersion)
+	if schemaVersion != 0 && schemaVersion != repositorySchemaVersion && schemaVersion != legacySchemaVersion {
+		return fmt.Errorf("unsupported state repository schema %d (expected %d or %d)", schemaVersion, legacySchemaVersion, repositorySchemaVersion)
 	}
 	if applicationID != 0 && applicationID != repositoryApplicationID {
 		return fmt.Errorf("SQLite application ID %#x does not identify an ncsync repository", applicationID)
 	}
 	var schemaObjectCount int
-	if err := connection.QueryRowContext(ctx, `SELECT count(*) FROM sqlite_schema WHERE name NOT LIKE 'sqlite_%'`).Scan(&schemaObjectCount); err != nil {
+	if err := connection.QueryRowContext(ctx, `SELECT count(*) FROM sqlite_schema WHERE name NOT GLOB 'sqlite_*'`).Scan(&schemaObjectCount); err != nil {
 		return fmt.Errorf("inspect SQLite repository schema: %w", err)
 	}
 	if schemaVersion == 0 {
 		if applicationID != 0 || schemaObjectCount != 0 {
 			return errors.New("unversioned non-empty SQLite state is not rewritten")
-		}
-		if err := execOne(ctx, connection, "PRAGMA auto_vacuum=INCREMENTAL", "enable incremental SQLite page reclamation"); err != nil {
-			return err
-		}
-		if err := createSchema(ctx, connection, identity); err != nil {
-			return err
 		}
 	} else {
 		if applicationID != repositoryApplicationID {
@@ -452,11 +447,13 @@ func (r *Repository) initialize(ctx context.Context, identity Identity, cacheKiB
 		if err := checkIdentity(ctx, connection, identity); err != nil {
 			return err
 		}
-		if err := checkSchema(ctx, connection); err != nil {
+		if err := checkSchema(ctx, connection, schemaVersion); err != nil {
 			return err
 		}
 	}
 
+	// Establish rollback journaling and full synchronization only after refusing
+	// invalid identities and schemas, and before any schema creation or upgrade.
 	if err := execOne(ctx, connection, "PRAGMA journal_mode=DELETE", "set SQLite rollback journal mode"); err != nil {
 		return err
 	}
@@ -470,6 +467,19 @@ func (r *Repository) initialize(ctx context.Context, identity Identity, cacheKiB
 	var synchronous int
 	if err := connection.QueryRowContext(ctx, "PRAGMA synchronous").Scan(&synchronous); err != nil || synchronous != 2 {
 		return errors.Join(errors.New("SQLite synchronous mode is not FULL"), err)
+	}
+	switch schemaVersion {
+	case 0:
+		if err := execOne(ctx, connection, "PRAGMA auto_vacuum=INCREMENTAL", "enable incremental SQLite page reclamation"); err != nil {
+			return err
+		}
+		if err := createSchema(ctx, connection, identity); err != nil {
+			return err
+		}
+	case legacySchemaVersion:
+		if err := upgradeSchema9To10(ctx, connection); err != nil {
+			return err
+		}
 	}
 	if err := execOne(ctx, connection, "PRAGMA mmap_size=0", "disable SQLite memory mapping"); err != nil {
 		return err
@@ -485,26 +495,15 @@ func createSchema(ctx context.Context, connection *sql.Conn, identity Identity) 
 	if err != nil {
 		return fmt.Errorf("begin state schema transaction: %w", err)
 	}
-	statements := []string{
-		`CREATE TABLE repository_identity (singleton INTEGER PRIMARY KEY CHECK(singleton=1), mirror_id TEXT NOT NULL, source_url TEXT NOT NULL, account TEXT NOT NULL, remote_root TEXT NOT NULL, policy_version INTEGER NOT NULL, policy_generation INTEGER NOT NULL)`,
-		`CREATE TABLE entries (path TEXT PRIMARY KEY, kind INTEGER NOT NULL CHECK(kind IN (1,2)), remote_id TEXT NOT NULL, validator TEXT NOT NULL, remote_size INTEGER NOT NULL CHECK(remote_size>=0), remote_size_known INTEGER NOT NULL CHECK(remote_size_known IN (0,1)), remote_checksum TEXT NOT NULL, encrypted INTEGER NOT NULL CHECK(encrypted IN (0,1)), modified_ns INTEGER NOT NULL, observed_ns INTEGER NOT NULL, owned INTEGER NOT NULL CHECK(owned IN (0,1)), digest BLOB NOT NULL CHECK(length(digest) IN (0,32))) WITHOUT ROWID`,
-		`CREATE TABLE scans (id INTEGER PRIMARY KEY, prefix TEXT NOT NULL, generation INTEGER NOT NULL, state INTEGER NOT NULL CHECK(state IN (0,1)), started_ns INTEGER NOT NULL, completed_ns INTEGER NOT NULL)`,
-		`CREATE INDEX scans_prefix_generation ON scans(prefix,generation,id)`,
-		`CREATE TABLE scan_observations (scan_id INTEGER NOT NULL, path TEXT NOT NULL, kind INTEGER NOT NULL CHECK(kind IN (1,2)), remote_id TEXT NOT NULL, validator TEXT NOT NULL, remote_size INTEGER NOT NULL CHECK(remote_size>=0), remote_size_known INTEGER NOT NULL CHECK(remote_size_known IN (0,1)), remote_checksum TEXT NOT NULL, encrypted INTEGER NOT NULL CHECK(encrypted IN (0,1)), modified_ns INTEGER NOT NULL, observed_ns INTEGER NOT NULL, PRIMARY KEY(scan_id,path)) WITHOUT ROWID`,
-		`CREATE INDEX scan_observations_path ON scan_observations(scan_id,path)`,
-		`CREATE TABLE work (path TEXT PRIMARY KEY, kind INTEGER NOT NULL, state INTEGER NOT NULL, due_ns INTEGER NOT NULL, priority INTEGER NOT NULL, generation INTEGER NOT NULL, attempts INTEGER NOT NULL CHECK(attempts>=0)) WITHOUT ROWID`,
-		`CREATE INDEX work_due_state ON work(state,due_ns,priority,path)`,
-		`CREATE TABLE absence_candidates (path TEXT PRIMARY KEY, scan_id INTEGER NOT NULL, first_seen_ns INTEGER NOT NULL, last_seen_ns INTEGER NOT NULL, observations INTEGER NOT NULL CHECK(observations>=0), policy_generation INTEGER NOT NULL, bulk_hold INTEGER NOT NULL DEFAULT 0 CHECK(bulk_hold IN (0,1)), delete_after_ns INTEGER NOT NULL DEFAULT 0) WITHOUT ROWID`,
-		`CREATE INDEX absence_scan ON absence_candidates(scan_id,path)`,
-		`CREATE TABLE absence_policy (singleton INTEGER PRIMARY KEY CHECK(singleton=1), enabled INTEGER NOT NULL CHECK(enabled IN (0,1)), generation INTEGER NOT NULL CHECK(generation>=0))`,
-		`CREATE TABLE checkpoints (path TEXT PRIMARY KEY, source_identity TEXT NOT NULL, validator TEXT NOT NULL, byte_offset INTEGER NOT NULL CHECK(byte_offset>=0), digest BLOB NOT NULL CHECK(length(digest) IN (0,32)), artifact_ref TEXT NOT NULL, last_progress_ns INTEGER NOT NULL CHECK(last_progress_ns>=0)) WITHOUT ROWID`,
-		`CREATE TABLE intents (id TEXT PRIMARY KEY, version INTEGER NOT NULL, kind INTEGER NOT NULL, path TEXT NOT NULL, state INTEGER NOT NULL, old_identity TEXT NOT NULL, old_digest BLOB NOT NULL CHECK(length(old_digest) IN (0,32)), new_identity TEXT NOT NULL, new_digest BLOB NOT NULL CHECK(length(new_digest) IN (0,32)), created_ns INTEGER NOT NULL) WITHOUT ROWID`,
-		`CREATE INDEX intents_state_created ON intents(state,created_ns,id)`,
-		`CREATE TABLE audit_progress (kind INTEGER PRIMARY KEY CHECK(kind IN (1,2)), cursor TEXT NOT NULL, cursor_valid INTEGER NOT NULL CHECK(cursor_valid IN (0,1)), cycle_started_ns INTEGER NOT NULL, cycle_seen INTEGER NOT NULL CHECK(cycle_seen>=0), cycle_missed INTEGER NOT NULL CHECK(cycle_missed>=0), last_complete_ns INTEGER NOT NULL, last_missed INTEGER NOT NULL CHECK(last_missed>=0))`,
-		`INSERT INTO audit_progress(kind,cursor,cursor_valid,cycle_started_ns,cycle_seen,cycle_missed,last_complete_ns,last_missed) VALUES(1,'',0,0,0,0,0,0),(2,'',0,0,0,0,0,0)`,
-		`CREATE TABLE audit_repairs (path TEXT PRIMARY KEY, detected_ns INTEGER NOT NULL CHECK(detected_ns>=0)) WITHOUT ROWID`,
+	for _, object := range schemaObjects(repositorySchemaVersion) {
+		if _, err := tx.ExecContext(ctx, object.definition); err != nil {
+			return errors.Join(fmt.Errorf("create state schema: %w", err), tx.Rollback())
+		}
 	}
-	for _, statement := range statements {
+	for _, statement := range []string{
+		`INSERT INTO audit_progress(kind,cursor,cursor_valid,cycle_started_ns,cycle_seen,cycle_missed,last_complete_ns,last_missed) VALUES(1,'',0,0,0,0,0,0),(2,'',0,0,0,0,0,0)`,
+		`INSERT INTO reconciliation_success(singleton,last_success_ns) VALUES(1,NULL)`,
+	} {
 		if _, err := tx.ExecContext(ctx, statement); err != nil {
 			return errors.Join(fmt.Errorf("create state schema: %w", err), tx.Rollback())
 		}
@@ -521,6 +520,9 @@ func createSchema(ctx context.Context, connection *sql.Conn, identity Identity) 
 	}
 	if _, err := tx.ExecContext(ctx, fmt.Sprintf("PRAGMA user_version=%d", repositorySchemaVersion)); err != nil {
 		return errors.Join(fmt.Errorf("set SQLite schema version: %w", err), tx.Rollback())
+	}
+	if err := checkSchema(ctx, tx, repositorySchemaVersion); err != nil {
+		return errors.Join(fmt.Errorf("validate newly created state schema: %w", err), tx.Rollback())
 	}
 	if err := tx.Commit(); err != nil {
 		return fmt.Errorf("commit state schema transaction: %w", err)
@@ -541,37 +543,93 @@ func checkIdentity(ctx context.Context, connection *sql.Conn, expected Identity)
 	return nil
 }
 
-func checkSchema(ctx context.Context, connection *sql.Conn) error {
-	var tableCount, indexCount int
-	if _, err := connection.ExecContext(ctx, `SELECT last_progress_ns FROM checkpoints LIMIT 0`); err != nil {
-		return fmt.Errorf("verify durable checkpoint progress timestamp: %w", err)
+type schemaQueryer interface {
+	ExecContext(context.Context, string, ...any) (sql.Result, error)
+	QueryContext(context.Context, string, ...any) (*sql.Rows, error)
+	QueryRowContext(context.Context, string, ...any) *sql.Row
+}
+
+func checkSchema(ctx context.Context, connection schemaQueryer, version int) error {
+	if version != repositorySchemaVersion && version != legacySchemaVersion {
+		return fmt.Errorf("cannot validate unsupported repository schema %d", version)
 	}
-	if err := connection.QueryRowContext(ctx, `SELECT count(*) FROM sqlite_schema WHERE type='table' AND name IN ('repository_identity','entries','scans','scan_observations','work','absence_candidates','absence_policy','checkpoints','intents','audit_progress','audit_repairs')`).Scan(&tableCount); err != nil {
-		return fmt.Errorf("verify state repository tables: %w", err)
+	expected := make(map[string]repositorySchemaObject)
+	for _, object := range schemaObjects(version) {
+		expected[object.name] = object
 	}
-	if err := connection.QueryRowContext(ctx, `SELECT count(*) FROM sqlite_schema WHERE type='index' AND name IN ('scans_prefix_generation','scan_observations_path','work_due_state','absence_scan','intents_state_created')`).Scan(&indexCount); err != nil {
-		return fmt.Errorf("verify state repository indexes: %w", err)
+	rows, err := connection.QueryContext(ctx, `SELECT type,name,tbl_name,sql FROM sqlite_schema WHERE name NOT GLOB 'sqlite_*'`)
+	if err != nil {
+		return fmt.Errorf("inspect state repository definitions: %w", err)
 	}
-	if tableCount != 11 || indexCount != 5 {
-		return errors.New("state repository schema is incomplete")
+	for rows.Next() {
+		var kind, name, table, definition string
+		if err := rows.Scan(&kind, &name, &table, &definition); err != nil {
+			return errors.Join(fmt.Errorf("read state repository definition: %w", err), rows.Close())
+		}
+		object, ok := expected[name]
+		expectedKind := "table"
+		if object.name != object.table {
+			expectedKind = "index"
+		}
+		if !ok || kind != expectedKind || table != object.table || definition != object.definition {
+			return errors.Join(fmt.Errorf("state repository object %s has an unsupported definition", name), rows.Close())
+		}
+		delete(expected, name)
 	}
-	if _, err := connection.ExecContext(ctx, `SELECT kind,cursor,cursor_valid,cycle_started_ns,cycle_seen,cycle_missed,last_complete_ns,last_missed FROM audit_progress LIMIT 0`); err != nil {
-		return fmt.Errorf("verify durable audit progress table: %w", err)
+	if err := errors.Join(rows.Err(), rows.Close()); err != nil {
+		return fmt.Errorf("finish inspecting state repository definitions: %w", err)
 	}
-	if _, err := connection.ExecContext(ctx, `SELECT path,detected_ns FROM audit_repairs LIMIT 0`); err != nil {
-		return fmt.Errorf("verify pending audit repairs table: %w", err)
+	if len(expected) != 0 {
+		return errors.New("state repository schema has missing objects")
 	}
-	if _, err := connection.ExecContext(ctx, `SELECT path,kind,remote_id,validator,remote_size,remote_size_known,remote_checksum,encrypted,modified_ns,observed_ns,owned,digest FROM entries LIMIT 0`); err != nil {
-		return fmt.Errorf("verify state entry columns: %w", err)
+	if version == repositorySchemaVersion {
+		if _, err := connection.ExecContext(ctx, `SELECT singleton,last_success_ns FROM reconciliation_success LIMIT 0`); err != nil {
+			return fmt.Errorf("verify reconciliation success table: %w", err)
+		}
+		var count int
+		if err := connection.QueryRowContext(ctx, `SELECT count(*) FROM reconciliation_success`).Scan(&count); err != nil {
+			return fmt.Errorf("verify reconciliation success row: %w", err)
+		}
+		if count != 1 {
+			return errors.New("reconciliation success singleton is missing or duplicated")
+		}
+		var singleton int
+		var timestamp any
+		if err := connection.QueryRowContext(ctx, `SELECT singleton,last_success_ns FROM reconciliation_success`).Scan(&singleton, &timestamp); err != nil {
+			return fmt.Errorf("read reconciliation success singleton: %w", err)
+		}
+		if singleton != 1 {
+			return errors.New("reconciliation success singleton is invalid")
+		}
+		if timestamp != nil {
+			value, ok := timestamp.(int64)
+			if !ok || value <= 0 {
+				return errors.New("reconciliation success timestamp is malformed")
+			}
+		}
 	}
-	if _, err := connection.ExecContext(ctx, `SELECT bulk_hold,delete_after_ns FROM absence_candidates LIMIT 0`); err != nil {
-		return fmt.Errorf("verify absence candidate hold columns: %w", err)
+	return nil
+}
+
+func upgradeSchema9To10(ctx context.Context, connection *sql.Conn) error {
+	tx, err := connection.BeginTx(ctx, nil)
+	if err != nil {
+		return fmt.Errorf("begin state schema 9-to-10 upgrade: %w", err)
 	}
-	if _, err := connection.ExecContext(ctx, `SELECT enabled,generation FROM absence_policy LIMIT 0`); err != nil {
-		return fmt.Errorf("verify absence policy table: %w", err)
+	if _, err := tx.ExecContext(ctx, reconciliationSuccessDDL); err != nil {
+		return errors.Join(fmt.Errorf("add reconciliation success table: %w", err), tx.Rollback())
 	}
-	if _, err := connection.ExecContext(ctx, `SELECT encrypted FROM scan_observations LIMIT 0`); err != nil {
-		return fmt.Errorf("verify encrypted-scan metadata: %w", err)
+	if _, err := tx.ExecContext(ctx, `INSERT INTO reconciliation_success(singleton,last_success_ns) VALUES(1,NULL)`); err != nil {
+		return errors.Join(fmt.Errorf("initialize reconciliation success singleton: %w", err), tx.Rollback())
+	}
+	if _, err := tx.ExecContext(ctx, fmt.Sprintf("PRAGMA user_version=%d", repositorySchemaVersion)); err != nil {
+		return errors.Join(fmt.Errorf("advance SQLite schema version: %w", err), tx.Rollback())
+	}
+	if err := checkSchema(ctx, tx, repositorySchemaVersion); err != nil {
+		return errors.Join(fmt.Errorf("validate upgraded state schema before commit: %w", err), tx.Rollback())
+	}
+	if err := tx.Commit(); err != nil {
+		return fmt.Errorf("commit state schema 9-to-10 upgrade: %w", err)
 	}
 	return nil
 }

@@ -45,8 +45,12 @@ def _path_variants(path: str) -> set[str]:
         variants.add(path.replace("\\", "/"))
         variants.add(path.replace("\\", "\\\\"))
     else:
-        variants.add(path.replace(" ", "\\ "))
-        variants.add(path.replace("/", "\\/"))
+        # Tools may print the physical checkout while the caller used an alias
+        # (notably macOS /var versus /private/var, or a symlinked worktree).
+        for candidate in {path, os.path.realpath(path)}:
+            variants.add(candidate)
+            variants.add(candidate.replace(" ", "\\ "))
+            variants.add(candidate.replace("/", "\\/"))
     return {variant.rstrip("/\\") or variant for variant in variants}
 
 

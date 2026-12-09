@@ -22,6 +22,17 @@ def windows_home(username="fixture-user"):
 
 
 class WorkflowPathsTests(unittest.TestCase):
+    def test_physical_checkout_and_symlink_alias_are_both_portable(self):
+        with tempfile.TemporaryDirectory(prefix="checkout alias ") as directory:
+            root = Path(directory) / "physical"
+            root.mkdir()
+            alias = Path(directory) / "alias"
+            alias.symlink_to(root, target_is_directory=True)
+            physical = str(root.resolve()) + "/file"
+            home = posix_home("safe", "fixture-home")
+            self.assertTrue(workflow_paths.contains_private_path(physical, str(alias), home))
+            self.assertEqual(workflow_paths.normalize_paths(physical, str(alias), home), "./file")
+
     def test_checkout_and_personal_home_normalize_with_spaces(self):
         with tempfile.TemporaryDirectory(prefix="checkout with spaces ") as directory:
             root = Path(directory) / "work tree"

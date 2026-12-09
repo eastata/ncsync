@@ -10,7 +10,7 @@ operations:
   apply:
     guidance:
       - Do not implement a change without a current APPROVED self-review.
-      - Use the ops-apply skill in the primary session and fresh Luna ops-task workers; follow the bounded persistent execution protocol in openspec/specs/workflow/spec.md.
+      - Use ops-apply in the primary session and small inexpensive ops-task workers with compact task packets; fresh workers are normal and bounded same-child corrections are allowed.
       - Respect CLI apply state and initial lifecycle actions; do not reset execution budgets on resume or change approved acceptance to make implementation fit.
   archive:
     guidance:

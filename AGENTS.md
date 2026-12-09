@@ -6,7 +6,8 @@
 - OpenSpec is inactive by default. Do not load its skills, read its specs as
   instructions, run its CLI/helpers, or apply its workflow automatically.
 - Activate only when the user selects the `openspec` primary agent, or in its
-  authorized `ops-task` children. The selected `openspec` agent must complete
+  authorized `ops-task` children (compact worker instructions, not the supervisor
+  bootstrap). The selected `openspec` agent must complete
   `ops-context` before any reply, even a greeting. `ops-*` skills are not entry points from
   Build or other primary agents; ask the user to select `openspec` instead.
   Merely mentioning OpenSpec, editing its tooling, or requesting ordinary
