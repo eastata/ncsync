@@ -1,0 +1,11 @@
+environment=host; invocation=make lint
+go run github.com/golangci/golangci-lint/v2/cmd/golangci-lint@v2.15.0 run ./...
+cmd/ncsync/reconciliation_serve_test.go:643:28: Error return value of `response.Body.Close` is not checked (errcheck)
+		defer response.Body.Close()
+		                         ^
+1 issues:
+* errcheck: 1
+exit status 1
+Error: exit status 1
+exit status 1
+make: *** [lint] Error 1

@@ -1,0 +1,9 @@
+environment=host; invocation=go test -race ./internal/state -run '^TestReconciliationSuccess(Store|RepairOrdering|FailureReopen)$'
+--- FAIL: TestReconciliationSuccessStore (2.43s)
+    --- FAIL: TestReconciliationSuccessStore/cancellation_during_update_rolls_back_before_commit (0.11s)
+        reconciliation_success_test.go:189: vfs: file system is in use: closing VFS vfs4f with 2 file(s) still open
+FAIL
+FAIL	ncsync/internal/state	3.088s
+FAIL
+Error: exit status 1
+exit status 1

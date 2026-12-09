@@ -1,0 +1,73 @@
+Planning-only diagnostic; not approved acceptance evidence. Read-only source; pinned Linux ARM64 image; go test -race -v -count=1 -timeout=20s ./cmd/ncsync -run ^TestReconciliationSuccessStorage$
+go: downloading golang.org/x/text v0.44.0
+go: downloading github.com/gorilla/websocket v1.5.3
+go: downloading golang.org/x/sys v0.49.0
+go: downloading golang.org/x/sync v0.25.0
+go: downloading golang.org/x/time v0.12.0
+go: downloading modernc.org/sqlite v1.64.0
+go: downloading modernc.org/libc v1.80.1
+go: downloading modernc.org/memory v1.12.1
+go: downloading github.com/dustin/go-humanize v1.1.0
+go: downloading modernc.org/mathutil v1.7.1
+go: downloading github.com/google/uuid v1.6.0
+go: downloading github.com/remyoudompheng/bigfft v0.0.0-20230129092748-24d4a6f8daec
+=== RUN   TestReconciliationSuccessStorage
+2026/12/09 08:15:49 httptest.Server blocked in Close after 5 seconds, waiting for connections:
+  *net.TCPConn 0xc0001022b8 127.0.0.1:39506 in state active
+panic: test timed out after 20s
+	running tests:
+		TestReconciliationSuccessStorage (20s)
+
+goroutine 247 [running]:
+testing.(*M).startAlarm.func1()
+	/usr/local/go/src/testing/testing.go:2961 +0x490
+created by time.goFunc
+	/usr/local/go/src/time/sleep.go:182 +0x44
+
+goroutine 1 [chan receive]:
+testing.(*T).Run(0xc00017c248, {0xc417ff, 0x20}, 0x13f3060)
+	/usr/local/go/src/testing/testing.go:2268 +0x7dc
+testing.runTests.func1(0xc00017c248)
+	/usr/local/go/src/testing/testing.go:2744 +0x78
+testing.tRunner(0xc00017c248, 0xc00018fa28)
+	/usr/local/go/src/testing/testing.go:2195 +0x168
+testing.runTests({0xc30fe0, 0x6}, {0xc36a00, 0x11}, 0xc000130180, {0x148cff8, 0x10, 0x10}, {0x0?, 0xc00013e628?, ...})
+	/usr/local/go/src/testing/testing.go:2742 +0x7a4
+testing.(*M).Run(0xc00011e820)
+	/usr/local/go/src/testing/testing.go:2602 +0xb3c
+main.main()
+	_testmain.go:76 +0x104
+
+goroutine 21 [sync.WaitGroup.Wait]:
+sync.runtime_SemacquireWaitGroup(0x0?, 0x0?)
+	/usr/local/go/src/runtime/sema.go:114 +0x38
+sync.(*WaitGroup).Wait(0xc0002d02f0)
+	/usr/local/go/src/sync/waitgroup.go:206 +0xb8
+net/http/httptest.(*Server).Close(0xc0002d0280)
+	/usr/local/go/src/net/http/httptest/server.go:524 +0x340
+testing.(*common).Cleanup.func1()
+	/usr/local/go/src/testing/testing.go:1462 +0x128
+testing.(*common).runCleanup(0xc00017c488, 0x0)
+	/usr/local/go/src/testing/testing.go:1822 +0x170
+testing.tRunner.func2()
+	/usr/local/go/src/testing/testing.go:2189 +0x4c
+testing.tRunner(0xc00017c488, 0x13f3060)
+	/usr/local/go/src/testing/testing.go:2201 +0x190
+created by testing.(*T).Run in goroutine 1
+	/usr/local/go/src/testing/testing.go:2260 +0x7c0
+
+goroutine 24 [chan receive]:
+ncsync/cmd/ncsync.TestReconciliationSuccessStorage.func3({0x13f1138, 0xc0002b4000}, 0xc000000640)
+	/workspace/cmd/ncsync/reconciliation_linux_test.go:75 +0xf4
+net/http.HandlerFunc.ServeHTTP(0xc0002b7360, {0x13f1138, 0xc0002b4000}, 0xc000000640)
+	/usr/local/go/src/net/http/server.go:2362 +0x4c
+net/http.serverHandler.ServeHTTP({0xc000195450?}, {0x13f1138, 0xc0002b4000}, 0xc000000640)
+	/usr/local/go/src/net/http/server.go:3440 +0x26c
+net/http.(*conn).serve(0xc00012c6c0, {0x13f1678, 0xc000210120})
+	/usr/local/go/src/net/http/server.go:2161 +0xa88
+created by net/http.(*Server).Serve in goroutine 41
+	/usr/local/go/src/net/http/server.go:3608 +0x658
+FAIL	ncsync/cmd/ncsync	20.028s
+FAIL
+
+diagnostic_exit=1

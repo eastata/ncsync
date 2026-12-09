@@ -1,0 +1,449 @@
+{
+  "decision": "COMPLETED",
+  "inputs": [
+    "current approved proposal/design/delta specs/task contracts",
+    "preserved v2 journal and audited execution_order",
+    "retained implementation and external workflow repairs"
+  ],
+  "actions": [
+    "resumed without resetting 23 historical attempts; completed through 35 total attempts",
+    "delegated T13-T16 and narrow Linux/Compose/docs tasks to configured ops-task workers with bounded scoped corrections",
+    "semantically inspected actual implementation and assertions; re-reviewed T07/T08 only after corrective tasks",
+    "reconciled canonical guides with implemented behavior",
+    "ran all 22 unique approved focused/final commands on final source and current recorded environment; inspected retained output",
+    "preserved failures including lint findings, fixture mismatch and Docker Hub TLS timeout; explicitly acquired Dockerfile frontend prerequisite, refreshed image environment identity and renewed all final checks",
+    "verified authoritative execution report, native status and strict OpenSpec validation"
+  ],
+  "outputs": [
+    "fenced nullable success-age publication with permanent uncertain-session latch and checked replacement reload",
+    "real VFS ambiguity, deterministic concurrent live-status/session recovery, Linux cancellation/restart and Compose assertions",
+    "reconciled documentation",
+    "all 17 active tasks accepted and checked; 35 attempts retained",
+    "current final-tree check logs and execution report"
+  ],
+  "lifecycle": {
+    "before": "Initial apply instructions returned no lifecycle.before actions; none executed or repeated.",
+    "completed": "Initial apply instructions returned no lifecycle.completed actions; none required. All accepted tasks, final checks, execution report and native strict validation verified."
+  },
+  "verification_limitations": [
+    "Host focused commands do not establish Linux coverage; required Linux storage and full Go suites actually ran in pinned local Linux ARM64 containers.",
+    "Subprocess-only crash helper is intentionally skipped in ordinary parent test discovery; dedicated upgrade recovery exercises its child path. internal/volume has no direct test files; guarded operations are exercised by Linux cmd tests.",
+    "Linux logs include benign No such container cleanup messages after Docker --rm already removed successfully exited test containers; command exit0 and successful package outputs inspected.",
+    "No physical power-loss, target-device, systemd/host-boot, performance/soak or browser validation is claimed; no presentation/interaction changes."
+  ],
+  "workflow_usage_snapshot": {
+    "measured_at": 1796808225611.1228,
+    "known_session_total_cost": 3.62525034,
+    "total_attempts": 35,
+    "initial_preserved_attempts": 23,
+    "note": "Tool-reported deduplicated known primary/phase/child session snapshot includes bootstrap, earlier sessions, retries/check supervision and possibly unrelated primary work; excludes later/unrecorded usage, not measured savings. Per-session token telemetry available through execution usage; human effort not measured."
+  },
+  "unresolved_issues": [],
+  "change": "add-reconciliation-age-metric",
+  "phase": "apply",
+  "session_id": "ses_da6000f79ffej2RPO099lY7a0k",
+  "agent": "openspec",
+  "model": "openai/gpt-6.1-sol-flex",
+  "plan_fingerprint": "1b5752fc2b5f081471dfbdd594b12c9862ee76800c9f143bcc65b9a3d7623641",
+  "next_phase": "archive",
+  "tree_hash": "acb2b89cbdff77f9b1a30bc58a353e9dbd838cff98fdab468d6d07fc2a70f0b5",
+  "validations": [
+    {
+      "command": "go test -race -count=1 -timeout=30s ./cmd/ncsync -run '^TestReconciliationSuccessStorage$'",
+      "environment": "linux",
+      "environment_key": "darwin-arm64; Go 1.27.4; Makefile lint v2.15.0; local Docker 27.5.1 Linux ARM64 golang:1.27.4 image sha256:6c84d962396dfb090cedb41e7ec9e9f979888641bb159a317a2bcb11c4f99bd5; docs image sha256:9964cb159c2c423444985a7ee546f7817ddede8126ef64f188feee5dd02a9cb4; disposable fixtures; no existing application service; explicitly provisioned Dockerfile frontend docker/dockerfile@sha256:572cebbc2b15e6f84c077742952674889cb63cd5e9b80abdffcbe587b6f19183 after registry TLS timeout; registry acquisition succeeded",
+      "invocation": "docker run --rm --name ncsync-check-72730-1796808063691821000 --platform linux/arm64 -v \"$PWD:/workspace:ro\" -w /workspace -e GOCACHE=/tmp/ncsync-gocache -e GOMODCACHE=/tmp/ncsync-gomodcache golang:1.27.4 go test -race -count=1 -timeout=30s ./cmd/ncsync -run '^TestReconciliationSuccessStorage$'",
+      "result": "PASS",
+      "detail": "exit 0",
+      "tree_hash": "acb2b89cbdff77f9b1a30bc58a353e9dbd838cff98fdab468d6d07fc2a70f0b5",
+      "started_at": 1796808063578.114,
+      "finished_at": 1796808084713.564,
+      "log": "checks/0137-1796808084712875000.log",
+      "log_hash": "e32931af0b7b7fdf0d8405f8dcbdc8db727b0831450d50bf0b4282bc411e7719",
+      "source_mutated": false
+    },
+    {
+      "command": "go test -race -count=3 -timeout=30s ./cmd/ncsync -run '^TestReconciliationSuccessLiveUncertainty$'",
+      "environment": "host",
+      "environment_key": "darwin-arm64; Go 1.27.4; Makefile lint v2.15.0; local Docker 27.5.1 Linux ARM64 golang:1.27.4 image sha256:6c84d962396dfb090cedb41e7ec9e9f979888641bb159a317a2bcb11c4f99bd5; docs image sha256:9964cb159c2c423444985a7ee546f7817ddede8126ef64f188feee5dd02a9cb4; disposable fixtures; no existing application service; explicitly provisioned Dockerfile frontend docker/dockerfile@sha256:572cebbc2b15e6f84c077742952674889cb63cd5e9b80abdffcbe587b6f19183 after registry TLS timeout; registry acquisition succeeded",
+      "invocation": "go test -race -count=3 -timeout=30s ./cmd/ncsync -run '^TestReconciliationSuccessLiveUncertainty$'",
+      "result": "PASS",
+      "detail": "exit 0",
+      "tree_hash": "acb2b89cbdff77f9b1a30bc58a353e9dbd838cff98fdab468d6d07fc2a70f0b5",
+      "started_at": 1796808087472.848,
+      "finished_at": 1796808089248.97,
+      "log": "checks/0140-1796808089248588000.log",
+      "log_hash": "70471b009ccdb98ee3a9b6d8e2b13f962b6bef5db5fdfb9cd39e791283060f3a",
+      "source_mutated": false
+    },
+    {
+      "command": "go test -race -count=3 -timeout=30s ./cmd/ncsync -run '^TestReconciliationSuccessSessionReload$'",
+      "environment": "host",
+      "environment_key": "darwin-arm64; Go 1.27.4; Makefile lint v2.15.0; local Docker 27.5.1 Linux ARM64 golang:1.27.4 image sha256:6c84d962396dfb090cedb41e7ec9e9f979888641bb159a317a2bcb11c4f99bd5; docs image sha256:9964cb159c2c423444985a7ee546f7817ddede8126ef64f188feee5dd02a9cb4; disposable fixtures; no existing application service; explicitly provisioned Dockerfile frontend docker/dockerfile@sha256:572cebbc2b15e6f84c077742952674889cb63cd5e9b80abdffcbe587b6f19183 after registry TLS timeout; registry acquisition succeeded",
+      "invocation": "go test -race -count=3 -timeout=30s ./cmd/ncsync -run '^TestReconciliationSuccessSessionReload$'",
+      "result": "PASS",
+      "detail": "exit 0",
+      "tree_hash": "acb2b89cbdff77f9b1a30bc58a353e9dbd838cff98fdab468d6d07fc2a70f0b5",
+      "started_at": 1796808089380.8708,
+      "finished_at": 1796808091011.859,
+      "log": "checks/0141-1796808091011547000.log",
+      "log_hash": "777ebaa763c0a83bac63b161a720964ebb5d9ba708eb1dca5b3018860a719b2f",
+      "source_mutated": false
+    },
+    {
+      "command": "go test -race -count=3 -timeout=30s ./cmd/ncsync -run '^TestReconciliationSuccessStorageCancellation$'",
+      "environment": "linux",
+      "environment_key": "darwin-arm64; Go 1.27.4; Makefile lint v2.15.0; local Docker 27.5.1 Linux ARM64 golang:1.27.4 image sha256:6c84d962396dfb090cedb41e7ec9e9f979888641bb159a317a2bcb11c4f99bd5; docs image sha256:9964cb159c2c423444985a7ee546f7817ddede8126ef64f188feee5dd02a9cb4; disposable fixtures; no existing application service; explicitly provisioned Dockerfile frontend docker/dockerfile@sha256:572cebbc2b15e6f84c077742952674889cb63cd5e9b80abdffcbe587b6f19183 after registry TLS timeout; registry acquisition succeeded",
+      "invocation": "docker run --rm --name ncsync-check-72718-1796808040512813000 --platform linux/arm64 -v \"$PWD:/workspace:ro\" -w /workspace -e GOCACHE=/tmp/ncsync-gocache -e GOMODCACHE=/tmp/ncsync-gomodcache golang:1.27.4 go test -race -count=3 -timeout=30s ./cmd/ncsync -run '^TestReconciliationSuccessStorageCancellation$'",
+      "result": "PASS",
+      "detail": "exit 0",
+      "tree_hash": "acb2b89cbdff77f9b1a30bc58a353e9dbd838cff98fdab468d6d07fc2a70f0b5",
+      "started_at": 1796808040398.725,
+      "finished_at": 1796808063441.969,
+      "log": "checks/0136-1796808063441627000.log",
+      "log_hash": "428e59149628896c82bce282ad06a2fb0474f1ba3b0b1daaf19224f05e222c84",
+      "source_mutated": false
+    },
+    {
+      "command": "go test -race -count=3 -timeout=30s ./internal/state -run '^TestReconciliationSuccessUncertainCommit$'",
+      "environment": "host",
+      "environment_key": "darwin-arm64; Go 1.27.4; Makefile lint v2.15.0; local Docker 27.5.1 Linux ARM64 golang:1.27.4 image sha256:6c84d962396dfb090cedb41e7ec9e9f979888641bb159a317a2bcb11c4f99bd5; docs image sha256:9964cb159c2c423444985a7ee546f7817ddede8126ef64f188feee5dd02a9cb4; disposable fixtures; no existing application service; explicitly provisioned Dockerfile frontend docker/dockerfile@sha256:572cebbc2b15e6f84c077742952674889cb63cd5e9b80abdffcbe587b6f19183 after registry TLS timeout; registry acquisition succeeded",
+      "invocation": "go test -race -count=3 -timeout=30s ./internal/state -run '^TestReconciliationSuccessUncertainCommit$'",
+      "result": "PASS",
+      "detail": "exit 0",
+      "tree_hash": "acb2b89cbdff77f9b1a30bc58a353e9dbd838cff98fdab468d6d07fc2a70f0b5",
+      "started_at": 1796808084850.3418,
+      "finished_at": 1796808087020.559,
+      "log": "checks/0138-1796808087020210000.log",
+      "log_hash": "b1597cf2d930da63438106ef49200e3a47d785189c2ae15da5f1abfb3cee0578",
+      "source_mutated": false
+    },
+    {
+      "command": "go test -race ./...",
+      "environment": "linux",
+      "environment_key": "darwin-arm64; Go 1.27.4; Makefile lint v2.15.0; local Docker 27.5.1 Linux ARM64 golang:1.27.4 image sha256:6c84d962396dfb090cedb41e7ec9e9f979888641bb159a317a2bcb11c4f99bd5; docs image sha256:9964cb159c2c423444985a7ee546f7817ddede8126ef64f188feee5dd02a9cb4; disposable fixtures; no existing application service; explicitly provisioned Dockerfile frontend docker/dockerfile@sha256:572cebbc2b15e6f84c077742952674889cb63cd5e9b80abdffcbe587b6f19183 after registry TLS timeout; registry acquisition succeeded",
+      "invocation": "docker run --rm --name ncsync-check-73176-1796808145191473000 --platform linux/arm64 -v \"$PWD:/workspace:ro\" -w /workspace -e GOCACHE=/tmp/ncsync-gocache -e GOMODCACHE=/tmp/ncsync-gomodcache golang:1.27.4 go test -race ./...",
+      "result": "PASS",
+      "detail": "exit 0",
+      "tree_hash": "acb2b89cbdff77f9b1a30bc58a353e9dbd838cff98fdab468d6d07fc2a70f0b5",
+      "started_at": 1796808145079.138,
+      "finished_at": 1796808179082.552,
+      "log": "checks/0145-1796808179082066000.log",
+      "log_hash": "9d2f2b7bc723d2562cfa3dd628fb3fb313e1598f0bae592255406f00e77303ca",
+      "source_mutated": false
+    },
+    {
+      "command": "go test -race ./cmd/ncsync -run '^(TestReconciliationSuccessServe|TestSchedulerRetriesWithoutPush|TestSchedulerReturnsStorageRecovery)$'",
+      "environment": "host",
+      "environment_key": "darwin-arm64; Go 1.27.4; Makefile lint v2.15.0; local Docker 27.5.1 Linux ARM64 golang:1.27.4 image sha256:6c84d962396dfb090cedb41e7ec9e9f979888641bb159a317a2bcb11c4f99bd5; docs image sha256:9964cb159c2c423444985a7ee546f7817ddede8126ef64f188feee5dd02a9cb4; disposable fixtures; no existing application service; explicitly provisioned Dockerfile frontend docker/dockerfile@sha256:572cebbc2b15e6f84c077742952674889cb63cd5e9b80abdffcbe587b6f19183 after registry TLS timeout; registry acquisition succeeded",
+      "invocation": "go test -race ./cmd/ncsync -run '^(TestReconciliationSuccessServe|TestSchedulerRetriesWithoutPush|TestSchedulerReturnsStorageRecovery)$'",
+      "result": "PASS",
+      "detail": "exit 0",
+      "tree_hash": "acb2b89cbdff77f9b1a30bc58a353e9dbd838cff98fdab468d6d07fc2a70f0b5",
+      "started_at": 1796808015832.2507,
+      "finished_at": 1796808016045.378,
+      "log": "checks/0133-1796808016045079000.log",
+      "log_hash": "41f14bc54c6851d1511531382599f8c65bcae94f43c15982bd405de81833c7a1",
+      "source_mutated": false
+    },
+    {
+      "command": "go test -race ./cmd/ncsync -run '^TestReconciliationSuccess(Pass|Age)$'",
+      "environment": "host",
+      "environment_key": "darwin-arm64; Go 1.27.4; Makefile lint v2.15.0; local Docker 27.5.1 Linux ARM64 golang:1.27.4 image sha256:6c84d962396dfb090cedb41e7ec9e9f979888641bb159a317a2bcb11c4f99bd5; docs image sha256:9964cb159c2c423444985a7ee546f7817ddede8126ef64f188feee5dd02a9cb4; disposable fixtures; no existing application service; explicitly provisioned Dockerfile frontend docker/dockerfile@sha256:572cebbc2b15e6f84c077742952674889cb63cd5e9b80abdffcbe587b6f19183 after registry TLS timeout; registry acquisition succeeded",
+      "invocation": "go test -race ./cmd/ncsync -run '^TestReconciliationSuccess(Pass|Age)$'",
+      "result": "PASS",
+      "detail": "exit 0",
+      "tree_hash": "acb2b89cbdff77f9b1a30bc58a353e9dbd838cff98fdab468d6d07fc2a70f0b5",
+      "started_at": 1796808015172.201,
+      "finished_at": 1796808015378.417,
+      "log": "checks/0131-1796808015378119000.log",
+      "log_hash": "ce9fd22f423a8e62e4e75cc033b91bc7fc5dd0cdff0f44e1ac0ab9d218626be7",
+      "source_mutated": false
+    },
+    {
+      "command": "go test -race ./cmd/ncsync -run '^TestReconciliationSuccessOnce$'",
+      "environment": "host",
+      "environment_key": "darwin-arm64; Go 1.27.4; Makefile lint v2.15.0; local Docker 27.5.1 Linux ARM64 golang:1.27.4 image sha256:6c84d962396dfb090cedb41e7ec9e9f979888641bb159a317a2bcb11c4f99bd5; docs image sha256:9964cb159c2c423444985a7ee546f7817ddede8126ef64f188feee5dd02a9cb4; disposable fixtures; no existing application service; explicitly provisioned Dockerfile frontend docker/dockerfile@sha256:572cebbc2b15e6f84c077742952674889cb63cd5e9b80abdffcbe587b6f19183 after registry TLS timeout; registry acquisition succeeded",
+      "invocation": "go test -race ./cmd/ncsync -run '^TestReconciliationSuccessOnce$'",
+      "result": "PASS",
+      "detail": "exit 0",
+      "tree_hash": "acb2b89cbdff77f9b1a30bc58a353e9dbd838cff98fdab468d6d07fc2a70f0b5",
+      "started_at": 1796808015498.471,
+      "finished_at": 1796808015711.9941,
+      "log": "checks/0132-1796808015711706000.log",
+      "log_hash": "f34a4c4b065523c6b8615bd9aacdf3fedfbe361af5131e0d644c56135a25f1a2",
+      "source_mutated": false
+    },
+    {
+      "command": "go test -race ./cmd/ncsync -run '^TestReconciliationSuccessPublicationFence$'",
+      "environment": "host",
+      "environment_key": "darwin-arm64; Go 1.27.4; Makefile lint v2.15.0; local Docker 27.5.1 Linux ARM64 golang:1.27.4 image sha256:6c84d962396dfb090cedb41e7ec9e9f979888641bb159a317a2bcb11c4f99bd5; docs image sha256:9964cb159c2c423444985a7ee546f7817ddede8126ef64f188feee5dd02a9cb4; disposable fixtures; no existing application service; explicitly provisioned Dockerfile frontend docker/dockerfile@sha256:572cebbc2b15e6f84c077742952674889cb63cd5e9b80abdffcbe587b6f19183 after registry TLS timeout; registry acquisition succeeded",
+      "invocation": "go test -race ./cmd/ncsync -run '^TestReconciliationSuccessPublicationFence$'",
+      "result": "PASS",
+      "detail": "exit 0",
+      "tree_hash": "acb2b89cbdff77f9b1a30bc58a353e9dbd838cff98fdab468d6d07fc2a70f0b5",
+      "started_at": 1796808087148.47,
+      "finished_at": 1796808087348.499,
+      "log": "checks/0139-1796808087348218000.log",
+      "log_hash": "ef67494f9f9ac76336d025107b2f178debe5819c627ce4690d1ffb0414befb78",
+      "source_mutated": false
+    },
+    {
+      "command": "go test -race ./cmd/ncsync -run '^TestReconciliationSuccessStatus$'",
+      "environment": "host",
+      "environment_key": "darwin-arm64; Go 1.27.4; Makefile lint v2.15.0; local Docker 27.5.1 Linux ARM64 golang:1.27.4 image sha256:6c84d962396dfb090cedb41e7ec9e9f979888641bb159a317a2bcb11c4f99bd5; docs image sha256:9964cb159c2c423444985a7ee546f7817ddede8126ef64f188feee5dd02a9cb4; disposable fixtures; no existing application service; explicitly provisioned Dockerfile frontend docker/dockerfile@sha256:572cebbc2b15e6f84c077742952674889cb63cd5e9b80abdffcbe587b6f19183 after registry TLS timeout; registry acquisition succeeded",
+      "invocation": "go test -race ./cmd/ncsync -run '^TestReconciliationSuccessStatus$'",
+      "result": "PASS",
+      "detail": "exit 0",
+      "tree_hash": "acb2b89cbdff77f9b1a30bc58a353e9dbd838cff98fdab468d6d07fc2a70f0b5",
+      "started_at": 1796808016173.121,
+      "finished_at": 1796808016376.512,
+      "log": "checks/0134-1796808016376208000.log",
+      "log_hash": "89eeede423e7a1aee1ebbeb2c2982a38eadc869b3134c40386d16972a5b0e93e",
+      "source_mutated": false
+    },
+    {
+      "command": "go test -race ./cmd/ncsync -run '^TestReconciliationSuccessStorageCompatibility$'",
+      "environment": "linux",
+      "environment_key": "darwin-arm64; Go 1.27.4; Makefile lint v2.15.0; local Docker 27.5.1 Linux ARM64 golang:1.27.4 image sha256:6c84d962396dfb090cedb41e7ec9e9f979888641bb159a317a2bcb11c4f99bd5; docs image sha256:9964cb159c2c423444985a7ee546f7817ddede8126ef64f188feee5dd02a9cb4; disposable fixtures; no existing application service; explicitly provisioned Dockerfile frontend docker/dockerfile@sha256:572cebbc2b15e6f84c077742952674889cb63cd5e9b80abdffcbe587b6f19183 after registry TLS timeout; registry acquisition succeeded",
+      "invocation": "docker run --rm --name ncsync-check-72704-1796808016613157000 --platform linux/arm64 -v \"$PWD:/workspace:ro\" -w /workspace -e GOCACHE=/tmp/ncsync-gocache -e GOMODCACHE=/tmp/ncsync-gomodcache golang:1.27.4 go test -race ./cmd/ncsync -run '^TestReconciliationSuccessStorageCompatibility$'",
+      "result": "PASS",
+      "detail": "exit 0",
+      "tree_hash": "acb2b89cbdff77f9b1a30bc58a353e9dbd838cff98fdab468d6d07fc2a70f0b5",
+      "started_at": 1796808016499.485,
+      "finished_at": 1796808040259.616,
+      "log": "checks/0135-1796808040259297000.log",
+      "log_hash": "c923ecaf864fe8a5575b06435a19793b3f6f0e5744effae2a1999e1dcabccc53",
+      "source_mutated": false
+    },
+    {
+      "command": "go test -race ./cmd/ncsync ./internal/config ./internal/diagnostics",
+      "environment": "linux",
+      "environment_key": "darwin-arm64; Go 1.27.4; Makefile lint v2.15.0; local Docker 27.5.1 Linux ARM64 golang:1.27.4 image sha256:6c84d962396dfb090cedb41e7ec9e9f979888641bb159a317a2bcb11c4f99bd5; docs image sha256:9964cb159c2c423444985a7ee546f7817ddede8126ef64f188feee5dd02a9cb4; disposable fixtures; no existing application service; explicitly provisioned Dockerfile frontend docker/dockerfile@sha256:572cebbc2b15e6f84c077742952674889cb63cd5e9b80abdffcbe587b6f19183 after registry TLS timeout; registry acquisition succeeded",
+      "invocation": "docker run --rm --name ncsync-check-73193-1796808179328252000 --platform linux/arm64 -v \"$PWD:/workspace:ro\" -w /workspace -e GOCACHE=/tmp/ncsync-gocache -e GOMODCACHE=/tmp/ncsync-gomodcache golang:1.27.4 go test -race ./cmd/ncsync ./internal/config ./internal/diagnostics",
+      "result": "PASS",
+      "detail": "exit 0",
+      "tree_hash": "acb2b89cbdff77f9b1a30bc58a353e9dbd838cff98fdab468d6d07fc2a70f0b5",
+      "started_at": 1796808179216.186,
+      "finished_at": 1796808212684.411,
+      "log": "checks/0146-1796808212683999000.log",
+      "log_hash": "ba3c8b7687285e1a5330c09bfc3442a2727d7a3ad3bb63ce7280ef9c361c4f50",
+      "source_mutated": false
+    },
+    {
+      "command": "go test -race ./internal/state -run '^TestReconciliationSchema$'",
+      "environment": "host",
+      "environment_key": "darwin-arm64; Go 1.27.4; Makefile lint v2.15.0; local Docker 27.5.1 Linux ARM64 golang:1.27.4 image sha256:6c84d962396dfb090cedb41e7ec9e9f979888641bb159a317a2bcb11c4f99bd5; docs image sha256:9964cb159c2c423444985a7ee546f7817ddede8126ef64f188feee5dd02a9cb4; disposable fixtures; no existing application service; explicitly provisioned Dockerfile frontend docker/dockerfile@sha256:572cebbc2b15e6f84c077742952674889cb63cd5e9b80abdffcbe587b6f19183 after registry TLS timeout; registry acquisition succeeded",
+      "invocation": "go test -race ./internal/state -run '^TestReconciliationSchema$'",
+      "result": "PASS",
+      "detail": "exit 0",
+      "tree_hash": "acb2b89cbdff77f9b1a30bc58a353e9dbd838cff98fdab468d6d07fc2a70f0b5",
+      "started_at": 1796808013951.9019,
+      "finished_at": 1796808014158.148,
+      "log": "checks/0127-1796808014157901000.log",
+      "log_hash": "d49877b20cf0ed5275247db85d20cbaed60fb20182cf2c34949dfa2fc42f7e97",
+      "source_mutated": false
+    },
+    {
+      "command": "go test -race ./internal/state -run '^TestReconciliationSuccess(Store|FailureReopen)$'",
+      "environment": "host",
+      "environment_key": "darwin-arm64; Go 1.27.4; Makefile lint v2.15.0; local Docker 27.5.1 Linux ARM64 golang:1.27.4 image sha256:6c84d962396dfb090cedb41e7ec9e9f979888641bb159a317a2bcb11c4f99bd5; docs image sha256:9964cb159c2c423444985a7ee546f7817ddede8126ef64f188feee5dd02a9cb4; disposable fixtures; no existing application service; explicitly provisioned Dockerfile frontend docker/dockerfile@sha256:572cebbc2b15e6f84c077742952674889cb63cd5e9b80abdffcbe587b6f19183 after registry TLS timeout; registry acquisition succeeded",
+      "invocation": "go test -race ./internal/state -run '^TestReconciliationSuccess(Store|FailureReopen)$'",
+      "result": "PASS",
+      "detail": "exit 0",
+      "tree_hash": "acb2b89cbdff77f9b1a30bc58a353e9dbd838cff98fdab468d6d07fc2a70f0b5",
+      "started_at": 1796808014550.3308,
+      "finished_at": 1796808014761.0933,
+      "log": "checks/0129-1796808014760795000.log",
+      "log_hash": "adeed5699f758854482cbc1fdcf5dd79af379a8343dfc7d6dbde74fefdfd4c5a",
+      "source_mutated": false
+    },
+    {
+      "command": "go test -race ./internal/state -run '^TestReconciliationSuccessRepairOrdering$'",
+      "environment": "host",
+      "environment_key": "darwin-arm64; Go 1.27.4; Makefile lint v2.15.0; local Docker 27.5.1 Linux ARM64 golang:1.27.4 image sha256:6c84d962396dfb090cedb41e7ec9e9f979888641bb159a317a2bcb11c4f99bd5; docs image sha256:9964cb159c2c423444985a7ee546f7817ddede8126ef64f188feee5dd02a9cb4; disposable fixtures; no existing application service; explicitly provisioned Dockerfile frontend docker/dockerfile@sha256:572cebbc2b15e6f84c077742952674889cb63cd5e9b80abdffcbe587b6f19183 after registry TLS timeout; registry acquisition succeeded",
+      "invocation": "go test -race ./internal/state -run '^TestReconciliationSuccessRepairOrdering$'",
+      "result": "PASS",
+      "detail": "exit 0",
+      "tree_hash": "acb2b89cbdff77f9b1a30bc58a353e9dbd838cff98fdab468d6d07fc2a70f0b5",
+      "started_at": 1796808014894.2668,
+      "finished_at": 1796808015044.0461,
+      "log": "checks/0130-1796808015043759000.log",
+      "log_hash": "be06b86ed164e1bb498200b060461972aaad29a582af80ef116173d68fc34cc5",
+      "source_mutated": false
+    },
+    {
+      "command": "go test -race ./internal/state -run '^TestReconciliationUpgradeRecovery$'",
+      "environment": "host",
+      "environment_key": "darwin-arm64; Go 1.27.4; Makefile lint v2.15.0; local Docker 27.5.1 Linux ARM64 golang:1.27.4 image sha256:6c84d962396dfb090cedb41e7ec9e9f979888641bb159a317a2bcb11c4f99bd5; docs image sha256:9964cb159c2c423444985a7ee546f7817ddede8126ef64f188feee5dd02a9cb4; disposable fixtures; no existing application service; explicitly provisioned Dockerfile frontend docker/dockerfile@sha256:572cebbc2b15e6f84c077742952674889cb63cd5e9b80abdffcbe587b6f19183 after registry TLS timeout; registry acquisition succeeded",
+      "invocation": "go test -race ./internal/state -run '^TestReconciliationUpgradeRecovery$'",
+      "result": "PASS",
+      "detail": "exit 0",
+      "tree_hash": "acb2b89cbdff77f9b1a30bc58a353e9dbd838cff98fdab468d6d07fc2a70f0b5",
+      "started_at": 1796808014283.777,
+      "finished_at": 1796808014429.755,
+      "log": "checks/0128-1796808014429478000.log",
+      "log_hash": "a20f197efc58f2ca0262d91fd62e96a02c949395a35c9615467a637216770722",
+      "source_mutated": false
+    },
+    {
+      "command": "go vet ./...",
+      "environment": "host",
+      "environment_key": "darwin-arm64; Go 1.27.4; Makefile lint v2.15.0; local Docker 27.5.1 Linux ARM64 golang:1.27.4 image sha256:6c84d962396dfb090cedb41e7ec9e9f979888641bb159a317a2bcb11c4f99bd5; docs image sha256:9964cb159c2c423444985a7ee546f7817ddede8126ef64f188feee5dd02a9cb4; disposable fixtures; no existing application service; explicitly provisioned Dockerfile frontend docker/dockerfile@sha256:572cebbc2b15e6f84c077742952674889cb63cd5e9b80abdffcbe587b6f19183 after registry TLS timeout; registry acquisition succeeded",
+      "invocation": "go vet ./...",
+      "result": "PASS",
+      "detail": "exit 0",
+      "tree_hash": "acb2b89cbdff77f9b1a30bc58a353e9dbd838cff98fdab468d6d07fc2a70f0b5",
+      "started_at": 1796808011088.595,
+      "finished_at": 1796808011462.72,
+      "log": "checks/0125-1796808011462437000.log",
+      "log_hash": "8d5ac7785c9c95da33d57cfee1370a05dcd84a9358924f04cdd6eea8c7a0ca59",
+      "source_mutated": false
+    },
+    {
+      "command": "make lint",
+      "environment": "host",
+      "environment_key": "darwin-arm64; Go 1.27.4; Makefile lint v2.15.0; local Docker 27.5.1 Linux ARM64 golang:1.27.4 image sha256:6c84d962396dfb090cedb41e7ec9e9f979888641bb159a317a2bcb11c4f99bd5; docs image sha256:9964cb159c2c423444985a7ee546f7817ddede8126ef64f188feee5dd02a9cb4; disposable fixtures; no existing application service; explicitly provisioned Dockerfile frontend docker/dockerfile@sha256:572cebbc2b15e6f84c077742952674889cb63cd5e9b80abdffcbe587b6f19183 after registry TLS timeout; registry acquisition succeeded",
+      "invocation": "make lint",
+      "result": "PASS",
+      "detail": "exit 0",
+      "tree_hash": "acb2b89cbdff77f9b1a30bc58a353e9dbd838cff98fdab468d6d07fc2a70f0b5",
+      "started_at": 1796808011590.0513,
+      "finished_at": 1796808013817.515,
+      "log": "checks/0126-1796808013817206000.log",
+      "log_hash": "ea9f64bb0ffd2c780bbd77215fd85ebe77a8e99d9ef9d962a70240f42ac5cfa2",
+      "source_mutated": false
+    },
+    {
+      "command": "make workflow-test",
+      "environment": "host",
+      "environment_key": "darwin-arm64; Go 1.27.4; Makefile lint v2.15.0; local Docker 27.5.1 Linux ARM64 golang:1.27.4 image sha256:6c84d962396dfb090cedb41e7ec9e9f979888641bb159a317a2bcb11c4f99bd5; docs image sha256:9964cb159c2c423444985a7ee546f7817ddede8126ef64f188feee5dd02a9cb4; disposable fixtures; no existing application service; explicitly provisioned Dockerfile frontend docker/dockerfile@sha256:572cebbc2b15e6f84c077742952674889cb63cd5e9b80abdffcbe587b6f19183 after registry TLS timeout; registry acquisition succeeded",
+      "invocation": "make workflow-test",
+      "result": "PASS",
+      "detail": "exit 0",
+      "tree_hash": "acb2b89cbdff77f9b1a30bc58a353e9dbd838cff98fdab468d6d07fc2a70f0b5",
+      "started_at": 1796808143119.0898,
+      "finished_at": 1796808144949.41,
+      "log": "checks/0144-1796808144949069000.log",
+      "log_hash": "78a18c7b7d2ed3d6f71a80fc964680c63542db18872e7c7b17001edc7a536462",
+      "source_mutated": false
+    },
+    {
+      "command": "scripts/check-docs.sh",
+      "environment": "host-toolchain",
+      "environment_key": "darwin-arm64; Go 1.27.4; Makefile lint v2.15.0; local Docker 27.5.1 Linux ARM64 golang:1.27.4 image sha256:6c84d962396dfb090cedb41e7ec9e9f979888641bb159a317a2bcb11c4f99bd5; docs image sha256:9964cb159c2c423444985a7ee546f7817ddede8126ef64f188feee5dd02a9cb4; disposable fixtures; no existing application service; explicitly provisioned Dockerfile frontend docker/dockerfile@sha256:572cebbc2b15e6f84c077742952674889cb63cd5e9b80abdffcbe587b6f19183 after registry TLS timeout; registry acquisition succeeded",
+      "invocation": "scripts/check-docs.sh",
+      "result": "PASS",
+      "detail": "exit 0",
+      "tree_hash": "acb2b89cbdff77f9b1a30bc58a353e9dbd838cff98fdab468d6d07fc2a70f0b5",
+      "started_at": 1796808139905.191,
+      "finished_at": 1796808142995.323,
+      "log": "checks/0143-1796808142994987000.log",
+      "log_hash": "a9ea0128464017777cd1e2d24c67a5aaa83e91ac963419d62cd25d439d010f36",
+      "source_mutated": false
+    },
+    {
+      "command": "scripts/integration.sh",
+      "environment": "compose",
+      "environment_key": "darwin-arm64; Go 1.27.4; Makefile lint v2.15.0; local Docker 27.5.1 Linux ARM64 golang:1.27.4 image sha256:6c84d962396dfb090cedb41e7ec9e9f979888641bb159a317a2bcb11c4f99bd5; docs image sha256:9964cb159c2c423444985a7ee546f7817ddede8126ef64f188feee5dd02a9cb4; disposable fixtures; no existing application service; explicitly provisioned Dockerfile frontend docker/dockerfile@sha256:572cebbc2b15e6f84c077742952674889cb63cd5e9b80abdffcbe587b6f19183 after registry TLS timeout; registry acquisition succeeded",
+      "invocation": "scripts/integration.sh",
+      "result": "PASS",
+      "detail": "exit 0",
+      "tree_hash": "acb2b89cbdff77f9b1a30bc58a353e9dbd838cff98fdab468d6d07fc2a70f0b5",
+      "started_at": 1796808091144.5188,
+      "finished_at": 1796808139746.686,
+      "log": "checks/0142-1796808139746256000.log",
+      "log_hash": "0de67bda0f64c167417319a2102d0dfdc01dd68505491b22a8cf63c4e39cc33b",
+      "source_mutated": false
+    }
+  ],
+  "execution_journal": "reports/execution.json",
+  "execution_hash": "2b5d6ff7dbb780bd8d93d107160ba99ead484fdbe68b9def0ad062bc1a360039",
+  "tasks": {
+    "T01": {
+      "state": "done",
+      "reason": "",
+      "no_progress": 0
+    },
+    "T02": {
+      "state": "done",
+      "reason": "",
+      "no_progress": 0
+    },
+    "T03": {
+      "state": "done",
+      "reason": "",
+      "no_progress": 0
+    },
+    "T04": {
+      "state": "done",
+      "reason": "",
+      "no_progress": 0
+    },
+    "T05": {
+      "state": "done",
+      "reason": "",
+      "no_progress": 0
+    },
+    "T06": {
+      "state": "done",
+      "reason": "",
+      "no_progress": 0
+    },
+    "T07": {
+      "state": "done",
+      "reason": "",
+      "no_progress": 0
+    },
+    "T08": {
+      "state": "done",
+      "reason": "",
+      "no_progress": 0
+    },
+    "T09": {
+      "state": "done",
+      "reason": "",
+      "no_progress": 0
+    },
+    "T11": {
+      "state": "done",
+      "reason": "",
+      "no_progress": 0
+    },
+    "T12": {
+      "state": "done",
+      "reason": "",
+      "no_progress": 0
+    },
+    "T13": {
+      "state": "done",
+      "reason": "",
+      "no_progress": 0
+    },
+    "T14": {
+      "state": "done",
+      "reason": "",
+      "no_progress": 0
+    },
+    "T15": {
+      "state": "done",
+      "reason": "",
+      "no_progress": 0
+    },
+    "T16": {
+      "state": "done",
+      "reason": "",
+      "no_progress": 0
+    },
+    "T17": {
+      "state": "done",
+      "reason": "",
+      "no_progress": 0
+    },
+    "T18": {
+      "state": "done",
+      "reason": "",
+      "no_progress": 0
+    }
+  }
+}

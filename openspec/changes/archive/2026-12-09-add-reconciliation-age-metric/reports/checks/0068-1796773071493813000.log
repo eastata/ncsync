@@ -1,0 +1,15 @@
+environment=linux; invocation=docker run --rm --name ncsync-check-60122-1796773047228437000 --platform linux/arm64 -v "$PWD:/workspace:ro" -w /workspace -e GOCACHE=/tmp/ncsync-gocache -e GOMODCACHE=/tmp/ncsync-gomodcache golang:1.27.4 go test -race ./cmd/ncsync -run '^TestReconciliationSuccessStorageCompatibility$'
+go: downloading golang.org/x/sys v0.49.0
+go: downloading github.com/gorilla/websocket v1.5.3
+go: downloading golang.org/x/text v0.44.0
+go: downloading golang.org/x/sync v0.25.0
+go: downloading golang.org/x/time v0.12.0
+go: downloading modernc.org/sqlite v1.64.0
+go: downloading modernc.org/libc v1.80.1
+go: downloading modernc.org/memory v1.12.1
+go: downloading github.com/dustin/go-humanize v1.1.0
+go: downloading github.com/google/uuid v1.6.0
+go: downloading modernc.org/mathutil v1.7.1
+go: downloading github.com/remyoudompheng/bigfft v0.0.0-20230129092748-24d4a6f8daec
+ok  	ncsync/cmd/ncsync	5.321s
+Error response from daemon: No such container: ncsync-check-60122-1796773047228437000

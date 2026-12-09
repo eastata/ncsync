@@ -1,0 +1,27 @@
+{
+  "decision": "APPROVED",
+  "next_phase": "apply",
+  "inputs": [
+    "planning artifacts",
+    "relevant implementation"
+  ],
+  "actions": [
+    "self-reviewed plan and feasibility"
+  ],
+  "outputs": [
+    "review"
+  ],
+  "validations": [
+    {
+      "command": "openspec validate add-reconciliation-age-metric --strict --no-interactive",
+      "result": "PASS"
+    }
+  ],
+  "unresolved_issues": [],
+  "change": "add-reconciliation-age-metric",
+  "phase": "review",
+  "session_id": "ses_da613f975ffe7QzfiN5XHNF0uH",
+  "agent": "openspec",
+  "model": "openai/gpt-6.1-sol-flex",
+  "plan_fingerprint": "1b5752fc2b5f081471dfbdd594b12c9862ee76800c9f143bcc65b9a3d7623641"
+}

@@ -1,0 +1,45 @@
+{
+  "decision": "BLOCKED",
+  "reason": "T10 exhausted its three permitted turns; focused guarded Linux restart test timed out and remains unverified.",
+  "inputs": [
+    "Approved change artifacts and shared engineering/workflow plus storage, operations, mirror and documentation specifications",
+    "Prior execution journal with seven earlier launches and no pending worker",
+    "Initial apply lifecycle.before had no actions, as recorded in prior apply report"
+  ],
+  "actions": [
+    "Reconciled approved T03-T12 replan without resetting attempts or source",
+    "Re-reviewed retained T03 and accepted T03-T09 through focused semantic review and checks",
+    "Captured T10 three scoped turns and actual Linux failures/time-out without weakening requirements"
+  ],
+  "outputs": [
+    "T01-T09 accepted; T10 blocked; T11-T12 remain incomplete",
+    "T09 exact guarded Linux compatibility race check checks/0068 passed on earlier captured source",
+    "T10 exact Linux check checks/0073 timed out after 90 seconds on current source; earlier failures checks/0069-0072 retained",
+    "Latest T08 current-tree-at-acceptance focused race checks/0062, vet checks/0063 and lint checks/0064 passed; subsequent source changes invalidate final-tree evidence"
+  ],
+  "lifecycle": {
+    "before": "No actions returned by original initial apply instructions, already recorded by prior supervisor",
+    "completed": "Not applicable; apply incomplete"
+  },
+  "unresolved_issues": [
+    "Investigate whether focused T10 test hangs or local Linux infrastructure timed out; preserve current fixture and logs",
+    "Revise T10 decomposition/context via planning and review before further implementation; no fourth T10 turn",
+    "T11 Compose assertions, T12 docs reconciliation/build and final exact-tree unit/Linux/Compose/workflow/lint checks not complete"
+  ],
+  "telemetry": {
+    "worker_launches_total": 23,
+    "known_worker_turn_steps_total": 324,
+    "known_current_supervisor_worker_steps": 219,
+    "usage_snapshot": "Known-session snapshot total cost 1.9389919675, 17 sessions; includes prior and possibly unrelated primary work, excludes later/unrecorded activity; not a savings claim",
+    "timing": "Whole-workflow and test timing not separately measured in this session",
+    "human_effort": "not measured",
+    "missing_telemetry": "Unrecorded sessions and future activity unknown"
+  },
+  "change": "add-reconciliation-age-metric",
+  "phase": "apply",
+  "session_id": "ses_da81a39daffe7swKsNkcN5s4yo",
+  "agent": "openspec",
+  "model": "openai/gpt-6.1-terra-flex",
+  "plan_fingerprint": "5dab53c10f3d83106b1931e848b710e8219aeba490edae00000ea73c872f13f8",
+  "next_phase": "blocked"
+}

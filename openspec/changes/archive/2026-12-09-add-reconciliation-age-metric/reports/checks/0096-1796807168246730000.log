@@ -1,0 +1,2 @@
+environment=host; invocation=go test -race -count=3 -timeout=30s ./cmd/ncsync -run '^TestReconciliationSuccessSessionReload$'
+ok  	ncsync/cmd/ncsync	1.310s

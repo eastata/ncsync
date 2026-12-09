@@ -1,0 +1,69 @@
+environment=host; invocation=go test -race -count=3 -timeout=30s ./cmd/ncsync -run '^TestReconciliationSuccessSessionReload$'
+--- FAIL: TestReconciliationSuccessSessionReload (0.00s)
+    --- FAIL: TestReconciliationSuccessSessionReload/EIO_reload_prior (0.00s)
+        reconciliation_recovery_test.go:277: candidate timestamp=1700000001000000000, want 1700000005000000000
+    --- FAIL: TestReconciliationSuccessSessionReload/EIO_reload_candidate (0.00s)
+        reconciliation_recovery_test.go:277: candidate timestamp=1700000001000000000, want 1700000005000000000
+    --- FAIL: TestReconciliationSuccessSessionReload/EIO_reload_unknown (0.00s)
+        reconciliation_recovery_test.go:277: candidate timestamp=1700000001000000000, want 1700000005000000000
+    --- FAIL: TestReconciliationSuccessSessionReload/non-errno_reload_prior (0.00s)
+        reconciliation_recovery_test.go:277: candidate timestamp=1700000001000000000, want 1700000005000000000
+    --- FAIL: TestReconciliationSuccessSessionReload/non-errno_reload_candidate (0.00s)
+        reconciliation_recovery_test.go:277: candidate timestamp=1700000001000000000, want 1700000005000000000
+    --- FAIL: TestReconciliationSuccessSessionReload/non-errno_reload_unknown (0.00s)
+        reconciliation_recovery_test.go:277: candidate timestamp=1700000001000000000, want 1700000005000000000
+    --- FAIL: TestReconciliationSuccessSessionReload/failed_close_prevents_replacement (0.00s)
+        reconciliation_recovery_test.go:277: candidate timestamp=1700000001000000000, want 1700000005000000000
+    --- FAIL: TestReconciliationSuccessSessionReload/identity_open_failure (0.00s)
+        reconciliation_recovery_test.go:277: candidate timestamp=1700000001000000000, want 1700000005000000000
+    --- FAIL: TestReconciliationSuccessSessionReload/replay_failure (0.00s)
+        reconciliation_recovery_test.go:277: candidate timestamp=1700000001000000000, want 1700000005000000000
+    --- FAIL: TestReconciliationSuccessSessionReload/timestamp_reload_failure (0.00s)
+        reconciliation_recovery_test.go:277: candidate timestamp=1700000001000000000, want 1700000005000000000
+--- FAIL: TestReconciliationSuccessSessionReload (0.00s)
+    --- FAIL: TestReconciliationSuccessSessionReload/EIO_reload_prior (0.00s)
+        reconciliation_recovery_test.go:277: candidate timestamp=1700000001000000000, want 1700000005000000000
+    --- FAIL: TestReconciliationSuccessSessionReload/EIO_reload_candidate (0.00s)
+        reconciliation_recovery_test.go:277: candidate timestamp=1700000001000000000, want 1700000005000000000
+    --- FAIL: TestReconciliationSuccessSessionReload/EIO_reload_unknown (0.00s)
+        reconciliation_recovery_test.go:277: candidate timestamp=1700000001000000000, want 1700000005000000000
+    --- FAIL: TestReconciliationSuccessSessionReload/non-errno_reload_prior (0.00s)
+        reconciliation_recovery_test.go:277: candidate timestamp=1700000001000000000, want 1700000005000000000
+    --- FAIL: TestReconciliationSuccessSessionReload/non-errno_reload_candidate (0.00s)
+        reconciliation_recovery_test.go:277: candidate timestamp=1700000001000000000, want 1700000005000000000
+    --- FAIL: TestReconciliationSuccessSessionReload/non-errno_reload_unknown (0.00s)
+        reconciliation_recovery_test.go:277: candidate timestamp=1700000001000000000, want 1700000005000000000
+    --- FAIL: TestReconciliationSuccessSessionReload/failed_close_prevents_replacement (0.00s)
+        reconciliation_recovery_test.go:277: candidate timestamp=1700000001000000000, want 1700000005000000000
+    --- FAIL: TestReconciliationSuccessSessionReload/identity_open_failure (0.00s)
+        reconciliation_recovery_test.go:277: candidate timestamp=1700000001000000000, want 1700000005000000000
+    --- FAIL: TestReconciliationSuccessSessionReload/replay_failure (0.00s)
+        reconciliation_recovery_test.go:277: candidate timestamp=1700000001000000000, want 1700000005000000000
+    --- FAIL: TestReconciliationSuccessSessionReload/timestamp_reload_failure (0.00s)
+        reconciliation_recovery_test.go:277: candidate timestamp=1700000001000000000, want 1700000005000000000
+--- FAIL: TestReconciliationSuccessSessionReload (0.00s)
+    --- FAIL: TestReconciliationSuccessSessionReload/EIO_reload_prior (0.00s)
+        reconciliation_recovery_test.go:277: candidate timestamp=1700000001000000000, want 1700000005000000000
+    --- FAIL: TestReconciliationSuccessSessionReload/EIO_reload_candidate (0.00s)
+        reconciliation_recovery_test.go:277: candidate timestamp=1700000001000000000, want 1700000005000000000
+    --- FAIL: TestReconciliationSuccessSessionReload/EIO_reload_unknown (0.00s)
+        reconciliation_recovery_test.go:277: candidate timestamp=1700000001000000000, want 1700000005000000000
+    --- FAIL: TestReconciliationSuccessSessionReload/non-errno_reload_prior (0.00s)
+        reconciliation_recovery_test.go:277: candidate timestamp=1700000001000000000, want 1700000005000000000
+    --- FAIL: TestReconciliationSuccessSessionReload/non-errno_reload_candidate (0.00s)
+        reconciliation_recovery_test.go:277: candidate timestamp=1700000001000000000, want 1700000005000000000
+    --- FAIL: TestReconciliationSuccessSessionReload/non-errno_reload_unknown (0.00s)
+        reconciliation_recovery_test.go:277: candidate timestamp=1700000001000000000, want 1700000005000000000
+    --- FAIL: TestReconciliationSuccessSessionReload/failed_close_prevents_replacement (0.00s)
+        reconciliation_recovery_test.go:277: candidate timestamp=1700000001000000000, want 1700000005000000000
+    --- FAIL: TestReconciliationSuccessSessionReload/identity_open_failure (0.00s)
+        reconciliation_recovery_test.go:277: candidate timestamp=1700000001000000000, want 1700000005000000000
+    --- FAIL: TestReconciliationSuccessSessionReload/replay_failure (0.00s)
+        reconciliation_recovery_test.go:277: candidate timestamp=1700000001000000000, want 1700000005000000000
+    --- FAIL: TestReconciliationSuccessSessionReload/timestamp_reload_failure (0.00s)
+        reconciliation_recovery_test.go:277: candidate timestamp=1700000001000000000, want 1700000005000000000
+FAIL
+FAIL	ncsync/cmd/ncsync	0.335s
+FAIL
+Error: exit status 1
+exit status 1

@@ -1,0 +1,17 @@
+{
+  "change": "add-reconciliation-age-metric",
+  "decision": "ARCHIVED",
+  "checks_performed": [
+    "python3 scripts/openspec-gate.py check-archive add-reconciliation-age-metric: PASS before archive",
+    "openspec validate add-reconciliation-age-metric --strict --no-interactive: valid before archive",
+    "Reviewed current approval, COMPLETED apply report, execution journal, task acceptance, final validation records, and relevant implementation/tests",
+    "Verified all 17 active tasks were done and execution was not paused; inspected semantic assertions for storage, status publication fence, session reload, and final validation evidence",
+    "openspec archive add-reconciliation-age-metric --yes: succeeded; archived as 2026-12-09-add-reconciliation-age-metric",
+    "Verified archived change artifacts and synchronized permanent operations and storage specifications"
+  ],
+  "limitations": [
+    "Self-review only; no independent review is claimed.",
+    "No physical power-loss, target-device, systemd/host-boot, performance/soak, or browser validation is claimed.",
+    "Linux storage and full Go suite evidence ran in pinned local Linux ARM64 containers; it is not physical-device or power-loss evidence."
+  ]
+}

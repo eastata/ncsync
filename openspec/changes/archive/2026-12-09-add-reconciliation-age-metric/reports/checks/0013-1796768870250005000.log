@@ -1,0 +1,26 @@
+environment=host; invocation=make lint
+go run github.com/golangci/golangci-lint/v2/cmd/golangci-lint@v2.15.0 run ./...
+internal/state/reconciliation_success_test.go:58:25: Error return value of `repository.Close` is not checked (errcheck)
+		defer repository.Close()
+		                      ^
+internal/state/reconciliation_success_test.go:109:25: Error return value of `repository.Close` is not checked (errcheck)
+		defer repository.Close()
+		                      ^
+internal/state/reconciliation_success_test.go:141:27: Error return value of `repository.Close` is not checked (errcheck)
+				defer repository.Close()
+				                      ^
+internal/state/reconciliation_success_test.go:162:25: Error return value of `repository.Close` is not checked (errcheck)
+		defer repository.Close()
+		                      ^
+internal/state/reconciliation_success_test.go:180:26: Error return value of `repository.Close` is not checked (errcheck)
+			defer repository.Close()
+			                      ^
+internal/state/reconciliation_success_test.go:259:22: Error return value of `reopened.Close` is not checked (errcheck)
+	defer reopened.Close()
+	                    ^
+6 issues:
+* errcheck: 6
+exit status 1
+Error: exit status 1
+exit status 1
+make: *** [lint] Error 1

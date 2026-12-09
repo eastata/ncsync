@@ -1,0 +1,38 @@
+{
+  "decision": "READY_FOR_REVIEW",
+  "next_phase": "review",
+  "inputs": [
+    "add-sync-unconfirmed-metric.md",
+    "current relevant specifications, implementation and tests",
+    "user selection: successful-reconciliation age"
+  ],
+  "actions": [
+    "compared semantic alternatives and obtained user agreement",
+    "created new planning artifacts and 11 scoped task contracts",
+    "validated planning artifacts and parsed task contracts"
+  ],
+  "outputs": [
+    "proposal.md",
+    "design.md",
+    "specs/operations/spec.md",
+    "specs/storage/spec.md",
+    "tasks.md"
+  ],
+  "validations": [
+    {
+      "command": "openspec status --change add-reconciliation-age-metric --json",
+      "result": "PASS"
+    },
+    {
+      "command": "openspec validate add-reconciliation-age-metric --strict --no-interactive",
+      "result": "PASS"
+    }
+  ],
+  "unresolved_issues": [],
+  "change": "add-reconciliation-age-metric",
+  "phase": "plan",
+  "session_id": "ses_da85d05e3ffeoYKoJ0k4ljPuNf",
+  "agent": "openspec",
+  "model": "openai/gpt-6.1-sol-flex",
+  "plan_fingerprint": "f2d7ebd881aa572e2ea0a52324d467a83a127da5ae9cc91d47851dff2e8b182c"
+}

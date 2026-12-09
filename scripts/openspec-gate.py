@@ -227,6 +227,19 @@ def scoped_files(files, scope):
                and any(fnmatch.fnmatchcase(p, s) for s in scope) for p in files)
 
 
+def reconciled_scope(journal, attempt_index, scope):
+    """Keep the capture immutable; only explicit, current-plan exceptions count."""
+    attempt = journal["attempts"][attempt_index]
+    if attempt["scope_ok"]:
+        return True
+    outside = {p for p in attempt["files_changed"] if not scoped_files([p], scope)}
+    return bool(outside) and any(
+        r["fingerprint"] == journal["plan_fingerprint"]
+        and any(s["attempt_index"] == attempt_index and set(s["external_files"]) == outside
+                for s in r.get("scope_resolutions", []))
+        for r in journal.get("reconciliations", []))
+
+
 def task_checklist(text):
     lines = re.findall(r"(?m)^\s*[-*]\s+\[[ xX]\].*$", text)
     matches = re.findall(r"(?m)^\s*[-*]\s+\[([ xX])\]\s+(T\d{2,}):\s+\S.*$", text)
@@ -399,9 +412,32 @@ def sync_checkboxes(path, journal):
         file.write_text(text)
 
 
+def execution_order(journal):
+    """Checklist order is the default, not an unchangeable product dependency."""
+    order = journal.get("execution_order", list(journal["contracts"]))
+    require(isinstance(order, list) and all(isinstance(t, str) for t in order)
+            and len(order) == len(set(order)) and set(order) == set(journal["contracts"]),
+            "execution_order must list every current task exactly once; reconcile explicitly")
+    return order
+
+
+def prepare_order(journal, task):
+    order = execution_order(journal)
+    unfinished = [t for t in order[:order.index(task)] if journal["tasks"][t]["state"] != "done"]
+    require(not unfinished,
+            f"dependencies unfinished: {', '.join(unfinished)} precede {task} in execution_order; "
+            "if reopened acceptance needs later repairs, reconcile with an evidence-backed "
+            "execution_order listing every task once; do not prematurely accept prerequisites. "
+            "Real requirement conflicts need replanning/review, not an ordering override")
+    require(all("review" in a for a in journal["attempts"]),
+            "review stopped work before more implementation")
+
+
 def summary(journal):
+    order = execution_order(journal)
     return {"paused": journal["paused"], "launches": len(journal["attempts"]),
-            "pending": pending(journal), "tasks": journal["tasks"]}
+            "pending": pending(journal), "tasks": journal["tasks"], "execution_order": order,
+            "next_task": next((t for t in order if journal["tasks"][t]["state"] != "done"), None)}
 
 
 def execution_usage(path, journal):
@@ -632,7 +668,7 @@ def execution_locked(path, operation, data):
         journal["environment_key"] = data["environment_key"]
     else:
         require(journal is not None, "start execution first")
-        require(worker_check or operation == "report" or sid in journal["supervisors"],
+        require(worker_check or operation in {"report", "reconcile"} or sid in journal["supervisors"],
                 "start/resume in this session first")
         if operation == "pause":
             require(nonempty(data.get("reason")), "pause needs reason")
@@ -654,10 +690,38 @@ def execution_locked(path, operation, data):
                     "name affected current task IDs")
             changed_contracts = {t for t in contracts if contracts[t] != journal["contracts"].get(t)}
             require(changed_contracts <= set(affected), "all changed/new task contracts need review")
+            # An override survives tooling/source reconciliation, but not a changed plan.
+            previous_order = execution_order(journal)
+            order = data.get("execution_order", previous_order
+                             if journal["plan_fingerprint"] == fingerprint(path) else list(contracts))
+            require(isinstance(order, list) and all(isinstance(t, str) for t in order)
+                    and len(order) == len(set(order)) and set(order) == set(contracts),
+                    "execution_order must list every current task exactly once")
+            external = data.get("external_files", [])
+            require(isinstance(external, list) and all(nonempty(p) for p in external)
+                    and len(external) == len(set(external)), "name unique external source paths")
+            resolutions, accounted = [], set()
+            for task in affected:
+                indices = [i for i, a in enumerate(journal["attempts"]) if a["task_id"] == task]
+                if not indices:
+                    continue
+                index = indices[-1]
+                attempt = journal["attempts"][index]
+                if attempt["scope_ok"]:
+                    continue
+                outside = {p for p in attempt["files_changed"]
+                           if not scoped_files([p], contracts[task]["scope"])}
+                if outside and outside <= set(external):
+                    resolutions.append({"attempt_index": index, "external_files": sorted(outside)})
+                    accounted.update(outside)
+            require(set(external) == accounted,
+                    "external paths must account for all out-of-scope files of an affected latest attempt")
             journal.setdefault("reconciliations", []).append({
                 "previous_fingerprint": journal["plan_fingerprint"], "fingerprint": fingerprint(path),
                 "affected_tasks": affected, "evidence": data["evidence"],
-                "tree_before": digest(journal["last_snapshot"]), "tree_after": digest(source_snapshot())})
+                "tree_before": digest(journal["last_snapshot"]), "tree_after": digest(source_snapshot()),
+                "scope_resolutions": resolutions,
+                "execution_order_before": previous_order, "execution_order_after": order})
             journal.setdefault("retired_tasks", {}).update({
                 t: v for t, v in journal["tasks"].items() if t not in contracts})
             journal["tasks"] = {t: journal["tasks"].get(t, {"state": "queued", "reason": "", "no_progress": 0})
@@ -665,8 +729,11 @@ def execution_locked(path, operation, data):
             for task in affected:
                 journal["tasks"][task].update(state="needs-work", reason=data["evidence"])
             journal["contracts"] = contracts
+            journal["execution_order"] = order
             journal["plan_fingerprint"] = fingerprint(path)
             journal["last_snapshot"] = source_snapshot()
+            if sid not in journal["supervisors"]:
+                journal["supervisors"].append(sid)
         elif operation == "prepare":
             require(not journal["paused"], "user paused execution")
             require(not record, "reconcile pending child first")
@@ -677,8 +744,7 @@ def execution_locked(path, operation, data):
             require(task in contracts, "unknown task")
             state = journal["tasks"][task]
             require(state["state"] in {"queued", "needs-work"}, "task is done/blocked")
-            require(all(journal["tasks"][t]["state"] == "done"
-                        for t in list(contracts)[:list(contracts).index(task)]), "dependencies unfinished")
+            prepare_order(journal, task)
             attempts = [a for a in journal["attempts"] if a["task_id"] == task]
             require(not attempts or "review" in attempts[-1], "review stopped work before more implementation")
             require(len(attempts) < MAX_ATTEMPTS and len(journal["attempts"]) < MAX_LAUNCHES,
@@ -751,8 +817,10 @@ def execution_locked(path, operation, data):
             require(attempts, "no implementation evidence")
             latest = attempts[-1]
             state = journal["tasks"][task]
-            require(latest["scope_ok"] and source_snapshot() == journal["last_snapshot"],
-                    "scope/source mismatch; reconcile explicitly")
+            require(reconciled_scope(journal, journal["attempts"].index(latest), contracts[task]["scope"])
+                    and source_snapshot() == journal["last_snapshot"],
+                    "scope/source mismatch; reconcile source explicitly; for captured scope failures, "
+                    "name inspected unrelated paths in reconcile external_files")
             require(data.get("progress") in {"useful", "none"} and nonempty(data.get("evidence"))
                     and type(data.get("accepted")) is bool, "inspect acceptance/assertions and progress")
             accepted = data["accepted"]
@@ -856,7 +924,12 @@ def main():
     parser.add_argument("change")
     parser.add_argument("--op", choices=("start", "status", "usage", "prepare", "attach", "finish", "review",
                                         "validate", "report", "pause", "resume", "reconcile"))
-    parser.add_argument("--data", default="{}")
+    parser.add_argument("--data", default="{}", help=(
+        "JSON payload; reconcile requires affected_tasks and evidence. To resolve a captured scope "
+        "failure, also name every inspected unrelated out-of-scope path in external_files. "
+        "To resolve checklist ordering deadlocks, supply execution_order listing every current task "
+        "exactly once, consistent with reviewed requirements. Neither mechanism grants acceptance "
+        "or resets effort; review and current passing checks remain required."))
     parser.add_argument("--phase", choices=tuple(DECISIONS))
     args = parser.parse_args()
     try:

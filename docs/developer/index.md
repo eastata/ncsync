@@ -133,9 +133,11 @@ Recreate containers after bind-mounted secret replacement to avoid stale inodes.
 
 Pin and test a chosen image digest for your release. Check
 [upstream releases](https://github.com/eastata/ncsync/releases) before updating.
-Only the current stored-state/enrollment format is supported; there is no
-automatic migration, rebuild, or safe-downgrade guarantee. Never implement an
-“erase state and retry” fallback.
+The supported schema 9-to-10 update, clean-stop and whole-allocation backup
+prerequisite, and downgrade limitation are documented in
+[Update ncsync]({{ '/usage/operations/' | relative_url }}#schema-9-to-10).
+Other stored-state formats are refused; never implement an “erase state and
+retry” fallback.
 
 Use [How synchronization works]({{ '/usage/behavior/' | relative_url }}) to
 explain transfers, audits, and deletion to users. Start failure investigation

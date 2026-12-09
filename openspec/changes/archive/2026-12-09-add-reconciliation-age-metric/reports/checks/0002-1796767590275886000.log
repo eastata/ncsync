@@ -1,0 +1,2 @@
+environment=host; invocation=go test -race ./internal/state -run '^TestReconciliationSchema$'
+ok  	ncsync/internal/state	1.697s

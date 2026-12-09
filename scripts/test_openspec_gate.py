@@ -376,6 +376,157 @@ class GateTests(unittest.TestCase):
         self.execute("reconcile", affected_tasks=["T01"], evidence="Inspected unrelated work; no overlap.")
         self.start()
 
+    def test_explicit_external_deletion_resolution_preserves_capture_and_allows_correction(self):
+        name = "openspec/old-report.md"
+        self.snapshot[name] = "unrelated report"
+        self.start()
+        prepared = self.prepare()
+        self.launch(prepared)
+        del self.snapshot[name]  # Same source delta as a concurrent staged deletion.
+        captured = self.execute("finish")
+        self.assertFalse(captured["scope_ok"])
+        before = self.journal()
+        self.execute("reconcile", affected_tasks=["T01"], evidence="Inspected external deletion; preserve.")
+        with self.assertRaisesRegex(gate.GateError, "scope/source"):
+            self.review(accepted=False)
+        with self.assertRaisesRegex(gate.GateError, "review stopped"):
+            self.prepare()
+        self.execute("reconcile", affected_tasks=["T01"], external_files=[name],
+                     evidence="Confirmed deletion is unrelated user work, not a worker edit.")
+        # Resolving attribution is not acceptance or a replacement for fresh checks.
+        with self.assertRaisesRegex(gate.GateError, "missing passing"):
+            self.review()
+        self.review(accepted=False)
+        self.assertEqual(self.journal()["attempts"][0]["scope_ok"], False)
+        for field in ("files_changed", "tree_before", "tree_after", "result"):
+            self.assertEqual(self.journal()["attempts"][0][field], before["attempts"][0][field])
+        self.assertNotIn(name, self.snapshot)
+        self.assertEqual(len(self.journal()["attempts"]), 1)
+        self.assertEqual(self.journal()["validations"], before["validations"])
+        self.finish()
+        with self.run_true():
+            self.checks()
+        self.review()
+
+    def test_external_resolution_requires_all_and_only_captured_outside_paths(self):
+        self.start()
+        prepared = self.prepare()
+        self.launch(prepared)
+        self.snapshot["AGENTS.md"] = "unexpected edit"
+        self.snapshot["other.go"] = "external work"
+        self.execute("finish")
+        before = self.journal()
+        for external in (["other.go"], ["missing.go"], ["other.go", "other.go"],
+                         ["AGENTS.md", "other.go", "internal/demo/demo.go"], "other.go", [None]):
+            with self.subTest(external=external):
+                with self.assertRaises(gate.GateError):
+                    self.execute("reconcile", affected_tasks=["T01"], external_files=external,
+                                 evidence="Inspected.")
+                self.assertEqual(self.journal(), before)
+        self.execute("reconcile", affected_tasks=["T02"], evidence="Other task only.")
+        with self.assertRaisesRegex(gate.GateError, "scope/source"):
+            self.review(accepted=False)
+
+    def test_external_resolution_does_not_cover_new_source_or_later_attempt(self):
+        self.start()
+        prepared = self.prepare()
+        self.launch(prepared)
+        self.snapshot["external.go"] = "user work"
+        self.execute("finish")
+        self.execute("reconcile", affected_tasks=["T01"], external_files=["external.go"],
+                     evidence="Confirmed external ownership.")
+        self.snapshot["external.go"] = "changed again"
+        with self.assertRaisesRegex(gate.GateError, "scope/source"):
+            self.review(accepted=False)
+        self.execute("reconcile", affected_tasks=["T01"], evidence="Inspected later source edit.")
+        self.review(accepted=False)
+        prepared = self.prepare()
+        self.launch(prepared)
+        self.snapshot["external.go"] = "another concurrent edit"
+        self.execute("finish")
+        with self.assertRaisesRegex(gate.GateError, "scope/source"):
+            self.review(accepted=False)
+
+    def test_new_supervisor_can_reconcile_external_repairs_before_start(self):
+        self.start()
+        self.finish()
+        self.snapshot["scripts/gate.py"] = "authorized tooling repair"
+        self.session("ses_repair")
+        with patch.dict(os.environ, {"OPENCODE_SESSION_ID": "ses_repair"}):
+            with self.assertRaisesRegex(gate.GateError, "unaccounted"):
+                self.start()
+            self.execute("reconcile", affected_tasks=["T01"], evidence="Inspected authorized repair.")
+            self.start()
+            self.review(accepted=False)
+        self.assertIn("ses_repair", self.journal()["supervisors"])
+        self.assertEqual(len(self.journal()["attempts"]), 1)
+
+    def test_external_resolution_requires_stopped_worker_and_current_approval(self):
+        self.start()
+        prepared = self.prepare()
+        self.launch(prepared)
+        with self.assertRaisesRegex(gate.GateError, "stop child"):
+            self.execute("reconcile", affected_tasks=["T01"], evidence="Not stopped.")
+        self.snapshot["external.go"] = "user work"
+        self.execute("finish")
+        (self.path / "proposal.md").write_text("changed requirements")
+        with self.assertRaisesRegex(gate.GateError, "stale"):
+            self.execute("reconcile", affected_tasks=["T01"], external_files=["external.go"],
+                         evidence="No current approval.")
+
+    def test_scope_resolution_is_plan_specific_and_does_not_reset_effort(self):
+        self.start()
+        prepared = self.prepare()
+        self.launch(prepared)
+        self.snapshot["external.go"] = "user work"
+        self.execute("finish")
+        self.execute("reconcile", affected_tasks=["T01"], external_files=["external.go"],
+                     evidence="Confirmed external ownership.")
+        self.review(accepted=False, progress="none")
+        (self.path / "proposal.md").write_text("changed requirements")
+        self.approvals()
+        self.execute("reconcile", affected_tasks=["T01"], evidence="Reviewed changed plan.")
+        with self.assertRaisesRegex(gate.GateError, "scope/source"):
+            self.review(accepted=False)
+        self.assertEqual(self.journal()["tasks"]["T01"]["no_progress"], 1)
+        self.assertEqual(len(self.journal()["attempts"]), 1)
+        self.execute("reconcile", affected_tasks=["T01"], external_files=["external.go"],
+                     evidence="Rechecked attribution against the new plan.")
+        self.review(accepted=False)
+        self.assertEqual(self.journal()["tasks"]["T01"]["no_progress"], 1)
+
+    def test_real_staged_deletion_can_be_reconciled_without_unstaging_or_resetting(self):
+        subprocess.run(["git", "init", "-q", str(self.root)], check=True)
+        source = self.root / "internal/demo/demo.go"
+        source.parent.mkdir(parents=True)
+        source.write_text("original")
+        report = self.root / "openspec/old-report.md"
+        report.write_text("unrelated historical report")
+        git = ["git", "-C", str(self.root)]
+        subprocess.run([*git, "add", "internal/demo/demo.go", "openspec/old-report.md"], check=True)
+        subprocess.run([*git, "-c", "user.name=Fixture", "-c", "user.email=fixture@example.test",
+                        "-c", "commit.gpgsign=false", "commit", "-qm", "fixture"], check=True)
+        with patch.object(gate, "source_snapshot", side_effect=REAL_SNAPSHOT):
+            self.start()
+            prepared = self.prepare()
+            self.launch(prepared, change=False)
+            source.write_text("implemented")
+            subprocess.run([*git, "rm", "-q", "--", "openspec/old-report.md"], check=True)
+            captured = self.execute("finish")
+            self.assertFalse(captured["scope_ok"])
+            self.assertEqual(captured["files_changed"],
+                             ["internal/demo/demo.go", "openspec/old-report.md"])
+            self.execute("reconcile", affected_tasks=["T01"], external_files=["openspec/old-report.md"],
+                         evidence="Inspected unrelated staged deletion; retain it unchanged.")
+            self.review(accepted=False)
+            self.prepare()
+        staged = subprocess.run([*git, "diff", "--cached", "--name-status"],
+                                check=True, capture_output=True, text=True).stdout
+        self.assertEqual(staged, "D\topenspec/old-report.md\n")
+        self.assertFalse(report.exists())
+        self.assertEqual(source.read_text(), "implemented")
+        self.assertFalse(self.journal()["attempts"][0]["scope_ok"])
+
     def test_requirement_change_needs_current_review_only_affected_tasks_reopen(self):
         with self.run_true():
             self.complete()
@@ -389,6 +540,98 @@ class GateTests(unittest.TestCase):
         self.assertEqual(self.journal()["tasks"]["T01"]["state"], "done")
         self.assertEqual(self.journal()["tasks"]["T02"]["state"], "needs-work")
         self.assertEqual(self.journal()["attempts"], previous["attempts"])
+
+    def test_reopened_acceptance_can_follow_later_repair_without_being_accepted_early(self):
+        self.start()
+        self.finish()
+        with self.run_true():
+            self.checks()
+        self.review()
+        self.execute("reconcile", affected_tasks=["T01"],
+                     evidence="T01 reacceptance requires the later T02 correction.")
+        before = self.journal()
+        with self.assertRaisesRegex(gate.GateError, "T01.*execution_order.*reconcile"):
+            self.prepare("T02")
+        result = self.execute("reconcile", affected_tasks=["T01"], execution_order=["T02", "T01"],
+                              evidence="T02 uses retained interfaces; T01 remains open until repair acceptance.")
+        self.assertEqual(result["next_task"], "T02")
+        self.assertEqual(result["execution_order"], ["T02", "T01"])
+        after = self.journal()
+        self.assertEqual(after["attempts"], before["attempts"])
+        self.assertEqual(after["validations"], before["validations"])
+        self.assertEqual(after["tasks"]["T01"]["state"], "needs-work")
+        self.assertEqual(after["reconciliations"][-1]["execution_order_before"], ["T01", "T02"])
+        with self.assertRaisesRegex(gate.GateError, "execution incomplete"):
+            self.execute("report")
+        self.finish("T02")
+        with self.run_true():
+            self.checks("T02")
+        self.review("T02")
+        self.assertEqual(self.execute("status")["next_task"], "T01")
+        # The repair changed the source: old passing checks cannot accept T01.
+        with self.assertRaisesRegex(gate.GateError, "missing passing"):
+            self.review()
+        with self.run_true():
+            self.checks()
+        self.review()
+        self.assertEqual(len(self.journal()["attempts"]), 2)  # No new T01 turn.
+        self.assertIsNone(self.execute("status")["next_task"])
+
+    def test_execution_order_requires_a_complete_unique_permutation_atomically(self):
+        self.start()
+        before = self.journal()
+        for order in ([], ["T01"], ["T02", "T02"], ["T01", "T03"], "T02,T01",
+                      ["T02", None], [["T01"], "T02"]):
+            with self.subTest(order=order):
+                with self.assertRaisesRegex(gate.GateError, "execution_order"):
+                    self.execute("reconcile", affected_tasks=["T01"], execution_order=order,
+                                 evidence="Inspected order.")
+                self.assertEqual(self.journal(), before)
+
+    def test_order_override_preserved_for_tooling_but_invalidated_by_changed_plan(self):
+        self.start()
+        self.execute("reconcile", affected_tasks=["T01"], execution_order=["T02", "T01"],
+                     evidence="Repair before reacceptance.")
+        self.snapshot["scripts/gate.py"] = "equivalent tooling edit"
+        self.execute("reconcile", affected_tasks=["T01"], evidence="Inspected tooling.")
+        self.assertEqual(self.execute("status")["execution_order"], ["T02", "T01"])
+        (self.path / "proposal.md").write_text("changed requirements")
+        with self.assertRaisesRegex(gate.GateError, "stale"):
+            self.execute("reconcile", affected_tasks=["T01"], execution_order=["T02", "T01"],
+                         evidence="No fresh approval.")
+        self.approvals()
+        self.execute("reconcile", affected_tasks=["T01"], evidence="Reviewed new plan.")
+        self.assertEqual(self.execute("status")["execution_order"], ["T01", "T02"])
+
+    def test_order_override_does_not_bypass_pending_capture_review_pause_or_effort(self):
+        self.start()
+        prepared = self.prepare()
+        self.launch(prepared)
+        with self.assertRaisesRegex(gate.GateError, "stop child"):
+            self.execute("reconcile", affected_tasks=["T01"], execution_order=["T02", "T01"],
+                         evidence="Cannot reorder a pending worker.")
+        self.execute("finish")
+        self.execute("reconcile", affected_tasks=["T01"], execution_order=["T02", "T01"],
+                     evidence="Repair before acceptance.")
+        with self.assertRaisesRegex(gate.GateError, "review stopped"):
+            self.prepare("T02")
+        self.review(accepted=False, progress="none")
+        self.execute("pause", reason="Explicit user pause.")
+        self.execute("reconcile", affected_tasks=["T01"], execution_order=["T01", "T02"],
+                     evidence="Restore order without resuming.")
+        self.assertTrue(self.journal()["paused"])
+        self.assertEqual(self.journal()["tasks"]["T01"]["no_progress"], 1)
+        with self.assertRaisesRegex(gate.GateError, "user paused"):
+            self.prepare()
+        self.execute("resume", user_requested=True, evidence="User explicitly continued.")
+        for _ in range(2):
+            self.finish()
+            self.review(accepted=False)
+        self.execute("reconcile", affected_tasks=["T01"], execution_order=["T01", "T02"],
+                     evidence="Order change is not a fourth turn.")
+        with self.assertRaisesRegex(gate.GateError, "effort bound"):
+            self.prepare()
+        self.assertEqual(len(self.journal()["attempts"]), 3)
 
     def test_decomposition_replaces_tasks_without_discarding_old_attempts(self):
         self.start()

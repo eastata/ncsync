@@ -1,0 +1,2 @@
+environment=host; invocation=go test -race ./cmd/ncsync -run '^TestReconciliationSuccess(Pass|Age)$'
+ok  	ncsync/cmd/ncsync	1.332s

@@ -1,0 +1,31 @@
+{
+  "decision": "READY_FOR_REVIEW",
+  "next_phase": "review",
+  "inputs": [
+    "planning artifacts",
+    "rejected review",
+    "current persistence/runtime implementation and tests"
+  ],
+  "actions": [
+    "replanned publication fencing and trustworthy replacement-session reload",
+    "specified deterministic real-VFS, live concurrency and recovery regressions",
+    "declared affected T07/T08 acceptance reconciliation while preserving history",
+    "planned and validated"
+  ],
+  "outputs": [
+    "planning artifacts"
+  ],
+  "validations": [
+    {
+      "command": "openspec validate add-reconciliation-age-metric --strict --no-interactive",
+      "result": "PASS"
+    }
+  ],
+  "unresolved_issues": [],
+  "change": "add-reconciliation-age-metric",
+  "phase": "plan",
+  "session_id": "ses_da61c284cffeZKlyC32fuLWuZ8",
+  "agent": "openspec",
+  "model": "openai/gpt-6.1-sol-flex",
+  "plan_fingerprint": "1b5752fc2b5f081471dfbdd594b12c9862ee76800c9f143bcc65b9a3d7623641"
+}

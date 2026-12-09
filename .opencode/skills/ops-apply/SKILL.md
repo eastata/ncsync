@@ -91,6 +91,24 @@ or implementation.
 
 ## Completion and change handling
 
+Checklist order is the default execution order, not an immutable dependency graph.
+`status` returns `execution_order` and `next_task`. If reopened acceptance depends
+on later corrective tasks, do not prematurely accept it or launch around the helper.
+Use `reconcile` with `affected_tasks`, concrete `evidence`, and `execution_order`:
+a full list of every current task ID exactly once, with repairs before reacceptance
+and real product prerequisites respected. For example, if T01 needs T02's repair:
+`{"affected_tasks":["T01"],"evidence":"Reviewed repair uses retained T01 interface; T01 acceptance stays open until T02 passes.","execution_order":["T02","T01","T03"]}`.
+This records the old/new order without changing task contracts, product approvals,
+attempts, budgets, pauses or acceptance requirements. Review captured stopped work
+before any further launch; the reordered predecessor still needs acceptance before
+the next worker. Supervisor-only re-review does not need a worker turn.
+The override persists across equivalent source/tooling reconciliation; a changed
+plan invalidates it and defaults to the new checklist order unless reconciliation
+explicitly supplies a replacement. Inspect the returned order before continuing.
+An actual cycle in required behavior/interfaces cannot be solved by an order
+override: stop for replan/review to separate retained interfaces, corrective work
+and final acceptance. Never reinterpret or weaken requirements to obtain an order.
+
 Run applicable cheap lint/static checks early, not only at release. `validate`
 can run any approved check while no worker is pending, including before all tasks
 are done. Attribute failures and reopen only affected acceptance, preserving the
@@ -104,7 +122,14 @@ and tasks/dependents. Declare relevant permanent spec paths in design.md using
 backticks. Engineering is always a dependency; tooling is not automatically one.
 For an equivalent workflow refactor or inspected external source change, use
 `reconcile` with affected_tasks and evidence; rerun checks on changed source but
-do not replan unchanged product requirements. Never claim hashes prove semantic
+do not replan unchanged product requirements. A verified new primary may reconcile
+before `start` when unaccounted source prevents registration. If a captured
+attempt has scope_ok:false because of inspected unrelated work, explicitly list
+all of that attempt's out-of-scope paths in `external_files` when reconciling its
+task. This appends attribution evidence without changing the original capture;
+review is still required before another worker, and acceptance still needs
+current passing checks. Do not classify unexplained worker edits as external.
+Never claim hashes prove semantic
 equivalence. Journals from the abandoned branch are read-only archive evidence,
 not resumable v2 executions; do not reset, migrate or roll them back automatically.
 

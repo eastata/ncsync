@@ -29,7 +29,10 @@ The command prints JSON. Read these fields first:
 After a large first download, allow time for work to finish. Content audits
 have their own progress; synchronization being current does not mean every
 byte has been audited. See the [status reference]({{ '/reference/status/' | relative_url }})
-for all fields and an example.
+for all fields and an example. In particular, `sync_unconfirmed_seconds` is
+the nullable age of the last durable successful reconciliation, not an audit
+age or a live reachability check; its unknown and outage behavior is described
+there.
 
 For recent logs:
 
@@ -96,25 +99,53 @@ next start. Do not start a separate `sync-once` while the service is running.
 
 1. Read the [release notes](https://github.com/eastata/ncsync/releases).
    Confirm that the image supports your configuration and stored-state format.
-   The current implementation has no automatic state migration or rebuild.
+   This release supports only the narrow automatic schema 9-to-10 upgrade
+   described below; other stored-state formats are refused.
 2. Pull the image while the current service is still running:
 
    ```bash
    sudo docker pull ghcr.io/eastata/ncsync:latest
    ```
 
-3. Recreate the container through its supervisor:
+3. Stop ncsync cleanly through its supervisor:
 
    ```bash
-   sudo systemctl restart ncsync
+   sudo systemctl stop ncsync
    ```
 
-4. Check progress and logs using the commands above.
+   Wait for the container to disappear and confirm that no other writer is
+   using the allocation.
+4. With ncsync stopped, complete the
+   [whole-allocation backup prerequisite](#schema-9-to-10) below. Do not run a
+   writable command with the new image before the backup is complete.
+5. Start the new container through its supervisor:
+
+   ```bash
+   sudo systemctl start ncsync
+   ```
+
+6. Check progress and logs using the commands above.
 
 Pulling alone does not update a running container. The `latest` tag can change;
 for controlled deployments, use the same tested image digest in the launcher
 for setup, service, and inspection commands. Do not assume an older image can
 read state written by a newer one.
+
+### Schema 9 to 10
+
+The first writable startup of this release upgrades a valid schema 9 index to
+schema 10 in one transaction. No records are rebuilt or discarded. Inspection
+commands remain read-only and do not upgrade the index. After the clean stop
+in step 3 and **before the first writable startup** in step 5, make a private,
+coherent backup of the **entire allocation**
+(including `control/`, metadata and ownership), not just `mirror/`. Keep that
+backup separate and protected; it may contain sensitive state.
+
+If you must return to an older release, stop ncsync and restore the whole
+pre-upgrade allocation backup. Restoring it also discards synchronization
+progress made after that backup. Do not downgrade by editing SQLite, deleting
+state, or re-enrolling the allocation. No downgrade from an upgraded index is
+supported.
 
 ## Change the app password
 

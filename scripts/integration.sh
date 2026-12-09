@@ -24,6 +24,16 @@ compose() {
   docker compose --project-name "$project" --env-file "$envfile" --profile test "$@"
 }
 
+assert_sync_age() {
+  _age_service=$1
+  _age_status=$2
+  printf '%s\n' "$_age_status" |
+    grep -Eq '(^|[,{])"sync_unconfirmed_seconds":(0|[1-9][0-9]*)([,}])' || {
+      echo "$_age_service status did not report a nonnegative integer sync_unconfirmed_seconds" >&2
+      return 1
+    }
+}
+
 compose up -d --wait db redis nextcloud caddy
 compose build ncsync ncsync-default ncsync-minimal ncsync-max
 compose run --rm --no-deps init-fixture
@@ -35,6 +45,8 @@ compose run --rm --no-deps fixture '
 compose run --rm --no-deps ncsync enroll
 compose run --rm --no-deps ncsync sync-once
 compose run --rm --no-deps fixture 'cmp /fixtures/polling.txt /allocation/mirror/file.txt'
+status=$(compose run --rm --no-deps ncsync status)
+assert_sync_age "initial post-sync" "$status"
 
 # A fresh process uses the existing enrollment and durable state. Verify that
 # changed remote bytes are published and remain available after another restart.
@@ -45,7 +57,9 @@ compose run --rm --no-deps fixture '
 compose run --rm --no-deps ncsync sync-once
 compose run --rm --no-deps fixture 'cmp /fixtures/restart.txt /allocation/mirror/file.txt'
 compose run --rm --no-deps ncsync sync-once
-compose run --rm --no-deps ncsync status
+status=$(compose run --rm --no-deps ncsync status)
+assert_sync_age "post-update/restart" "$status"
+printf '%s\n' "$status"
 compose run --rm --no-deps fixture 'cmp /fixtures/restart.txt /allocation/mirror/file.txt'
 
 # Exercise each documented container profile with the same enrolled volume.
@@ -115,7 +129,11 @@ wait_profile_ready() {
     fi
     if status=$(docker exec "$container_id" /ncsync status 2>/dev/null); then
       case "$status" in
-        *'"readiness":"ready"'*) return 0 ;;
+        *'"readiness":"ready"'*)
+          if assert_sync_age "$service" "$status" 2>/dev/null; then
+            return 0
+          fi
+          ;;
       esac
     fi
     attempt=$((attempt + 1))
@@ -143,6 +161,7 @@ stop_profile_cleanly() {
 assert_offline_status() {
   service=$1
   status=$(compose run --rm --no-deps ncsync status)
+  assert_sync_age "$service offline" "$status"
   case "$status" in
     *'"readiness":"ready"'*'"progress":"not_running"'*) ;;
     *)
