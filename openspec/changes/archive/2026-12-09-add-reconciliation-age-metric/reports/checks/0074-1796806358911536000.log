@@ -1,2 +1,0 @@
-environment=host; invocation=go test -race -count=3 -timeout=30s ./internal/state -run '^TestReconciliationSuccessUncertainCommit$'
-ok  	ncsync/internal/state	1.695s

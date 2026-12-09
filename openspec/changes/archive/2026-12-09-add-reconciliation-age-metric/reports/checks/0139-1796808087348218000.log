@@ -1,2 +1,0 @@
-environment=host; invocation=go test -race ./cmd/ncsync -run '^TestReconciliationSuccessPublicationFence$'
-ok  	ncsync/cmd/ncsync	(cached)

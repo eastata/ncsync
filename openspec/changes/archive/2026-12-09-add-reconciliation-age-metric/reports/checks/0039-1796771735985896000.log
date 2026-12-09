@@ -1,9 +1,0 @@
-environment=host; invocation=go test -race ./cmd/ncsync -run '^TestReconciliationSuccessOnce$'
---- FAIL: TestReconciliationSuccessOnce (0.00s)
-    --- FAIL: TestReconciliationSuccessOnce/repository_blocker_leaves_the_one-shot_incomplete (0.00s)
-        reconciliation_once_test.go:112: incomplete blocker was classified as an operation failure: "sync-once incomplete; one or more reconciliation operations failed; failure_class=dependency_or_internal; local_scrub=pending; remote_byte_audit=pending\n"
-FAIL
-FAIL	ncsync/cmd/ncsync	0.264s
-FAIL
-Error: exit status 1
-exit status 1

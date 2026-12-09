@@ -1,9 +1,0 @@
-environment=host; invocation=go test -race ./cmd/ncsync -run '^TestReconciliationSuccess(Pass|Age)$'
---- FAIL: TestReconciliationSuccessPass (0.00s)
-    --- FAIL: TestReconciliationSuccessPass/cancellation_after_committed_record_does_not_invalidate_success (0.00s)
-        reconciliation_success_test.go:178: cancellation retroactively invalidated committed success: context canceled
-FAIL
-FAIL	ncsync/cmd/ncsync	0.302s
-FAIL
-Error: exit status 1
-exit status 1

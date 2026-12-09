@@ -1,2 +1,0 @@
-environment=host; invocation=go test -race ./internal/state -run '^TestReconciliationSuccess(Store|FailureReopen)$'
-ok  	ncsync/internal/state	3.699s

@@ -1,2 +1,0 @@
-environment=host; invocation=go test -race ./cmd/ncsync -run '^TestReconciliationSuccessOnce$'
-ok  	ncsync/cmd/ncsync	1.281s

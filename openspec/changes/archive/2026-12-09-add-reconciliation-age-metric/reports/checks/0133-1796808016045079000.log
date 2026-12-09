@@ -1,2 +1,0 @@
-environment=host; invocation=go test -race ./cmd/ncsync -run '^(TestReconciliationSuccessServe|TestSchedulerRetriesWithoutPush|TestSchedulerReturnsStorageRecovery)$'
-ok  	ncsync/cmd/ncsync	(cached)

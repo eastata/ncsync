@@ -1,2 +1,0 @@
-environment=host; invocation=go test -race ./internal/state -run '^TestReconciliationUpgradeRecovery$'
-ok  	ncsync/internal/state	1.731s

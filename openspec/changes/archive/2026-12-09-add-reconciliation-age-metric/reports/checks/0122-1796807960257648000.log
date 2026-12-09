@@ -1,2 +1,0 @@
-environment=host; invocation=go test -race -count=3 -timeout=30s ./cmd/ncsync -run '^TestReconciliationSuccessLiveUncertainty$'
-ok  	ncsync/cmd/ncsync	1.216s
