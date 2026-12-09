@@ -1,0 +1,27 @@
+{
+  "decision": "READY_FOR_REVIEW",
+  "next_phase": "review",
+  "inputs": [
+    "planning artifacts"
+  ],
+  "actions": [
+    "inspected implementation and tests and compared deployed revision",
+    "planned and validated"
+  ],
+  "outputs": [
+    "proposal, design, five capability deltas, 20 implementation/test tasks"
+  ],
+  "validations": [
+    {
+      "command": "openspec validate large-file-restricted-mode --strict --no-interactive",
+      "result": "PASS"
+    }
+  ],
+  "unresolved_issues": [],
+  "change": "large-file-restricted-mode",
+  "phase": "plan",
+  "session_id": "ses_da5a7dcb3ffeDE87GVKPPLIqFJ",
+  "agent": "openspec",
+  "model": "openai/gpt-6.1-sol-flex",
+  "plan_fingerprint": "18be2a5f0652c5ceac8b779cd73eab70070927b48eedd237a00cc583df76934b"
+}
