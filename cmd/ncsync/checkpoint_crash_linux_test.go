@@ -1082,7 +1082,6 @@ func (a *checkpointCrashBarrierArtifact) signalAndBlock(value byte) error {
 	}
 	a.signaled = true
 	select {}
-	return nil
 }
 
 type checkpointCrashBarrierPublisher struct {
