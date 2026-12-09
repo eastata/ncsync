@@ -389,6 +389,7 @@ func (p *Publisher) ReclaimPublished(ctx context.Context, after state.IntentCurs
 		return state.IntentCursor{}, true, nil
 	}
 	bytesUsed, inodesUsed := int64(0), int64(0)
+	processed := false
 	for _, intent := range intents {
 		if err := ctx.Err(); err != nil {
 			return after, false, err
@@ -401,7 +402,8 @@ func (p *Publisher) ReclaimPublished(ctx context.Context, after state.IntentCurs
 		if err != nil {
 			return after, false, err
 		}
-		if bytes > maxBytes-bytesUsed || inodes > maxInodes-inodesUsed {
+		oversized := bytes > maxBytes-bytesUsed
+		if oversized && processed || inodes > maxInodes-inodesUsed {
 			continue
 		}
 		if err := p.applyIntent(ctx, intent); err != nil {
@@ -410,6 +412,10 @@ func (p *Publisher) ReclaimPublished(ctx context.Context, after state.IntentCurs
 		}
 		bytesUsed += bytes
 		inodesUsed += inodes
+		processed = true
+		if oversized {
+			break
+		}
 	}
 	return next, len(intents) < maxIntents, nil
 }
@@ -1104,9 +1110,9 @@ func (p *Publisher) reclaimAndForget(ctx context.Context, intent state.Intent, o
 			} else if err := p.storage.Remove(old.Ref); err != nil {
 				return fmt.Errorf("remove retired owned file: %w", err)
 			}
-			if err := p.storage.SyncDirectory(retiredDirectory); err != nil {
-				return fmt.Errorf("sync reclaimed retirement namespace: %w", err)
-			}
+		}
+		if err := p.storage.SyncDirectory(retiredDirectory); err != nil {
+			return fmt.Errorf("sync reclaimed retirement namespace: %w", err)
 		}
 	}
 	_, newMeta, err := decodeNew(intent)
@@ -1122,9 +1128,9 @@ func (p *Publisher) reclaimAndForget(ctx context.Context, intent state.Intent, o
 			if err := p.storage.RemoveDirectory(newMeta.Ref); err != nil {
 				return fmt.Errorf("remove unused prepared directory: %w", err)
 			}
-			if err := p.storage.SyncDirectory(retiredDirectory); err != nil {
-				return fmt.Errorf("sync prepared directory reclamation: %w", err)
-			}
+		}
+		if err := p.storage.SyncDirectory(retiredDirectory); err != nil {
+			return fmt.Errorf("sync prepared directory reclamation: %w", err)
 		}
 	}
 	if err := p.repo.DeleteIntent(ctx, intent.ID); err != nil {

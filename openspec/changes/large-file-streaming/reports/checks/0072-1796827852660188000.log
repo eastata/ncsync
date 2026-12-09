@@ -1,0 +1,11 @@
+environment=host; invocation=make lint
+go run github.com/golangci/golangci-lint/v2/cmd/golangci-lint@v2.15.0 run ./...
+cmd/ncsync/runtime.go:139:4: ineffectual assignment to recovering (ineffassign)
+			recovering = false
+			^
+1 issues:
+* ineffassign: 1
+exit status 1
+Error: exit status 1
+exit status 1
+make: *** [lint] Error 1

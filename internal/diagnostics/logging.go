@@ -11,6 +11,7 @@ import (
 	"strings"
 	"sync"
 	"time"
+	"unicode"
 	"unicode/utf8"
 )
 
@@ -460,6 +461,26 @@ func safeMessage(value string, maxBytes int) string {
 		return "[message omitted: input too large]"
 	}
 	return truncateUTF8(redact(value), maxBytes)
+}
+
+// SafeDetail returns a redacted, single-line error detail bounded to 512 UTF-8
+// bytes. Oversized inputs are refused before redaction to keep work bounded.
+func SafeDetail(value string) string {
+	if len(value) > maxInputMessageBytes {
+		return "[detail omitted: input too large]"
+	}
+	value = strings.ToValidUTF8(value, "\uFFFD")
+	var normalized strings.Builder
+	normalized.Grow(len(value))
+	for _, char := range value {
+		if unicode.IsControl(char) || unicode.Is(unicode.Cf, char) ||
+			char == '\u2028' || char == '\u2029' {
+			normalized.WriteByte(' ')
+			continue
+		}
+		normalized.WriteRune(char)
+	}
+	return truncateUTF8(redact(normalized.String()), 512)
 }
 
 func truncateUTF8(value string, maxBytes int) string {

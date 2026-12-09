@@ -1,0 +1,21 @@
+environment=linux; invocation=docker run --rm --name ncsync-check-22593-1796833310139694000 --platform linux/arm64 -v "$PWD:/workspace:ro" -w /workspace -e GOCACHE=/tmp/ncsync-gocache -e GOMODCACHE=/tmp/ncsync-gomodcache golang:1.27.4 go test -race ./cmd/ncsync -run '^TestLargeFileStreamHarness$' -count=1 -v
+go: downloading golang.org/x/sys v0.49.0
+go: downloading golang.org/x/sync v0.25.0
+go: downloading golang.org/x/time v0.12.0
+go: downloading github.com/gorilla/websocket v1.5.3
+go: downloading golang.org/x/text v0.44.0
+go: downloading modernc.org/sqlite v1.64.0
+go: downloading modernc.org/libc v1.80.1
+go: downloading modernc.org/memory v1.12.1
+go: downloading github.com/dustin/go-humanize v1.1.0
+go: downloading github.com/google/uuid v1.6.0
+go: downloading modernc.org/mathutil v1.7.1
+go: downloading github.com/remyoudompheng/bigfft v0.0.0-20230129092748-24d4a6f8daec
+=== RUN   TestLargeFileStreamHarness
+    large_stream_linux_test.go:41: large stream bytes=1048576 source_bytes=1048576 published_bytes=1048576 source_sha256=a663af74e5cbc19ec50b0fcca30f10e921f3f81553ca373c380fe83c5a41ab56 published_sha256=a663af74e5cbc19ec50b0fcca30f10e921f3f81553ca373c380fe83c5a41ab56 durable_sha256=a663af74e5cbc19ec50b0fcca30f10e921f3f81553ca373c380fe83c5a41ab56
+    large_stream_linux_test.go:41: request offsets=[0 65536 0] (restart range=65536; remote audit starts at zero); plan workers=1 requests=1 data_requests=1
+    large_stream_linux_test.go:41: bounded-memory observation: Linux peak RSS=58484 KiB, Go heap alloc=2244768 bytes, Go heap sys=7667712 bytes; includes in-process fixture, tests and race-detector overhead and is not an isolated transfer measurement
+--- PASS: TestLargeFileStreamHarness (1.16s)
+PASS
+ok  	ncsync/cmd/ncsync	2.185s
+Error response from daemon: No such container: ncsync-check-22593-1796833310139694000

@@ -1,0 +1,2 @@
+environment=host; invocation=go test -race ./internal/staging
+ok  	ncsync/internal/staging	1.427s

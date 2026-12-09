@@ -1,0 +1,11 @@
+{
+  "decision": "REJECTED",
+  "reason": "HIGH: design.md D2a and tasks.md T05/T06 treat !ncsync-resume:sha256:<hash> as proof of a new eligible checkpoint, but legacy checkpoint validators were unrestricted server-supplied strings (internal/dav/list.go entryFromDAV and state validation), so a legacy nonresumable validator can equal that marker. After a crash following an old final checkpoint, a later different strong validator can match the encoded string and an interior offset; verified old-prefix bytes can then be combined with the new version and published without a server checksum. The stated unconditional legacy discard is therefore false. Replan a collision-safe durable eligibility contract with legacy crash/reopen regression, respecting the replacement brief prohibition on a new persisted format or explicitly resolve that conflict before approval. HIGH: design.md D3/D5 and tasks.md T08/T11 omit an explicit joined EOF plus real error audit assertion; internal/audit/audit.go hashReader uses errors.Is(readErr, io.EOF), swallowing joined EOF/EIO, and the planned DAV body wrapper preserves that join. An otherwise matching read can incorrectly establish complete coverage. Require exact-EOF handling and focused local/remote audit regressions including a wrapped joined EOF/EIO and no successful coverage.",
+  "change": "large-file-streaming",
+  "phase": "review",
+  "session_id": "ses_da4fb92c8ffem66C5GESQ3cftj",
+  "agent": "openspec",
+  "model": "openai/gpt-6.1-terra-flex",
+  "plan_fingerprint": "2911d29231aa65f91ba8a2ad536972ec6ced6462cc972b903751bb2081f7e12e",
+  "next_phase": "blocked"
+}

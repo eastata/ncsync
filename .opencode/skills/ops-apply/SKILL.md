@@ -42,7 +42,7 @@ invariants (include relevant engineering/product excerpts), and progress; plus
 budget with positive startup, implementation and verification step estimates
 totaling at most 23. Explain file locations/interfaces in the packet rather than
 making the child rediscover them. This is an estimate, not a token guarantee.
-Target one turn; the three-turn task ceiling is for ordinary corrections, not
+Target one turn; the five-turn task ceiling is for ordinary corrections, not
 planned exhaustion. The generated packet is at most 8000 characters.
 
 Launch ops-task with that packet, identifying yourself as the openspec supervisor
@@ -80,14 +80,19 @@ assertion and acceptance fixes use this same path, including reopening done
 work via review after a later failing check. No diagnosis/grant/lint-only protocol.
 
 Stop on real requirement conflicts, unsafe scope or uncertain design. Two
-consecutive no-progress turns, two budget-exhausted turns, three task turns or
-40 total turns stop implementation; revise decomposition/context, don't add
+consecutive no-progress turns, two budget-exhausted turns, five task turns or
+60 total turns stop implementation; revise decomposition/context, don't add
 rounds. Keep earlier attempts and all source. `reconcile` records affected task
 IDs and concrete evidence after any necessary product review; it is not a budget
 reset or authorization to weaken requirements. Explicit pauses use `pause`;
 only a later explicit user request permits `resume` with user_requested:true
 and evidence. A pause permits capturing/reviewing stopped work, not new checks
 or implementation.
+
+Only an explicit user-requested, tested shared policy revision may change the
+numeric ceilings; it still counts all prior attempts and does not clear pauses,
+no-progress/exhaustion history or required review. Never edit a journal to grant
+extra turns or treat a higher ceiling as permission for planned exhaustion.
 
 ## Completion and change handling
 

@@ -1,0 +1,34 @@
+{
+  "decision": "BLOCKED",
+  "reason": "Execution reached the 40-turn change ceiling; T20 remains needs-work for unchecked artifact closes, T19 awaits ordered re-review, and T21 documentation is unfinished. Revise decomposition/context and obtain appropriate review; do not reset or migrate the execution journal.",
+  "inputs": [
+    "approved large-file-streaming proposal, design, delta specifications and task contracts",
+    "reports/execution.json"
+  ],
+  "actions": [
+    "reconciled revised task identities and preserved prior attempts",
+    "completed and reviewed T03-T18",
+    "captured T19 and T20 crash fixture work and recorded execution order T20 before T19 reacceptance",
+    "handled initial apply instructions: no lifecycle actions returned"
+  ],
+  "outputs": [
+    "reports/execution.json",
+    "reports/checks/0092-1796831193013818000.log"
+  ],
+  "unresolved_issues": [
+    "T20 has two unchecked artifact Close errors on failure paths; 40 worker turns used",
+    "T19 requires current exact focused check and ordered re-review after T20 acceptance",
+    "T21 documentation reconciliation and site build not completed",
+    "full final-tree checks, Compose functional suite, and opt-in 2^32+1 real-byte stream verification not completed"
+  ],
+  "known_session_cost_snapshot": 13.364679347500003,
+  "usage_note": "Snapshot of 25 known sessions includes bootstrap, prior primary/phase work and workers; may include unrelated primary work and excludes future activity. Missing telemetry and human effort remain unknown; not a savings claim.",
+  "timing_note": "Whole-workflow elapsed time and human effort not measured; individual check timings retained in journal.",
+  "change": "large-file-streaming",
+  "phase": "apply",
+  "session_id": "ses_da4f49336ffeWJDcE7NTeqwPAT",
+  "agent": "openspec",
+  "model": "openai/gpt-6.1-terra-flex",
+  "plan_fingerprint": "a6d9fb00bb2f21064db35535fac919bf8ffa6538668382ad272dd18a87470e42",
+  "next_phase": "blocked"
+}

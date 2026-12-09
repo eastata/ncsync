@@ -195,10 +195,16 @@ func runScheduler(ctx context.Context, opts schedulerOptions) error {
 		default:
 			setState(controller.StateRecovering, err, retryDelay)
 		}
-		opts.Logger.Warn("runtime work failed; retry scheduled", "class", outcomeName(outcome), "retry_in", retryDelay)
+		logClass := "internal"
+		matches := matchLocalFailures(err)
+		if matches.capacity || matches.fileTooLarge || matches.quota || matches.permission || matches.io || matches.session {
+			logClass = "storage"
+		}
+		opts.Logger.Warn(runtimeFailureDetail(err),
+			"component", "runtime", "event", "failure", "class", logClass, "retry_after", retryDelay.String())
 		armProbeTimer()
 		armTimer(retryDelay)
-		setState(controller.StateWaiting, nil, retryDelay)
+		setState(controller.StateWaiting, err, retryDelay)
 	}
 	runPass := func(fullScan bool) (bool, error) {
 		if fullScan && opts.ScheduleFullScan != nil {
@@ -241,7 +247,7 @@ func runScheduler(ctx context.Context, opts schedulerOptions) error {
 			recordFailure(err)
 		} else {
 			if failedPass {
-				opts.Logger.Info("sync pass recovered")
+				opts.Logger.Info("sync pass recovered", "component", "runtime", "event", "recovered")
 			}
 			failedPass = false
 			retryFullSchedule = false
@@ -348,16 +354,5 @@ func pushFailureClass(err error) string {
 		return "canceled"
 	default:
 		return "other"
-	}
-}
-
-func outcomeName(outcome controller.Outcome) string {
-	switch outcome {
-	case controller.OutcomeCanceled:
-		return "canceled"
-	case controller.OutcomeItem:
-		return "item"
-	default:
-		return "dependency"
 	}
 }

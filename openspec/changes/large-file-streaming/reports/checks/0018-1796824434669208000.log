@@ -1,0 +1,2 @@
+environment=host; invocation=go test -race ./internal/transfer
+ok  	ncsync/internal/transfer	1.266s

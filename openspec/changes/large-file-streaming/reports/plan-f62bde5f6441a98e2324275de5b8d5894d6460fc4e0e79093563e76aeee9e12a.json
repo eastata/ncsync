@@ -1,0 +1,44 @@
+{
+  "decision": "READY_FOR_REVIEW",
+  "next_phase": "review",
+  "inputs": [
+    "planning artifacts",
+    "rejected review findings",
+    "replacement requirements brief",
+    "relevant permanent specifications and implementation/tests"
+  ],
+  "actions": [
+    "replaced collision-prone validator markers with domain-separated existing opaque source-identity digests without changing stored representation or publisher validator equality",
+    "required legacy alias reopen regression and exact-EOF local/remote audit regressions",
+    "retained existing work, task checkboxes and execution history",
+    "validated revised planning artifacts"
+  ],
+  "outputs": [
+    "proposal.md",
+    "design.md",
+    "tasks.md",
+    "specs/mirror/spec.md",
+    "specs/resources/spec.md"
+  ],
+  "validations": [
+    {
+      "command": "git diff --check",
+      "result": "PASS"
+    },
+    {
+      "command": "openspec status --change large-file-streaming --json",
+      "result": "PASS"
+    },
+    {
+      "command": "openspec validate large-file-streaming --strict --no-interactive",
+      "result": "PASS"
+    }
+  ],
+  "unresolved_issues": [],
+  "change": "large-file-streaming",
+  "phase": "plan",
+  "session_id": "ses_da4fa24d5ffeb7ACiUk2CzU5dv",
+  "agent": "openspec",
+  "model": "openai/gpt-6.1-sol-flex",
+  "plan_fingerprint": "a6d9fb00bb2f21064db35535fac919bf8ffa6538668382ad272dd18a87470e42"
+}

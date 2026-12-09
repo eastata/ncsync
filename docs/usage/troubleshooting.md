@@ -59,7 +59,7 @@ A successful `check` only validates settings; it does not authenticate.
 `check --readiness` is also not a remote health test; see
 [command results]({{ '/usage/reference/' | relative_url }}).
 
-## Storage, permissions, lock, or disk-space error
+## Storage, permissions, file-size, lock, or disk-space error
 
 1. Verify that the intended persistent disk is mounted and the container
    still uses the **same enrolled folder**. An empty replacement folder at
@@ -75,8 +75,15 @@ A successful `check` only validates settings; it does not authenticate.
    df -i /srv/ncsync-allocation
    ```
 
-5. If full, free known, unrelated data **outside** the allocation or expand
-   storage. Do not delete mirror or control files to make room.
+5. If a log reports a file-size/extent, capacity, quota, permission, or I/O
+   failure, check the filesystem's per-file limits, available capacity, quota,
+   and process limits as applicable. Files above 4 GiB have no arbitrary
+   application payload ceiling, but actual transfer constraints still apply;
+   see [large-file behavior]({{ '/usage/behavior/' | relative_url }}#copying-files).
+6. If storage is full, free known, unrelated data **outside** the allocation or
+   expand storage. Do not delete mirror or control files to make room. Failed
+   transfers do not publish partial replacements; saved work retries while
+   previously published content is preserved.
 
 If the same enrolled storage cannot be verified, stop the service and get help.
 Do not enroll a replacement directory as a repair attempt.
@@ -101,8 +108,6 @@ than repeatedly running short-lived one-shot processes.
   already deleted or hours remaining.
 - `excluded_scopes` can include encrypted content. ncsync does not decrypt
   Nextcloud end-to-end encrypted files.
-- Individual files above **4 GiB** cannot be transferred.
-
 Do not force deletion or change policy just to clear a status count.
 
 ## Synchronization is current but audits are not

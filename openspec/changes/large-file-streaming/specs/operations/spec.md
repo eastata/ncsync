@@ -3,12 +3,12 @@
 ## ADDED Requirements
 
 ### Requirement: Ordinary actionable size and capacity failures
-Actual local size, capacity, quota, permission and I/O failures SHALL preserve
-their causes through ordinary failure/retry handling. Existing bounded,
-redacted log and CLI paths SHALL expose actionable size/capacity diagnostics,
-operation, attempted extent and safe source-relative context when available.
-Status SHALL retain an appropriate failure reason while waiting, without new
-fields. Remote HTTP errors SHALL NOT be treated as local filesystem evidence.
+Local size, capacity, quota, permission and I/O failures SHALL retain their
+causes. Bounded, redacted logs and CLI SHALL expose actionable diagnostics and
+available operation, extent and safe source-relative context. Status SHALL
+retain a failure reason without new fields. Remote network causes SHALL NOT
+alone be treated as local filesystem evidence; independent joined local causes
+SHALL remain actionable.
 
 #### Scenario: Filesystem rejects an extent
 - **WHEN** a local operation fails with EFBIG
@@ -17,6 +17,10 @@ fields. Remote HTTP errors SHALL NOT be treated as local filesystem evidence.
 #### Scenario: Capacity or quota is exhausted
 - **WHEN** staging capacity admission fails or local I/O reports ENOSPC or EDQUOT
 - **THEN** bounded user-visible diagnostics distinguish insufficient capacity or quota from size, permission, I/O and remote failures rather than reducing the available cause to a generic message.
+
+#### Scenario: Remote and local causes are wrapped or joined
+- **WHEN** a DAV request or response-body error wraps a network EIO or permission errno, alone or joined with a distinct local failure
+- **THEN** the remote cause alone does not trigger local storage diagnosis, status, or storage-session recovery; any independent local cause remains identifiable and follows its normal recovery policy.
 
 #### Scenario: Production serve enters storage-session recovery
 - **WHEN** a wrapped ENOSPC, EDQUOT, EACCES, EPERM or EIO leaves the production scheduler through its storage-failure predicate, or a recognized storage failure prevents opening a session

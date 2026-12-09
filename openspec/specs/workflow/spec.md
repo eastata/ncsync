@@ -68,8 +68,8 @@ and tests and request specific missing facts rather than ingesting full history.
 The helper SHALL atomically record queued/running/needs-work/blocked/done tasks,
 one pending reservation at most, actual child identity, source identity, changes,
 checks and concise handoff evidence. It SHALL reserve before launch, attach the
-native child ID and retain attempts on resume. There SHALL be at most three turns
-per task and 40 per change, including follow-ups. Fresh workers SHALL remain
+native child ID and retain attempts on resume. There SHALL be at most five turns
+per task and 60 per change, including follow-ups. Fresh workers SHALL remain
 normal for independent tasks; a bounded same-child follow-up MAY be used for a
 small correction when cheaper than rebuilding context. Models SHALL NOT change
 silently or use an unverified unavailable ID.
@@ -81,6 +81,10 @@ silently or use an unverified unavailable ID.
 #### Scenario: No progress or repeated exhaustion
 - **WHEN** two consecutive turns make no useful progress, two exhaust their budget, or a task/change ceiling is reached
 - **THEN** implementation stops for changed decomposition/context or design review; no exception-specific extension/grant protocol is used.
+
+#### Scenario: Explicitly revised execution policy
+- **WHEN** the user requests a bounded policy increase and the supervisor updates and tests the shared limits after inspecting the blocker and narrowing remaining work
+- **THEN** the revised limits count every existing attempt, including retired tasks and follow-ups; no journal, pause, acceptance, no-progress or exhaustion history is reset, and normal review/reconciliation is still required.
 
 ### Requirement: Tool-owned reporting and ordinary repair
 Tooling SHALL fetch the stopped child's response and actual changed paths/tree

@@ -1,0 +1,27 @@
+environment=host; invocation=go test -race ./internal/resource ./internal/staging
+ok  	ncsync/internal/resource	1.248s
+--- FAIL: TestCapacityReservationsLargeStreams (0.00s)
+    --- FAIL: TestCapacityReservationsLargeStreams/large_eligibility,_bounded_growth_bookkeeping_and_release (0.00s)
+panic: insufficient reserved service-volume capacity [recovered, repanicked]
+
+goroutine 37 [running]:
+testing.tRunner.func1.2({0x1050c6c08, 0x105191ec0})
+	<HOME>/.goenv/versions/1.27.4/src/testing/testing.go:2125 +0x2b8
+testing.tRunner.func1()
+	<HOME>/.goenv/versions/1.27.4/src/testing/testing.go:2128 +0x438
+panic({0x1050c6c08?, 0x105191ec0?})
+	<HOME>/.goenv/versions/1.27.4/src/runtime/panic.go:859 +0x120
+ncsync/internal/staging.TestCapacityReservationsLargeStreams.func1.1()
+	./internal/staging/capacity_test.go:82 +0x84
+testing.AllocsPerRun(0x3e8, 0xc00002de40)
+	<HOME>/.goenv/versions/1.27.4/src/testing/allocs.go:27 +0xd4
+ncsync/internal/staging.TestCapacityReservationsLargeStreams.func1(0xc0002126c8)
+	./internal/staging/capacity_test.go:80 +0x460
+testing.tRunner(0xc0002126c8, 0xc0001c04d0)
+	<HOME>/.goenv/versions/1.27.4/src/testing/testing.go:2195 +0x168
+created by testing.(*T).Run in goroutine 36
+	<HOME>/.goenv/versions/1.27.4/src/testing/testing.go:2260 +0x7c0
+FAIL	ncsync/internal/staging	0.328s
+FAIL
+Error: exit status 1
+exit status 1

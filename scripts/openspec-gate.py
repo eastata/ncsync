@@ -27,8 +27,8 @@ except ModuleNotFoundError:
 ROOT = Path(__file__).resolve().parent.parent
 TASK_AGENT = ("ops-task", "openai/gpt-6-luna-flex")
 WORKER_STEPS = 24
-MAX_ATTEMPTS = 3
-MAX_LAUNCHES = 40
+MAX_ATTEMPTS = 5
+MAX_LAUNCHES = 60
 MAX_PROMPT = 8000
 CHECK_TIMEOUT = 900
 DOCS_CHECK = "scripts/check-docs.sh"

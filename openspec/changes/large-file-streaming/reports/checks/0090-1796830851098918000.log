@@ -1,0 +1,28 @@
+environment=linux; invocation=docker run --rm --name ncsync-check-18567-1796830824702361000 --platform linux/arm64 -v "$PWD:/workspace:ro" -w /workspace -e GOCACHE=/tmp/ncsync-gocache -e GOMODCACHE=/tmp/ncsync-gomodcache golang:1.27.4 go test -race ./cmd/ncsync -run '^(TestCheckpointCrashFixture|TestCheckpointCrashReopen)$' -count=1 -v
+go: downloading golang.org/x/text v0.44.0
+go: downloading golang.org/x/sys v0.49.0
+go: downloading golang.org/x/sync v0.25.0
+go: downloading golang.org/x/time v0.12.0
+go: downloading github.com/gorilla/websocket v1.5.3
+go: downloading modernc.org/sqlite v1.64.0
+go: downloading modernc.org/libc v1.80.1
+go: downloading modernc.org/memory v1.12.1
+go: downloading github.com/dustin/go-humanize v1.1.0
+go: downloading github.com/google/uuid v1.6.0
+go: downloading modernc.org/mathutil v1.7.1
+go: downloading github.com/remyoudompheng/bigfft v0.0.0-20230129092748-24d4a6f8daec
+=== RUN   TestCheckpointCrashFixture
+--- PASS: TestCheckpointCrashFixture (0.00s)
+=== RUN   TestCheckpointCrashReopen
+=== RUN   TestCheckpointCrashReopen/unknown-size-without-response-length-discards-tail-checkpoint
+=== RUN   TestCheckpointCrashReopen/known-size-missing-response-etag-discards-checkpoint
+=== RUN   TestCheckpointCrashReopen/known-strong-matching-response-resumes-verified-prefix
+=== RUN   TestCheckpointCrashReopen/ineligible-complete-checkpoint-crash-before-publish
+--- PASS: TestCheckpointCrashReopen (5.63s)
+    --- PASS: TestCheckpointCrashReopen/unknown-size-without-response-length-discards-tail-checkpoint (1.43s)
+    --- PASS: TestCheckpointCrashReopen/known-size-missing-response-etag-discards-checkpoint (1.40s)
+    --- PASS: TestCheckpointCrashReopen/known-strong-matching-response-resumes-verified-prefix (1.35s)
+    --- PASS: TestCheckpointCrashReopen/ineligible-complete-checkpoint-crash-before-publish (1.45s)
+PASS
+ok  	ncsync/cmd/ncsync	6.649s
+Error response from daemon: No such container: ncsync-check-18567-1796830824702361000

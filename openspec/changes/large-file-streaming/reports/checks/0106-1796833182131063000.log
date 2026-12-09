@@ -1,0 +1,87 @@
+environment=host; invocation=go test -race ./internal/dav ./internal/transfer ./internal/audit -run '^(TestDAVRemoteErrorProvenance|TestTransferRemoteErrorProvenance|TestAuditJoinedEOFError)$' -count=1 -v
+=== RUN   TestDAVRemoteErrorProvenance
+=== RUN   TestDAVRemoteErrorProvenance/request_failure
+=== RUN   TestDAVRemoteErrorProvenance/response_body_read_and_close_failures
+=== RUN   TestDAVRemoteErrorProvenance/nil_EOF_joined_causes_idempotence_and_safe_rendering
+--- PASS: TestDAVRemoteErrorProvenance (0.00s)
+    --- PASS: TestDAVRemoteErrorProvenance/request_failure (0.00s)
+    --- PASS: TestDAVRemoteErrorProvenance/response_body_read_and_close_failures (0.00s)
+    --- PASS: TestDAVRemoteErrorProvenance/nil_EOF_joined_causes_idempotence_and_safe_rendering (0.00s)
+PASS
+ok  	ncsync/internal/dav	1.198s
+=== RUN   TestTransferRemoteErrorProvenance
+=== RUN   TestTransferRemoteErrorProvenance/open_error_from_fake_client_is_remote
+=== RUN   TestTransferRemoteErrorProvenance/mixed_fake_open_error_keeps_local_branch_separate
+=== RUN   TestTransferRemoteErrorProvenance/existing_DAV_boundaries_remain_separate_from_local_errno
+=== RUN   TestTransferRemoteErrorProvenance/existing_DAV_boundaries_remain_separate_from_local_errno/request_direct_first
+=== RUN   TestTransferRemoteErrorProvenance/existing_DAV_boundaries_remain_separate_from_local_errno/request_nested_last
+=== RUN   TestTransferRemoteErrorProvenance/existing_DAV_boundaries_remain_separate_from_local_errno/status_nested_first
+=== RUN   TestTransferRemoteErrorProvenance/existing_DAV_boundaries_remain_separate_from_local_errno/status_direct_last
+=== RUN   TestTransferRemoteErrorProvenance/remote_read_and_close_remain_separate_from_local_checkpoint_and_artifact_close
+--- PASS: TestTransferRemoteErrorProvenance (0.00s)
+    --- PASS: TestTransferRemoteErrorProvenance/open_error_from_fake_client_is_remote (0.00s)
+    --- PASS: TestTransferRemoteErrorProvenance/mixed_fake_open_error_keeps_local_branch_separate (0.00s)
+    --- PASS: TestTransferRemoteErrorProvenance/existing_DAV_boundaries_remain_separate_from_local_errno (0.00s)
+        --- PASS: TestTransferRemoteErrorProvenance/existing_DAV_boundaries_remain_separate_from_local_errno/request_direct_first (0.00s)
+        --- PASS: TestTransferRemoteErrorProvenance/existing_DAV_boundaries_remain_separate_from_local_errno/request_nested_last (0.00s)
+        --- PASS: TestTransferRemoteErrorProvenance/existing_DAV_boundaries_remain_separate_from_local_errno/status_nested_first (0.00s)
+        --- PASS: TestTransferRemoteErrorProvenance/existing_DAV_boundaries_remain_separate_from_local_errno/status_direct_last (0.00s)
+    --- PASS: TestTransferRemoteErrorProvenance/remote_read_and_close_remain_separate_from_local_checkpoint_and_artifact_close (0.00s)
+PASS
+ok  	ncsync/internal/transfer	1.165s
+=== RUN   TestAuditJoinedEOFError
+=== RUN   TestAuditJoinedEOFError/raw_zero_bytes
+=== RUN   TestAuditJoinedEOFError/wrapped_zero_bytes
+=== RUN   TestAuditJoinedEOFError/remote-marked_zero_bytes
+=== RUN   TestAuditJoinedEOFError/outer-wrapped_remote_zero_bytes
+=== RUN   TestAuditJoinedEOFError/raw_with_final_matching_bytes
+=== RUN   TestAuditJoinedEOFError/wrapped_with_final_matching_bytes
+=== RUN   TestAuditJoinedEOFError/remote-marked_with_final_matching_bytes
+=== RUN   TestAuditJoinedEOFError/outer-wrapped_remote_with_final_matching_bytes
+=== RUN   TestAuditJoinedEOFError/kind-1-raw_zero_bytes
+=== RUN   TestAuditJoinedEOFError/kind-1-wrapped_zero_bytes
+=== RUN   TestAuditJoinedEOFError/kind-1-remote-marked_zero_bytes
+=== RUN   TestAuditJoinedEOFError/kind-1-outer-wrapped_remote_zero_bytes
+=== RUN   TestAuditJoinedEOFError/kind-1-raw_final_matching_bytes
+=== RUN   TestAuditJoinedEOFError/kind-1-wrapped_final_matching_bytes
+=== RUN   TestAuditJoinedEOFError/kind-1-remote-marked_final_matching_bytes
+=== RUN   TestAuditJoinedEOFError/kind-1-outer-wrapped_remote_final_matching_bytes
+=== RUN   TestAuditJoinedEOFError/kind-1-exact_EOF_positive_control
+=== RUN   TestAuditJoinedEOFError/kind-2-raw_zero_bytes
+=== RUN   TestAuditJoinedEOFError/kind-2-wrapped_zero_bytes
+=== RUN   TestAuditJoinedEOFError/kind-2-remote-marked_zero_bytes
+=== RUN   TestAuditJoinedEOFError/kind-2-outer-wrapped_remote_zero_bytes
+=== RUN   TestAuditJoinedEOFError/kind-2-raw_final_matching_bytes
+=== RUN   TestAuditJoinedEOFError/kind-2-wrapped_final_matching_bytes
+=== RUN   TestAuditJoinedEOFError/kind-2-remote-marked_final_matching_bytes
+=== RUN   TestAuditJoinedEOFError/kind-2-outer-wrapped_remote_final_matching_bytes
+=== RUN   TestAuditJoinedEOFError/kind-2-exact_EOF_positive_control
+--- PASS: TestAuditJoinedEOFError (0.00s)
+    --- PASS: TestAuditJoinedEOFError/raw_zero_bytes (0.00s)
+    --- PASS: TestAuditJoinedEOFError/wrapped_zero_bytes (0.00s)
+    --- PASS: TestAuditJoinedEOFError/remote-marked_zero_bytes (0.00s)
+    --- PASS: TestAuditJoinedEOFError/outer-wrapped_remote_zero_bytes (0.00s)
+    --- PASS: TestAuditJoinedEOFError/raw_with_final_matching_bytes (0.00s)
+    --- PASS: TestAuditJoinedEOFError/wrapped_with_final_matching_bytes (0.00s)
+    --- PASS: TestAuditJoinedEOFError/remote-marked_with_final_matching_bytes (0.00s)
+    --- PASS: TestAuditJoinedEOFError/outer-wrapped_remote_with_final_matching_bytes (0.00s)
+    --- PASS: TestAuditJoinedEOFError/kind-1-raw_zero_bytes (0.00s)
+    --- PASS: TestAuditJoinedEOFError/kind-1-wrapped_zero_bytes (0.00s)
+    --- PASS: TestAuditJoinedEOFError/kind-1-remote-marked_zero_bytes (0.00s)
+    --- PASS: TestAuditJoinedEOFError/kind-1-outer-wrapped_remote_zero_bytes (0.00s)
+    --- PASS: TestAuditJoinedEOFError/kind-1-raw_final_matching_bytes (0.00s)
+    --- PASS: TestAuditJoinedEOFError/kind-1-wrapped_final_matching_bytes (0.00s)
+    --- PASS: TestAuditJoinedEOFError/kind-1-remote-marked_final_matching_bytes (0.00s)
+    --- PASS: TestAuditJoinedEOFError/kind-1-outer-wrapped_remote_final_matching_bytes (0.00s)
+    --- PASS: TestAuditJoinedEOFError/kind-1-exact_EOF_positive_control (0.00s)
+    --- PASS: TestAuditJoinedEOFError/kind-2-raw_zero_bytes (0.00s)
+    --- PASS: TestAuditJoinedEOFError/kind-2-wrapped_zero_bytes (0.00s)
+    --- PASS: TestAuditJoinedEOFError/kind-2-remote-marked_zero_bytes (0.00s)
+    --- PASS: TestAuditJoinedEOFError/kind-2-outer-wrapped_remote_zero_bytes (0.00s)
+    --- PASS: TestAuditJoinedEOFError/kind-2-raw_final_matching_bytes (0.00s)
+    --- PASS: TestAuditJoinedEOFError/kind-2-wrapped_final_matching_bytes (0.00s)
+    --- PASS: TestAuditJoinedEOFError/kind-2-remote-marked_final_matching_bytes (0.00s)
+    --- PASS: TestAuditJoinedEOFError/kind-2-outer-wrapped_remote_final_matching_bytes (0.00s)
+    --- PASS: TestAuditJoinedEOFError/kind-2-exact_EOF_positive_control (0.00s)
+PASS
+ok  	ncsync/internal/audit	1.163s

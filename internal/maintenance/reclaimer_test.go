@@ -392,15 +392,15 @@ func TestReclaimerReadsVersionOneCursorsAndPassesBoundedPages(t *testing.T) {
 	}
 	cutoff := wall.UnixNano()
 	if got := pages.orphanCalls[0]; got.cursor != initial.StagingOffset || got.cutoff != cutoff ||
-		got.limit != reclaimPageSize || got.bytes != stagingMaxBytes || got.inodes != stagingMaxInodes {
+		got.limit != reclaimPageSize || got.bytes != stagingByteTarget || got.inodes != stagingMaxInodes {
 		t.Errorf("orphan page = %+v, want cursor %d, cutoff %d and bounded arguments", got, initial.StagingOffset, cutoff)
 	}
 	if got := pages.checkpointCalls[0]; got.cursor != initial.Checkpoints || got.cutoff != cutoff ||
-		got.limit != reclaimPageSize || got.bytes != stagingMaxBytes || got.inodes != stagingMaxInodes {
+		got.limit != reclaimPageSize || got.bytes != stagingByteTarget || got.inodes != stagingMaxInodes {
 		t.Errorf("checkpoint page = %+v, want cursor %+v, cutoff %d and bounded arguments", got, initial.Checkpoints, cutoff)
 	}
 	if got := pages.retiredCalls[0]; got.cursor != initial.Retired || got.cutoff != cutoff ||
-		got.limit != retiredMaxIntents || got.bytes != stagingMaxBytes || got.inodes != stagingMaxInodes {
+		got.limit != retiredMaxIntents || got.bytes != stagingByteTarget || got.inodes != stagingMaxInodes {
 		t.Errorf("retired page = %+v, want cursor %+v, cutoff %d and bounded arguments", got, initial.Retired, cutoff)
 	}
 	if got := pages.scanCalls[0]; got.cursor != initial.Scans || got.cutoff != cutoff || got.limit != reclaimPageSize {
@@ -769,6 +769,36 @@ func TestReclaimerPageFailureReconstructionRepeatsOnlyUnpublishedProgress(t *tes
 	assertAllPagesUsedProgress(t, pages, 1, initial)
 	if got := readReclaimProgressFile(t, root); !reflect.DeepEqual(got, next) {
 		t.Errorf("progress after successful retry = %+v, want %+v", got, next)
+	}
+}
+
+func TestReclaimerDoesNotPublishProgressAfterStagingSyncFailure(t *testing.T) {
+	root := t.TempDir()
+	if err := os.Mkdir(filepath.Join(root, "control"), 0o700); err != nil {
+		t.Fatal(err)
+	}
+	initial := progress{
+		Version: 1, StagingOffset: 17,
+		Checkpoints: state.CheckpointReclaimCursor{AfterPath: "checkpoint/before", Valid: true},
+		Retired:     state.IntentCursor{CreatedUnixNS: 30, ID: "retired-before", Valid: true},
+		Scans:       state.ScanReclaimCursor{AfterID: 6},
+	}
+	seedReclaimProgress(t, root, initial)
+	syncFailure := errors.New("injected staging directory sync failure")
+	pages := &reclaimPages{
+		orphans: []orphanPageResult{{err: syncFailure}},
+	}
+	wall, elapsed := time.Unix(2_000_000_000, 0), time.Duration(0)
+	reclaimer := pages.reclaimer(t, reclaimTestStorage{root: root}, &wall, &elapsed)
+	if _, err := reclaimer.RunBatch(context.Background()); !errors.Is(err, syncFailure) {
+		t.Fatalf("RunBatch error = %v, want staging sync failure", err)
+	}
+	if got := readReclaimProgressFile(t, root); !reflect.DeepEqual(got, initial) {
+		t.Fatalf("progress after staging sync failure = %+v, want unchanged %+v", got, initial)
+	}
+	if len(pages.checkpointCalls)+len(pages.retiredCalls)+len(pages.scanCalls) != 0 {
+		t.Fatalf("later maintenance classes ran after staging sync failure: checkpoints=%v retired=%v scans=%v",
+			pages.checkpointCalls, pages.retiredCalls, pages.scanCalls)
 	}
 }
 

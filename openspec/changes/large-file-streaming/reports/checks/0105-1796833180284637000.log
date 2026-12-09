@@ -1,0 +1,2 @@
+environment=host; invocation=go test -race ./internal/publisher
+ok  	ncsync/internal/publisher	1.268s

@@ -284,7 +284,7 @@ class GateTests(unittest.TestCase):
 
     def test_task_and_change_effort_bounds(self):
         self.start()
-        for _ in range(3):
+        for _ in range(gate.MAX_ATTEMPTS):
             self.finish()
             self.review(accepted=False)
         with self.assertRaisesRegex(gate.GateError, "blocked"):
@@ -624,14 +624,14 @@ class GateTests(unittest.TestCase):
         with self.assertRaisesRegex(gate.GateError, "user paused"):
             self.prepare()
         self.execute("resume", user_requested=True, evidence="User explicitly continued.")
-        for _ in range(2):
+        for _ in range(gate.MAX_ATTEMPTS - 1):
             self.finish()
             self.review(accepted=False)
         self.execute("reconcile", affected_tasks=["T01"], execution_order=["T01", "T02"],
-                     evidence="Order change is not a fourth turn.")
+                      evidence="Order change does not grant another turn.")
         with self.assertRaisesRegex(gate.GateError, "effort bound"):
             self.prepare()
-        self.assertEqual(len(self.journal()["attempts"]), 3)
+        self.assertEqual(len(self.journal()["attempts"]), gate.MAX_ATTEMPTS)
 
     def test_decomposition_replaces_tasks_without_discarding_old_attempts(self):
         self.start()
@@ -758,6 +758,36 @@ class GateTests(unittest.TestCase):
             self.review(accepted=False)
             with self.assertRaisesRegex(gate.GateError, "effort bound"):
                 self.prepare()
+
+    def test_revised_policy_retains_history_and_enforces_new_ceiling(self):
+        self.assertEqual((gate.MAX_ATTEMPTS, gate.MAX_LAUNCHES), (5, 60))
+        self.start()
+        with patch.object(gate, "MAX_LAUNCHES", 1):
+            self.finish()
+            with self.run_true():
+                self.checks()
+            self.review(accepted=False)
+            with self.assertRaisesRegex(gate.GateError, "effort bound"):
+                self.prepare()
+        before = self.journal()
+        with patch.object(gate, "MAX_LAUNCHES", 2):
+            self.execute("pause", reason="Explicit pause survives the policy revision.")
+            self.start()
+            self.execute("reconcile", affected_tasks=["T01"],
+                         evidence="Inspected retained implementation; one small assertion remains.")
+            with self.assertRaisesRegex(gate.GateError, "user paused"):
+                self.prepare()
+            self.execute("resume", user_requested=True, evidence="Explicit continuation.")
+            self.assertEqual(self.journal()["attempts"], before["attempts"])
+            self.assertEqual(self.journal()["validations"], before["validations"])
+            self.assertEqual(self.journal()["tasks"]["T01"]["no_progress"],
+                             before["tasks"]["T01"]["no_progress"])
+            self.finish()
+            self.review(accepted=False)
+            with self.assertRaisesRegex(gate.GateError, "effort bound"):
+                self.prepare()
+        self.assertEqual(len(self.journal()["attempts"]), 2)
+        self.assertEqual(self.journal()["attempts"][0], before["attempts"][0])
 
     def test_usage_deduplicates_followups_and_never_invents_missing_cost(self):
         self.start()

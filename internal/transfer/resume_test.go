@@ -117,7 +117,7 @@ func TestResumeRequiresMatchingSourceVersionAndValidRange(t *testing.T) {
 			if err != nil {
 				t.Fatal(err)
 			}
-			repo.checkpoint = state.Checkpoint{Path: "file", SourceIdentity: transferer.sourceID, Validator: tc.validator, Offset: 2}
+			repo.checkpoint = state.Checkpoint{Path: "file", SourceIdentity: checkpointSourceIdentity(transferer.sourceID, true), Validator: tc.validator, Offset: 2}
 			if tc.wrongSource {
 				repo.checkpoint.SourceIdentity = "other"
 			}

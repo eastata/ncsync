@@ -1,0 +1,41 @@
+{
+  "decision": "READY_FOR_REVIEW",
+  "next_phase": "review",
+  "inputs": [
+    "existing planning artifacts and rejected review finding",
+    "declared permanent specifications",
+    "production scheduler/session recovery implementation and tests"
+  ],
+  "actions": [
+    "clarified D5 failure ownership and redacted actionable session-recovery diagnostics",
+    "split production-route regression and session logging into bounded T09; updated T08 and dependent task numbering",
+    "validated updated planning artifacts"
+  ],
+  "outputs": [
+    "proposal.md",
+    "design.md",
+    "tasks.md",
+    "specs/operations/spec.md"
+  ],
+  "validations": [
+    {
+      "command": "openspec status --change large-file-streaming --json",
+      "result": "PASS"
+    },
+    {
+      "command": "openspec validate large-file-streaming --strict --no-interactive",
+      "result": "PASS"
+    },
+    {
+      "command": "git diff --check",
+      "result": "PASS"
+    }
+  ],
+  "unresolved_issues": [],
+  "change": "large-file-streaming",
+  "phase": "plan",
+  "session_id": "ses_da52dee93ffeAAU8bq1DkYjIlo",
+  "agent": "openspec",
+  "model": "openai/gpt-6.1-sol-flex",
+  "plan_fingerprint": "b1711cdc964b349dc67500b17ec09b3099a5ccd6611713f47b02be1e4342c09e"
+}

@@ -1,0 +1,65 @@
+environment=host; invocation=go test -race ./cmd/ncsync -run '^(TestStorageSessionFailureVisibility|TestSchedulerReturnsStorageRecovery|TestReconciliationSuccessSessionReload)$' -count=1 -v
+=== RUN   TestSchedulerReturnsStorageRecovery
+--- PASS: TestSchedulerReturnsStorageRecovery (0.00s)
+=== RUN   TestReconciliationSuccessSessionReload
+=== RUN   TestReconciliationSuccessSessionReload/EIO_reload_prior
+2026/12/09 14:49:37 WARN verify local storage I/O and mount availability; storage session requires recovery: storage session requires recovery: input/output error component=runtime event=failure class=storage retry_after=1ms
+2026/12/09 14:49:37 INFO storage session recovered; durable publication replay completed component=runtime event=recovered
+=== RUN   TestReconciliationSuccessSessionReload/EIO_reload_candidate
+2026/12/09 14:49:37 WARN verify local storage I/O and mount availability; storage session requires recovery: storage session requires recovery: input/output error component=runtime event=failure class=storage retry_after=1ms
+2026/12/09 14:49:37 INFO storage session recovered; durable publication replay completed component=runtime event=recovered
+=== RUN   TestReconciliationSuccessSessionReload/EIO_reload_unknown
+2026/12/09 14:49:37 WARN verify local storage I/O and mount availability; storage session requires recovery: storage session requires recovery: input/output error component=runtime event=failure class=storage retry_after=1ms
+2026/12/09 14:49:37 INFO storage session recovered; durable publication replay completed component=runtime event=recovered
+=== RUN   TestReconciliationSuccessSessionReload/non-errno_reload_prior
+2026/12/09 14:49:37 WARN verify server reachability, dependency health, and service logs; storage session requires recovery: storage session requires recovery: ambiguous write failure component=runtime event=failure class=storage retry_after=1ms
+2026/12/09 14:49:37 INFO storage session recovered; durable publication replay completed component=runtime event=recovered
+=== RUN   TestReconciliationSuccessSessionReload/non-errno_reload_candidate
+2026/12/09 14:49:37 WARN verify server reachability, dependency health, and service logs; storage session requires recovery: storage session requires recovery: ambiguous write failure component=runtime event=failure class=storage retry_after=1ms
+2026/12/09 14:49:37 INFO storage session recovered; durable publication replay completed component=runtime event=recovered
+=== RUN   TestReconciliationSuccessSessionReload/non-errno_reload_unknown
+2026/12/09 14:49:37 WARN verify server reachability, dependency health, and service logs; storage session requires recovery: storage session requires recovery: ambiguous write failure component=runtime event=failure class=storage retry_after=1ms
+2026/12/09 14:49:37 INFO storage session recovered; durable publication replay completed component=runtime event=recovered
+=== RUN   TestReconciliationSuccessSessionReload/failed_close_prevents_replacement
+=== RUN   TestReconciliationSuccessSessionReload/identity_open_failure
+2026/12/09 14:49:37 WARN verify local storage I/O and mount availability; storage session requires recovery: storage session requires recovery: input/output error component=runtime event=failure class=storage retry_after=1ms
+=== RUN   TestReconciliationSuccessSessionReload/replay_failure
+2026/12/09 14:49:37 WARN verify local storage I/O and mount availability; storage session requires recovery: storage session requires recovery: input/output error component=runtime event=failure class=storage retry_after=1ms
+=== RUN   TestReconciliationSuccessSessionReload/timestamp_reload_failure
+2026/12/09 14:49:37 WARN verify local storage I/O and mount availability; storage session requires recovery: storage session requires recovery: input/output error component=runtime event=failure class=storage retry_after=1ms
+--- PASS: TestReconciliationSuccessSessionReload (0.02s)
+    --- PASS: TestReconciliationSuccessSessionReload/EIO_reload_prior (0.00s)
+    --- PASS: TestReconciliationSuccessSessionReload/EIO_reload_candidate (0.00s)
+    --- PASS: TestReconciliationSuccessSessionReload/EIO_reload_unknown (0.00s)
+    --- PASS: TestReconciliationSuccessSessionReload/non-errno_reload_prior (0.00s)
+    --- PASS: TestReconciliationSuccessSessionReload/non-errno_reload_candidate (0.00s)
+    --- PASS: TestReconciliationSuccessSessionReload/non-errno_reload_unknown (0.00s)
+    --- PASS: TestReconciliationSuccessSessionReload/failed_close_prevents_replacement (0.00s)
+    --- PASS: TestReconciliationSuccessSessionReload/identity_open_failure (0.00s)
+    --- PASS: TestReconciliationSuccessSessionReload/replay_failure (0.00s)
+    --- PASS: TestReconciliationSuccessSessionReload/timestamp_reload_failure (0.00s)
+=== RUN   TestStorageSessionFailureVisibility
+=== RUN   TestStorageSessionFailureVisibility/ENOSPC
+    runtime_recovery_test.go:164: failure record has wrong runtime storage retry fields: {Component:runtime Event:failure Message:verify available local storage capacity; storage session requires recovery: replace /safe/cache/later.bin offset=4096 extent=8192 password="[REDACTED]" Fields:map[class:storage event:failure retry_after:9.364846ms]}
+=== RUN   TestStorageSessionFailureVisibility/EDQUOT
+=== RUN   TestStorageSessionFailureVisibility/EACCES
+    runtime_recovery_test.go:164: failure record has wrong runtime storage retry fields: {Component:runtime Event:failure Message:verify local storage access permissions; storage session requires recovery: write /safe/cache/first.bin offset=4096 extent=8192 password="[REDACTED]" Fields:map[class:storage event:failure retry_after:9.294102ms]}
+=== RUN   TestStorageSessionFailureVisibility/EPERM
+=== RUN   TestStorageSessionFailureVisibility/EIO
+    runtime_recovery_test.go:164: failure record has wrong runtime storage retry fields: {Component:runtime Event:failure Message:verify local storage I/O and mount availability; storage session requires recovery: write /safe/cache/first.bin offset=4096 extent=8192 password="[REDACTED]" Fields:map[class:storage event:failure retry_after:8.919203ms]}
+=== RUN   TestStorageSessionFailureVisibility/fresh_initial_open_failure_is_bounded_and_cancellation_stops_probes
+    runtime_recovery_test.go:229: fresh open failure was not actionable: {Component:runtime Event:failure Message:verify available local storage capacity; open /safe/cache/initial.bin extent=8192 password="[REDACTED]" Fields:map[class:storage event:failure retry_after:9.239271ms]}
+=== RUN   TestStorageSessionFailureVisibility/storage_failure_status_stays_finite_and_uncertainty_is_latched
+--- FAIL: TestStorageSessionFailureVisibility (0.27s)
+    --- FAIL: TestStorageSessionFailureVisibility/ENOSPC (0.05s)
+    --- PASS: TestStorageSessionFailureVisibility/EDQUOT (0.05s)
+    --- FAIL: TestStorageSessionFailureVisibility/EACCES (0.05s)
+    --- PASS: TestStorageSessionFailureVisibility/EPERM (0.05s)
+    --- FAIL: TestStorageSessionFailureVisibility/EIO (0.05s)
+    --- FAIL: TestStorageSessionFailureVisibility/fresh_initial_open_failure_is_bounded_and_cancellation_stops_probes (0.03s)
+    --- PASS: TestStorageSessionFailureVisibility/storage_failure_status_stays_finite_and_uncertainty_is_latched (0.00s)
+FAIL
+FAIL	ncsync/cmd/ncsync	0.544s
+FAIL
+Error: exit status 1
+exit status 1

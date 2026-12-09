@@ -1,0 +1,38 @@
+environment=linux; invocation=docker run --rm --name ncsync-check-18949-1796831160218106000 --platform linux/arm64 -v "$PWD:/workspace:ro" -w /workspace -e GOCACHE=/tmp/ncsync-gocache -e GOMODCACHE=/tmp/ncsync-gomodcache golang:1.27.4 go test -race ./cmd/ncsync -run '^(TestCheckpointCrashFixture|TestCheckpointCrashReopen)$' -count=1 -v
+go: downloading golang.org/x/sys v0.49.0
+go: downloading golang.org/x/text v0.44.0
+go: downloading github.com/gorilla/websocket v1.5.3
+go: downloading golang.org/x/sync v0.25.0
+go: downloading golang.org/x/time v0.12.0
+go: downloading modernc.org/sqlite v1.64.0
+go: downloading modernc.org/libc v1.80.1
+go: downloading modernc.org/memory v1.12.1
+go: downloading github.com/google/uuid v1.6.0
+go: downloading modernc.org/mathutil v1.7.1
+go: downloading github.com/dustin/go-humanize v1.1.0
+go: downloading github.com/remyoudompheng/bigfft v0.0.0-20230129092748-24d4a6f8daec
+=== RUN   TestCheckpointCrashFixture
+=== RUN   TestCheckpointCrashFixture/unknown-size-with-response-length-crash-reopen
+=== RUN   TestCheckpointCrashFixture/known-strong-matching-response-crash-reopen
+--- PASS: TestCheckpointCrashFixture (2.79s)
+    --- PASS: TestCheckpointCrashFixture/unknown-size-with-response-length-crash-reopen (1.43s)
+    --- PASS: TestCheckpointCrashFixture/known-strong-matching-response-crash-reopen (1.36s)
+=== RUN   TestCheckpointCrashReopen
+=== RUN   TestCheckpointCrashReopen/unknown-size-without-response-length-discards-tail-checkpoint
+=== RUN   TestCheckpointCrashReopen/known-size-missing-response-etag-discards-checkpoint
+=== RUN   TestCheckpointCrashReopen/known-strong-matching-response-resumes-verified-prefix
+=== RUN   TestCheckpointCrashReopen/ineligible-complete-checkpoint-crash-before-publish
+=== RUN   TestCheckpointCrashReopen/legacy-marker-adversary-compatibility
+=== RUN   TestCheckpointCrashReopen/eligible-zero-offset-compatibility
+=== RUN   TestCheckpointCrashReopen/eligible-complete-offset-compatibility
+--- PASS: TestCheckpointCrashReopen (9.54s)
+    --- PASS: TestCheckpointCrashReopen/unknown-size-without-response-length-discards-tail-checkpoint (1.41s)
+    --- PASS: TestCheckpointCrashReopen/known-size-missing-response-etag-discards-checkpoint (1.43s)
+    --- PASS: TestCheckpointCrashReopen/known-strong-matching-response-resumes-verified-prefix (1.35s)
+    --- PASS: TestCheckpointCrashReopen/ineligible-complete-checkpoint-crash-before-publish (1.44s)
+    --- PASS: TestCheckpointCrashReopen/legacy-marker-adversary-compatibility (1.29s)
+    --- PASS: TestCheckpointCrashReopen/eligible-zero-offset-compatibility (1.25s)
+    --- PASS: TestCheckpointCrashReopen/eligible-complete-offset-compatibility (1.35s)
+PASS
+ok  	ncsync/cmd/ncsync	13.352s
+Error response from daemon: No such container: ncsync-check-18949-1796831160218106000

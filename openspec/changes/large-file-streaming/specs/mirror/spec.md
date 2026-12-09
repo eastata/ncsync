@@ -24,3 +24,15 @@ framing, checksums or checkpoint ownership.
 #### Scenario: Interrupted large replacement
 - **WHEN** a large transfer is interrupted or restarted
 - **THEN** the existing verified source/path/version-bound checkpoint rules determine resume or safe restart, and only the journaled publisher can expose a completed replacement.
+
+#### Scenario: Crash after an ineligible stream checkpoint
+- **WHEN** a process crashes after a periodic or final checkpoint of a stream whose original observation had unknown size or whose response did not prove the observed strong ETag
+- **THEN** a later known-size strong observation cannot reuse that checkpoint, even if its validator matches the original observation; the owned artifact is safely discarded and downloaded from offset zero.
+
+#### Scenario: Crash after an eligible stream checkpoint
+- **WHEN** the original observation had a known size and a strong ETag and the validated response proved that same ETag
+- **THEN** restart may resume only after the existing ownership, prefix digest, size and range checks succeed.
+
+#### Scenario: Legacy validator aliases a proposed eligibility marker
+- **WHEN** a legacy checkpoint has valid old bytes and a server-supplied validator equal to a resume-marker encoding for a later strong ETag
+- **THEN** the transfer rejects its legacy source identity, safely discards the owned checkpoint and downloads from zero without mixed-version publication; validators remain unchanged and eligibility uses domain-separated digests in the existing opaque source-identity representation.

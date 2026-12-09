@@ -1,0 +1,27 @@
+environment=host; invocation=go test -race ./cmd/ncsync ./internal/diagnostics
+2026/12/09 14:42:40 WARN storage session stopped; bounded recovery probe scheduled class=storage_io
+2026/12/09 14:42:40 INFO storage session recovered; durable publication replay completed
+2026/12/09 14:42:40 WARN storage session stopped; bounded recovery probe scheduled class=storage_io
+2026/12/09 14:42:40 INFO storage session recovered; durable publication replay completed
+2026/12/09 14:42:40 WARN storage session stopped; bounded recovery probe scheduled class=storage_io
+2026/12/09 14:42:40 INFO storage session recovered; durable publication replay completed
+2026/12/09 14:42:40 WARN storage session stopped; bounded recovery probe scheduled class=dependency_or_internal
+2026/12/09 14:42:40 INFO storage session recovered; durable publication replay completed
+2026/12/09 14:42:40 WARN storage session stopped; bounded recovery probe scheduled class=dependency_or_internal
+2026/12/09 14:42:40 INFO storage session recovered; durable publication replay completed
+2026/12/09 14:42:40 WARN storage session stopped; bounded recovery probe scheduled class=dependency_or_internal
+2026/12/09 14:42:40 INFO storage session recovered; durable publication replay completed
+2026/12/09 14:42:40 WARN storage session stopped; bounded recovery probe scheduled class=storage_io
+2026/12/09 14:42:40 WARN storage session stopped; bounded recovery probe scheduled class=storage_io
+2026/12/09 14:42:40 WARN storage session stopped; bounded recovery probe scheduled class=storage_io
+2026/12/09 14:42:40 WARN could not refresh durable status snapshot class=dependency_or_internal
+--- FAIL: TestRuntimeFailureVisibility (0.02s)
+    --- FAIL: TestRuntimeFailureVisibility/local_work_failures_retry,_retain_cause,_and_log_one_bounded_detail (0.02s)
+        --- FAIL: TestRuntimeFailureVisibility/local_work_failures_retry,_retain_cause,_and_log_one_bounded_detail/file_too_large (0.01s)
+            runtime_failure_test.go:241: failure detail "the filesystem or service process rejected the operation; check filesystem support and service process limits; write /safe/cache/large.bin offset=4096 extent=8192: file too large" missing "verify"
+FAIL
+FAIL	ncsync/cmd/ncsync	0.384s
+ok  	ncsync/internal/diagnostics	(cached)
+FAIL
+Error: exit status 1
+exit status 1

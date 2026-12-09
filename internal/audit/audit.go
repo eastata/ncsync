@@ -21,11 +21,10 @@ import (
 )
 
 const (
-	bufferBytes       = 256 << 10
-	maximumAuditBytes = int64(4 << 30)
-	defaultTarget     = 30 * 24 * time.Hour
-	failedRetryDelay  = time.Hour
-	maximumBatch      = 32
+	bufferBytes      = 256 << 10
+	defaultTarget    = 30 * 24 * time.Hour
+	failedRetryDelay = time.Hour
+	maximumBatch     = 32
 )
 
 // Repository is the durable bounded state surface needed by independent audits.
@@ -175,6 +174,9 @@ func (a *Auditor) RunBatch(ctx context.Context, kind int) (BatchResult, error) {
 		if inspectErr != nil {
 			return result, inspectErr
 		}
+		if err := ctx.Err(); err != nil {
+			return result, err
+		}
 		if mismatch {
 			if err := a.repository.QueueAuditRepair(ctx, entry.Path, nowNS); err != nil {
 				return result, fmt.Errorf("queue normal validated repair for %q: %w", entry.Path, err)
@@ -229,9 +231,6 @@ func (a *Auditor) inspect(ctx context.Context, kind int, entry state.Entry) (mis
 }
 
 func (a *Auditor) inspectLocal(ctx context.Context, entry state.Entry) (mismatch, missed bool, retErr error) {
-	if entry.RemoteSizeKnown && entry.RemoteSize > maximumAuditBytes {
-		return false, true, nil
-	}
 	releaseDescriptor, err := a.admission.Acquire(ctx, resource.Descriptor, 1)
 	if err != nil {
 		return false, false, fmt.Errorf("admit local scrub descriptor: %w", err)
@@ -251,12 +250,18 @@ func (a *Auditor) inspectLocal(ctx context.Context, entry state.Entry) (mismatch
 		releaseDescriptor()
 	}()
 	before, err := file.Stat()
-	if err != nil || !before.Mode().IsRegular() || before.Size() < 0 || before.Size() > maximumAuditBytes {
+	if err != nil || !before.Mode().IsRegular() || before.Size() < 0 {
 		return false, true, nil
 	}
-	digest, size, err := hashReader(ctx, file, maximumAuditBytes, a.admission)
+	digest, size, err := hashReader(ctx, file, a.admission)
 	if err != nil {
+		if ctx.Err() != nil {
+			return false, false, ctx.Err()
+		}
 		return false, true, nil
+	}
+	if ctx.Err() != nil {
+		return false, false, ctx.Err()
 	}
 	after, err := file.Stat()
 	if err != nil || before.Size() != after.Size() || !before.ModTime().Equal(after.ModTime()) || size != before.Size() {
@@ -266,9 +271,6 @@ func (a *Auditor) inspectLocal(ctx context.Context, entry state.Entry) (mismatch
 }
 
 func (a *Auditor) inspectRemote(ctx context.Context, entry state.Entry) (bool, bool, error) {
-	if entry.RemoteSizeKnown && entry.RemoteSize > maximumAuditBytes {
-		return false, true, nil
-	}
 	response, err := a.remote.OpenAudit(ctx, entry.Path)
 	if err != nil {
 		if ctx.Err() != nil {
@@ -282,7 +284,7 @@ func (a *Auditor) inspectRemote(ctx context.Context, entry state.Entry) (bool, b
 		}
 		return false, true, nil
 	}
-	digest, size, readErr := hashReader(ctx, response.Body, maximumAuditBytes, a.admission)
+	digest, size, readErr := hashReader(ctx, response.Body, a.admission)
 	closeErr := response.Body.Close()
 	if ctx.Err() != nil {
 		return false, false, ctx.Err()
@@ -296,7 +298,7 @@ func (a *Auditor) inspectRemote(ctx context.Context, entry state.Entry) (bool, b
 	return subtle.ConstantTimeCompare(digest, entry.Digest) != 1, false, nil
 }
 
-func hashReader(ctx context.Context, reader io.Reader, limit int64, admission *resource.Admission) ([]byte, int64, error) {
+func hashReader(ctx context.Context, reader io.Reader, admission *resource.Admission) ([]byte, int64, error) {
 	hasher := sha256.New()
 	buffer := make([]byte, bufferBytes)
 	var size int64
@@ -308,10 +310,14 @@ func hashReader(ctx context.Context, reader io.Reader, limit int64, admission *r
 		endWait := diagnostics.Waiting(ctx)
 		n, readErr := reader.Read(buffer)
 		endWait()
+		if n < 0 || n > len(buffer) {
+			return nil, size, fmt.Errorf("content reader returned invalid byte count %d", n)
+		}
 		if n > 0 {
 			emptyReads = 0
-			if int64(n) > limit-size {
-				return nil, size + int64(n), errors.New("content exceeds the bounded audit object size")
+			nextSize, err := addHashCount(size, int64(n))
+			if err != nil {
+				return nil, size, err
 			}
 			releaseWorker, err := admission.Acquire(ctx, resource.Worker, 1)
 			if err != nil {
@@ -319,11 +325,11 @@ func hashReader(ctx context.Context, reader io.Reader, limit int64, admission *r
 			}
 			_, _ = hasher.Write(buffer[:n])
 			releaseWorker()
-			size += int64(n)
+			size = nextSize
 			diagnostics.MarkProgress(ctx)
 		}
 		if readErr != nil {
-			if errors.Is(readErr, io.EOF) {
+			if readErr == io.EOF {
 				break
 			}
 			return nil, size, readErr
@@ -336,6 +342,16 @@ func hashReader(ctx context.Context, reader io.Reader, limit int64, admission *r
 		}
 	}
 	return hasher.Sum(nil), size, nil
+}
+
+func addHashCount(size, amount int64) (int64, error) {
+	if size < 0 {
+		return 0, errors.New("content audit byte count is negative")
+	}
+	if amount < 0 || amount > int64(^uint64(0)>>1)-size {
+		return size, errors.New("content audit byte count overflows int64")
+	}
+	return size + amount, nil
 }
 
 // GuardedLocalFiles opens only beneath the enrolled mirror through volume's

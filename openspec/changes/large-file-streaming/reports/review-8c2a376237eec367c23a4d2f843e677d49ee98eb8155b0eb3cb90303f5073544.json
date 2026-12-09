@@ -1,0 +1,11 @@
+{
+  "decision": "REJECTED",
+  "reason": "HIGH: design.md D5 and tasks.md T09 assume errors.Is errno matches imply local filesystem failures, but internal/dav/client.go RequestError.Unwrap exposes network causes, including syscall EIO/EACCES; HTTP-only network errors can therefore be misdiagnosed as local storage. Specify and test provenance-aware classification, including wrapped/joined remote errors, without weakening requirements. HIGH: T13 combines a new GET/range and generated-stream harness, real guarded repository/reopen, interruption/resume, publisher/replay, independent hashes, both audits and memory evidence in one 14-step implementation budget; storageFixture and transfer fakes do not supply that integrated harness. Decompose into bounded independently verifiable tasks with explicit shared test interfaces and preserve the required actual-large final check.",
+  "change": "large-file-streaming",
+  "phase": "review",
+  "session_id": "ses_da508236effeurutLch2hL6lgf",
+  "agent": "openspec",
+  "model": "openai/gpt-6.1-terra-flex",
+  "plan_fingerprint": "811006a26618cdffc05d704b862506ed0f5bf4c936567177bbc7544629cf1819",
+  "next_phase": "blocked"
+}

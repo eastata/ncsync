@@ -1,0 +1,8 @@
+environment=host; invocation=go test -race ./cmd/ncsync ./internal/diagnostics
+# ncsync/cmd/ncsync [ncsync/cmd/ncsync.test]
+cmd/ncsync/runtime_failure_test.go:19:2: "ncsync/internal/state" imported and not used
+FAIL	ncsync/cmd/ncsync [build failed]
+ok  	ncsync/internal/diagnostics	(cached)
+FAIL
+Error: exit status 1
+exit status 1

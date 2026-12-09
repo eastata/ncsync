@@ -1,0 +1,10 @@
+environment=host; invocation=go test -race ./internal/transfer -run '^TestCheckpointSourceIdentity$' -count=1 -v
+=== RUN   TestCheckpointSourceIdentity
+    checkpoint_eligibility_test.go:22: eligible vector: 87ea85f55a6736ab725f4ea9e415190b1dd36e330e434158db577b7def0e383e
+    checkpoint_eligibility_test.go:23: eligible checkpoint identity = "87ea85f55a6736ab725f4ea9e415190b1dd36e330e434158db577b7def0e383e", want "VECTOR_ELIGIBLE"
+--- FAIL: TestCheckpointSourceIdentity (0.00s)
+FAIL
+FAIL	ncsync/internal/transfer	0.305s
+FAIL
+Error: exit status 1
+exit status 1

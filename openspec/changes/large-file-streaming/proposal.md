@@ -14,7 +14,9 @@ a capability-management product.
 - Delete the redundant weighted staging-byte semaphore and per-growth release
   closures; retain serialized aggregate capacity accounting, inode admission,
   fixed buffers and recovery headroom. Use existing checkpoint barriers
-  periodically for all streams to release materialized capacity claims.
+  periodically for all streams to release materialized capacity claims, with
+   response eligibility bound into the existing opaque source-identity digest;
+   keep original validators and the existing persisted representation.
 - Permit one over-byte-target eligible cleanup object in an empty batch, then
   stop, without relaxing ownership, age, inode or unfinished-intent safeguards.
 - Expose ordinary filesystem/capacity failures through existing bounded,
@@ -23,7 +25,9 @@ a capability-management product.
   work retries. Keep retry,
   incomplete coverage, old-content preservation and success-history semantics.
 - Add focused boundary, failure, recovery and Linux sparse-storage regressions,
-  plus one opt-in real >4-GiB stream verification using existing test seams.
+   plus one opt-in real >4-GiB stream verification using existing test seams.
+- Reject legacy checkpoint/validator aliasing on restart and treat joined
+  EOF/I/O audit errors as missed coverage, never successful completion.
 - Reconcile public guides after implementation; distinguish eligible sizes from
   actual filesystem/process constraints and measured support.
 
@@ -49,7 +53,7 @@ Production scope: `internal/{staging,resource,transfer,audit,publisher,maintenan
 sanitization. Tests stay in these packages and existing Linux guarded-storage
 fixtures; public prose changes remain in `docs/`.
 
-No dependency additions, format changes, queue resets, re-enrollment, restricted
+No dependency additions, schema changes, queue resets, re-enrollment, restricted
 mode, ignored-file ledger, durable diagnostic outbox, capability probes, rolling
 admission windows or scheduling/fairness guarantees. Both abandoned changes and
 their journals remain untouched historical records, not dependencies.

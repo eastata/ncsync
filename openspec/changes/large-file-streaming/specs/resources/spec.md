@@ -40,3 +40,7 @@ byte coverage.
 #### Scenario: Byte check fails or detects drift
 - **WHEN** hashing fails, the file changes during local inspection, framing is inconsistent, or bytes differ from the recorded digest
 - **THEN** existing incomplete-coverage and normal repair semantics apply without optimistic coverage or altered bandwidth limits.
+
+#### Scenario: EOF is joined with an I/O failure
+- **WHEN** a local or remote audit read returns EOF joined with an I/O error, including through wrappers and alongside all expected matching bytes
+- **THEN** only exact EOF is successful termination; the I/O cause remains identifiable and the item and completed cycle retain missed coverage without refreshing the last complete audit timestamp.

@@ -45,15 +45,26 @@ change during a pass.
 
 Downloads stream into private staging with bounded memory. ncsync checks size,
 response framing, and supported server checksums, and computes a local SHA-256
-digest before publication. Individual files are capped at **4 GiB**.
+digest before publication. There is no arbitrary 4-GiB application payload
+ceiling: larger files are eligible, subject to signed 64-bit protocol sizes,
+process and filesystem limits (including per-file limits), available capacity,
+quotas, and permissions. These constraints vary; eligibility is not a guarantee
+that a particular device can store or transfer a file. See
+[storage troubleshooting]({{ '/usage/troubleshooting/' | relative_url }}#storage-permissions-file-size-lock-or-disk-space-error)
+for local failures.
 
-Interrupted downloads can resume only with a known size, strong ETag, matching
-source/path/version checkpoint, and valid server range response. Otherwise,
-bytes may be downloaded again. ETags are change validators, not checksums;
-when reliable source verification metadata is unavailable, assurance is reduced.
+Interrupted downloads can resume only when the original observation had a known
+size and strong ETag, the original response's ETag exactly matched it, a durable
+verified prefix matches the source/path/version checkpoint, and the server
+returns a valid matching range response. Otherwise, the transfer safely starts
+again from zero; bytes may be downloaded again. ETags are change validators,
+not checksums; when reliable source verification metadata is unavailable,
+assurance is reduced.
 
 Only the journaled publisher changes mirror contents. Saved publication work
-is replayed during recovery before normal synchronization resumes.
+is replayed during recovery before normal synchronization resumes. A failed
+download does not publish a partial replacement; saved work is retried and
+previously published content is preserved.
 
 ## Content checks
 

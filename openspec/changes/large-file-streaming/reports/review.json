@@ -3,25 +3,50 @@
   "next_phase": "apply",
   "inputs": [
     "planning artifacts",
-    "relevant implementation"
+    "relevant permanent specifications and implementation/tests",
+    "retained execution journal and intact crash-check logs",
+    "shared execution-policy diff and tests"
   ],
   "actions": [
-    "self-reviewed plan and feasibility"
+    "self-reviewed plan and feasibility",
+    "verified narrow T20 checked-close repair and T19 re-review order",
+    "inspected real SIGKILL/barrier/reopen, source ownership, range and publication assertions",
+    "verified final Linux, opt-in large-stream, Compose and pinned documentation validation routes",
+    "verified journal unchanged with 40 attempts, 92 checks and 17 accepted tasks"
   ],
   "outputs": [
     "review"
   ],
   "validations": [
     {
+      "command": "python3 scripts/openspec-gate.py check-review large-file-streaming",
+      "result": "PASS"
+    },
+    {
       "command": "openspec validate large-file-streaming --strict --no-interactive",
+      "result": "PASS"
+    },
+    {
+      "command": "make workflow-test",
+      "result": "PASS",
+      "detail": "59 tests and workflow path checks"
+    },
+    {
+      "command": "git diff --check",
       "result": "PASS"
     }
   ],
   "unresolved_issues": [],
+  "limitations": [
+    "Approval covers the revised continuation plan, not implementation completion or independent review",
+    "T20 must still repair the two ignored artifact.Close errors and pass semantic acceptance; T19 requires its exact focused check and re-review",
+    "Docker VM/Linux fixture scratch and memory must be checked before the required real 2^32+1-byte run; large-byte and final-tree release/documentation gates remain outstanding",
+    "No workers launched, implementation edited or execution journal reconciled during this review"
+  ],
   "change": "large-file-streaming",
   "phase": "review",
-  "session_id": "ses_da5298f86ffeGgavnR0pA1FzoH",
+  "session_id": "ses_da4747728ffeOdwc9P968y8Cvm",
   "agent": "openspec",
   "model": "openai/gpt-6.1-sol-flex",
-  "plan_fingerprint": "b1711cdc964b349dc67500b17ec09b3099a5ccd6611713f47b02be1e4342c09e"
+  "plan_fingerprint": "d84784b454425813324d18aca1c0e02a111c056a77c0b4da3063c2ad5bc08cc1"
 }

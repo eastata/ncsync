@@ -46,7 +46,7 @@ bounded diagnostics logger, not the default unfiltered slog handler.
 Use existing owners, persistence, retry and data flow. A valid size is eligible,
 not guaranteed feasible on any particular host.
 
-No schema/format change, capability reader/probe/framework, restricted mode,
+No schema change, capability reader/probe/framework, restricted mode,
 ignored ledger, allocation generation, process-limit management, requeue
 command, new CLI/config/status fields, durable diagnostic outbox, general
 logging repair, new scheduler, permanent skipping, small-file latency promise,
@@ -70,6 +70,19 @@ Remaining sums cannot exceed the manager's checked aggregate; make that
 invariant explicit under the existing locks. Close/rejected growth release
 exactly once, including grow/Close races. Do not count the durable resumed
 prefix as new capacity; allow complete and zero-byte resumes with nil claims.
+
+`Artifact.Read` is an `io.Reader` over checkpointed bytes, not a request to
+represent the whole caller buffer as an int64 extent. Bound each nonempty read
+by the checkpointed remaining bytes before computing its end; at the durable
+end return exact `io.EOF` without calling `ReadAt`. Thus a MaxInt64-sized
+artifact can return its last byte for a larger buffer and reach EOF on the next
+read without overflow. Preserve actual read errors, including EOF joined with
+EIO, and detect invalid read counts. A zero-length read does not advance the
+offset. An exact backing EOF before the checkpointed end is
+`io.ErrUnexpectedEOF`, not successful stream completion; preserve joined
+non-EOF causes. Treat a short `ReadAt` with nil error as unexpected EOF too.
+The bounded virtual final-byte test is arithmetic and reader-contract evidence,
+not a claim that MaxInt64 bytes were materialized or hashed.
 
 Whole-object byte permits currently impose workers×4-GiB admission and can
 self-block an unknown stream even after its capacity claims were consumed.
@@ -102,8 +115,10 @@ grow, unnecessarily demanding roughly twice the streamed space. Reusing
 SyncCheckpoint bounds this double counting without a new reservation protocol.
 Cost: additional existing sync/DB barriers every 8 MiB for nonresumable streams;
 no extra buffers, durable fields or release list. Sync failure stops normally.
-These checkpoints do not make an unknown or weak-validator transfer resumable:
-existing interruption/discard and subsequent eligibility checks remain.
+These barriers do not make an unknown-size, weak-validator or unverified-response
+transfer resumable, including after an abrupt process death. A later observation
+cannot establish what the original response proved. D2a defines the durable
+distinction and publisher contract; interruption cleanup alone is insufficient.
 
 Preserve ETag/range/Content-Length/EOF/checksum checks, cancellation, rehashing
 of real prefixes, final response-close checks and sole journaled publication.
@@ -111,12 +126,113 @@ Known-size remaining claims plus not-yet-checkpointed bytes remain conservative;
 capacity snapshots do not guarantee allocation against quota, delayed allocation
 or external writes.
 
+### D2a. Bind response eligibility into the existing opaque source identity
+
+For a fresh GET, open and validate the status, range, validator and available
+framing before creating the artifact or writing any body bytes. Close the response
+on every error, including failed capacity admission. A strong observed validator
+is eligible only when the *original observation* also has a known size and the
+validated response ETag exactly matches it. A Content-Length discovered from
+the response does not make an unknown observation resume-eligible. If a resumed
+request receives an ignored range, discard its old owner, issue and validate a
+fresh response, and apply this same rule before creating the replacement.
+
+Do not encode eligibility in Validator. Legacy DAV validators are arbitrary
+server-supplied strings, so even an exact hash marker there can alias a legacy
+validator. Keep Validator equal to the original observation in all owners,
+checkpoints, entries and intents; leave the publisher's exact validator equality
+and all path/ref/size/digest/file verification unchanged.
+
+Instead reuse the existing opaque, locally derived source-identity digest.
+Keep `sourceIdentity(identity, davRoot)` as the legacy/base lowercase SHA-256 hex
+of its existing five-field JSON. Add a transfer-local
+`checkpointSourceIdentity(base string, eligible bool) string`:
+
+- Eligible: lowercase SHA-256 hex of the exact ASCII bytes
+  `"ncsync/transfer/response-eligible/v1\x00" + base`.
+- Ineligible: lowercase SHA-256 hex of the exact ASCII bytes
+  `"ncsync/transfer/response-ineligible/v1\x00" + base`.
+
+Here `\x00` denotes one NUL byte, not four printable characters. The base is
+the internally computed 64-byte digest, never a validator or external override.
+All three preimage domains differ: legacy hashes a JSON object beginning `{`,
+whereas each new derivation starts with its distinct fixed domain. Safety uses
+the same SHA-256 collision resistance already relied on for source identities,
+not an assumption that remote validators avoid reserved strings. Do not accept
+legacy/base or ineligible identities as resume aliases.
+
+After validating the fresh response, Create uses the eligible or ineligible
+identity according to the original observation/response rule above. This owner
+is immutable through every periodic and final SyncCheckpoint; never promote
+ineligible ownership at EOF, response close, revalidation or publication.
+On restart require known-size strong observation, the exact eligible derived
+SourceIdentity, exact original Validator and `0 < offset < observed.RemoteSize`
+before ResumeOwned. Pass that exact owner to ResumeOwned and the original
+strong ETag to the range request. All other owners are discarded through
+DiscardOwned before a zero-offset GET; retain failures and work. Reject offset
+zero and complete-size checkpoints: creation/last write does not prove EOF,
+framing or response-close completion, including for empty files.
+
+This changes only how the transfer computes an opaque source-binding digest.
+The stored representation remains the existing 64-character lowercase SHA-256
+hex in SourceIdentity, with unchanged Validator, checkpoint fields, serialization,
+schema and artifact names. No new persisted format, eligibility field, parser,
+schema migration or publisher compatibility exception is needed (brief R6).
+All legacy checkpoints, even ones whose Validator equals the rejected resume
+marker for a later version, fail the eligible source-identity check and restart
+from zero. Old binaries similarly cannot match the new source identities.
+One-time legacy prefix redownload is intentional; unfinished publication intents
+still replay normally before transfer. Preserve coherent-backup rollback rules,
+owned discard, work and unknown files; no broad reset or re-enrollment.
+
+Test the production transfer and publisher contract together, not merely the
+identity helper. Linux subprocess regressions kill the transfer after a committed
+periodic checkpoint and after final checkpoint but before publisher invocation;
+reopen the real guard/repository, not a graceful transfer interruption. Unknown
+observation (with and without a response length) and known/strong observation
+with missing response ETag must restart from zero when the next observation has
+the same strong validator and known size. A response with matching strong ETag
+must instead verify the actual prefix and request the correct Range. Check
+uncheckpointed-tail, offset-zero and adversarial legacy-owner boundaries, actual publisher
+bytes, no partial publication, ownership, durable work and checked cleanup.
+The legacy regression seeds a real legacy-format final checkpoint (as if killed
+after its final commit) with valid old prefix bytes/digest and legacy base source
+identity. Its validator is exactly `!ncsync-resume:sha256:` plus SHA-256 hex of a
+later strong ETag; the later known-size observation is larger so the old final
+offset is interior. Use different old/new prefix bytes and no server checksum.
+After checked reopen the production transfer must discard before a zero-offset
+GET, never issue Range or publish mixed bytes, and preserve old published content
+and work until verified replacement. This seeded legacy fixture tests compatibility;
+new-writer process-crash cases still use actual subprocess kill/wait.
+T04 separately injects failed barrier commits with the staging repository seam.
+These process-crash/reopen tests are not physical power-loss evidence.
+The Linux test helper `runCheckpointCrashCase(t *testing.T, c checkpointCrashCase)`
+owns its generated HTTP server, subprocess and guarded storage; it accepts
+original known-size/response-length/response-ETag settings, a periodic or
+pre-publication stop point and expected resumed offset. A test-only Artifact
+wrapper signals only after the real SyncCheckpoint succeeds; a Publisher wrapper
+signals before invoking the real publisher. The parent kills and waits for the
+child, reopens storage, retries through the production transfer/publisher, and
+checks saved checkpoint, request offsets, old/new bytes and work. T19 establishes
+this interface with one ineligible and one eligible periodic case; T20 extends
+the same helper and assertions for the remaining cases.
+
 ### D3. Audit all eligible sizes
 
 Remove audit maximumAuditBytes and size-cap misses. Hash fixed chunks, checking
 the int64 count before adding; never return an overflowing error count. Keep
 local before/after stat stability, regular type, remote framing, close,
 cancellation, repair and missed-coverage semantics and shared rates.
+Only `readErr == io.EOF` completes hashing successfully; neither errors.Is EOF
+nor a wrapped EOF is sufficient. Preserve non-exact errors, including
+errors.Join(io.EOF, syscall.EIO) under ordinary wrappers and dav.RemoteError,
+with no successful digest result and errors.Is(EIO) still true. Apply this with
+both zero bytes and all expected matching bytes returned alongside the error.
+Local and remote RunBatch regressions must record a missed item, not a repair
+or successful byte coverage, and carry that miss through end-of-page/cycle
+progress without advancing LastComplete. Strengthen the audit repository fake
+to model missed-count/last-complete semantics rather than setting LastComplete
+unconditionally on a cycle boundary. Exact EOF remains a positive control.
 Small real streams prove digest/EOF behavior; large metadata with injected
 first-read errors proves selection only, never full large-file hashing.
 
@@ -153,12 +269,43 @@ Reuse the existing diagnostic sanitizer via one internal exported
 `diagnostics.SafeDetail(string) string`: at most 512 UTF-8 bytes, existing
 64-KiB input refusal/redaction, and single-line control-character normalization.
 No arbitrary attributes are newly admitted to the logger. A small cmd-local
-`runtimeFailureDetail(error) string` selects finite advice using errors.Is:
+`runtimeFailureDetail(error) string` selects finite advice from **local** causes:
 EFBIG (filesystem or process extent rejection), ErrCapacity/ENOSPC (capacity),
 EDQUOT (quota), EACCES/EPERM (permission), EIO (I/O), otherwise generic advice.
 Prepend the finite diagnosis/advice so long context cannot truncate it away;
-append bounded sanitized wrapped context when useful. HTTP-only errors never
-match local errno. No persistent classifier or origin/capability policy.
+append bounded sanitized wrapped context when useful.
+
+Error identity alone is not provenance: `dav.RequestError.Unwrap` exposes
+network syscalls, and response-body Read/Close can return raw network errnos.
+Add `dav.RemoteError` (safe method/path and operation, `Unwrap` preserving the
+cause) and `dav.WrapRemoteError(method, path, operation string, err error) error`
+for remote body/request boundaries. It is idempotent for an already marked
+remote error, never wraps a mixed local/remote result, and does not unwrap
+through joins to decide idempotence. Preserve nil and exact `io.EOF`; preserve joined EOF plus a real
+error as an error with both identities. Never render the underlying URL or
+credentials. Mark production DAV response body Read/Close errors and mark
+OpenDownload and body errors at the transfer client interface too, including
+fakes. Do not wrap the entire transfer/list result: checkpoint, artifact close,
+discard or callback errors may be independent local branches. Existing
+`dav.RequestError` and `dav.StatusError` are remote boundaries as well.
+
+Use a cmd-local branch-aware local-cause matcher for diagnostics, work status,
+and the existing `isStorageSessionFailure`/`isServeStorageFailure` paths:
+walk single- and multi-error unwraps, pruning remote boundaries before matching
+local sentinel/errno leaves. Do not run errors.Is on a parent that can contain
+remote descendants. Recognize existing local volume sentinels, staging capacity
+and explicit storage-recovery markers, and retain the existing errno set for
+unmarked errors from established local operation/session owners. A remote-only
+branch never triggers storage advice, storage status, or session recovery;
+unknown causes get generic advice. In a join, independent local failures remain
+visible and drive the same local retry/recovery policy even if a remote branch
+contains the same errno. Ordinary errors.Is/As on the original error still sees
+all causes. This narrowly corrects provenance, not a new capability policy.
+Tests must exercise actual wrapped DAV request errors, body Read/Close, joined
+remote plus local failures, outer wrappers, and the production scheduler
+predicate; HTTP status, cancellation and EOF semantics stay intact.
+The DAV body wrapper's preserved EOF/EIO join must also traverse the remote
+audit regression in T11; T08 establishes exact-EOF audit behavior independently.
 
 There are two production failure owners; scheduler-only wiring is insufficient:
 
@@ -240,6 +387,26 @@ audit to completion. One worker/request, bounded generated buffers, and sampled
 Go heap/RSS or process peak memory observations are recorded with their scope
 (in-process server/test/race overhead is not production-only RSS).
 
+Build that test in three separately verified layers: (1) a deterministic
+offset-addressable generated reader and local GET/range fixture, (2) a guarded
+transfer/reopen/publication helper returning its live guard/repository and
+published path after verified resume, and (3) independent full-byte hashes,
+replay and both audits plus measurements and the opt-in test. The first two
+layers each have their own small focused regression; the third calls exactly
+the same helper at small and large sizes. Ownership and checked cleanup of the
+returned guard/repository are explicit; no layer fabricates a digest or skips
+the real prefix.
+
+Test-only interface: `newLargeStreamSource(t *testing.T, size int64)
+*largeStreamSource`; its URL field and `Reader(offset int64) io.Reader`,
+`InterruptOnce(after int64)` and `Requests() []int64` methods supply fresh
+source bytes, one armed interruption and a snapshot of GET offsets (zero for
+an ordinary GET). The source is safe for the HTTP goroutine and test reader.
+`runLargeStreamTransfer(t *testing.T, size int64) *largeStreamResult` returns
+source, `state.Entry`, `*volume.Guard`, `*state.Repository`, DAV client,
+shared admission and published path for audit/replay. It owns and registers
+checked cleanup of all live resources; callers borrow them until cleanup.
+
 Expose opt-in only as a Go test flag `-large-file-stream`, not service config.
 The same test helper runs at small size in routine focused verification.
 The explicit large command is a supervisor final check, not a 90-second worker
@@ -249,6 +416,92 @@ prerequisite. No target-device or full Nextcloud large-upload certification is
 implied by an in-process HTTP test.
 
 ## Verification and worker boundaries
+
+### Resume diagnosis after the 40-turn stop
+
+This is a continuation of this change, not a replacement change. Preserve its
+17 accepted tasks (T01 and T03–T18), all 40 launches, retired T02, all 92
+validation records and useful unaccepted T19/T20 source. Do not initialize a
+new journal, rename tasks to obtain fresh budgets or modify checkboxes in plan.
+The previous apply report remains historical BLOCKED, not test failure evidence
+for an unrun command.
+
+**Observed cause:** the change exhausted the old 40-launch policy while the
+latest combined Linux crash check passed. In
+`reports/checks/0092-1796831193013818000.log` both T19 cases and all seven T20
+cases actually execute and pass; Go reports 13.352 seconds, and the journal's
+whole invocation is about 33 seconds including container/toolchain startup.
+Acceptance was correctly withheld because compatibility setup ignores
+`artifact.Close()` errors following failed Write and failed SyncCheckpoint
+(`cmd/ncsync/checkpoint_crash_linux_test.go`, currently lines 266/272).
+Passing normal-path tests do not establish checked cleanup on failure paths.
+This is a small test implementation defect, not a demonstrated production
+streaming failure, OOM, disk limit or macOS/Docker incompatibility.
+
+Earlier failures were implementation/fixture defects, not a reason to remove
+the safety scenarios. Check 0085 was an unused-import build failure. Check 0088
+had incorrect prefix/tail assumptions and rejected the pre-publication case's
+valid zero stopAt; check 0089 signaled the periodic C barrier instead of the
+intended publisher P barrier. Semantic review also found an incorrect independent
+source-identity encoding and exact-8-MiB assumptions despite variable network
+read sizes. The retained source fixes these and restores T19's parent cases;
+0092 supplies historical execution evidence. Other historical failures include
+unfinished expected-hash vectors, fake/assertion mismatches, compile errors and
+lint findings; they are not hardware-capacity measurements.
+
+The trailing Docker "No such container" in 0092 follows Go PASS: the helper runs
+`docker rm -f` after `docker run --rm` has already removed the container. Its
+cleanup subprocess has check=False and does not change the recorded exit zero.
+This noise is not the application/test failure or an instruction to remove
+unrelated Docker resources. No cleanup-runner redesign is needed here.
+
+**Scope/resource decision:** retain the small deterministic host tests, Linux
+sparse tests, bounded ~10-MiB subprocess-crash cases and one opt-in 2^32+1-byte
+stream with independent hashes and both audits. These exercise distinct claims.
+Do not require actual MaxInt64 or 41.69-GB streams: those remain bounded
+arithmetic/metadata evidence and an optional larger manual exercise respectively.
+Do not multiply the large run by every metadata/crash permutation or require
+Nextcloud for guarded-storage evidence. Do not remove hashes, durability,
+ownership, checked-close or restart assertions merely to get acceptance.
+The >4-GiB command, final full suites, Compose and documentation build have not
+run on the final tree; unrun is neither failed nor passed.
+
+macOS cannot execute the real Linux guard natively; the existing local Linux
+ARM64 container already ran the crash and small stream regressions successfully.
+Native Linux also suffices. The large stream keeps bounded buffers but performs
+several full payload generation/hash/I/O passes, with race instrumentation,
+and hundreds of existing 8-MiB durability barriers. Runtime is hardware-sensitive;
+900 seconds is an execution ceiling, not a product throughput requirement.
+Before the one supervisor-owned opt-in run, inspect free space in the **Linux
+fixture filesystem/Docker VM**, not only host APFS, and confirm at least 8 GiB
+plus toolchain/cache overhead, available VM memory and the pinned image.
+No actual large-run timeout/OOM/ENOSPC has been recorded; do not blame the laptop
+or remove -race based on speculation. If measured execution exceeds the ceiling,
+retain the failure and propose a narrowly reviewed timing/tooling adjustment or
+run on adequate native Linux; do not silently shrink bytes or skip audits.
+
+**Bounded continuation:** at the user's explicit request, the supervisor updates
+the shared workflow policy/helper/tests/ops-apply guidance from 3/40 to 5 turns
+per task / 60 per change. All existing attempts still count, leaving at most
+20 additional launches, not 60 new ones. Keep 24-step workers, 8000-character
+packets, 90/900-second checks, single pending child and both two-no-progress and
+repeated-exhaustion stops. The ceiling is correction headroom, not a plan to
+spend five turns per task. This policy edit is supervisor-owned tooling work,
+not a delegated product task or journal migration.
+
+After current plan review, reconcile only T19/T20/T21 and inspected tooling
+source, retaining all accepted contracts. Explicitly restore the full execution
+order T01,T03–T18,T20,T19,T21: T19's base implementation already exists, while
+T20's retained shared-helper extensions must finish before T19 reacceptance.
+One compact T20 worker should change only the two compatibility artifact-close
+failure paths to report/join the original and Close errors, without changing
+SIGKILL semantics or other child setup. Supply those exact locations and the
+existing code, not another whole-fixture build assignment. Run the combined
+focused check and vet/lint early; accept T20 only after inspected cleanup and
+actual output, then supervisor-run T19's exact focused check and re-review it
+without a new worker. T21 remains the final documentation task. Source changes
+require fresh final-tree evidence, not deletion of prior logs. No application
+implementation or execution-journal reconciliation occurs in this plan phase.
 
 Tasks define exact commands and assertions. Each packet carries only its D
 section, dependencies, paths, signatures, non-goals and current progress.
@@ -303,7 +556,7 @@ only; any later presentation/interaction change needs separate browser evidence.
 
 ## Migration Plan
 
-No state/config migration. Stop cleanly, preserve the allocation and deploy the
+No schema/config migration. Stop cleanly, preserve the allocation and deploy the
 validated binary under existing supervision. Pending work becomes eligible on
 normal retry, not necessarily immediately before its existing due time.
 Existing schema-9-to-10 compatibility is unchanged. An older binary retains

@@ -1,0 +1,2 @@
+environment=host; invocation=go test -race ./internal/audit
+ok  	ncsync/internal/audit	1.328s
