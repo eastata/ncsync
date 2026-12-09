@@ -1,9 +1,0 @@
-environment=host; invocation=go test -race ./internal/staging ./internal/maintenance
-# ncsync/internal/staging
-internal/staging/staging.go:377:39: undefined: processed
-internal/staging/staging.go:389:3: undefined: processed
-FAIL	ncsync/internal/staging [build failed]
-FAIL	ncsync/internal/maintenance [build failed]
-FAIL
-Error: exit status 1
-exit status 1

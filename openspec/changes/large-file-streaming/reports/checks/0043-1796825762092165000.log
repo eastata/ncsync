@@ -1,9 +1,0 @@
-environment=host; invocation=go test -race ./internal/publisher
---- FAIL: TestReclaimLargeRetirementArtifacts (0.01s)
-    --- FAIL: TestReclaimLargeRetirementArtifacts/inode_limit (0.00s)
-        reclaim_test.go:403: over-inode-limit page = ({CreatedUnixNS:10 ID:00000000000000000000000000000004 Valid:true}, false, <nil>), want complete without reclaim
-FAIL
-FAIL	ncsync/internal/publisher	0.278s
-FAIL
-Error: exit status 1
-exit status 1

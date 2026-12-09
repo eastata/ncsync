@@ -1,2 +1,0 @@
-environment=host; invocation=go test -race ./internal/largefile
-ok  	ncsync/internal/largefile	1.177s

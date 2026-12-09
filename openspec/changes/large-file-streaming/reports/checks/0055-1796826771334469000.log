@@ -1,3 +1,0 @@
-environment=host; invocation=go test -race ./internal/diagnostics ./cmd/ncsync
-ok  	ncsync/internal/diagnostics	1.595s
-ok  	ncsync/cmd/ncsync	1.324s

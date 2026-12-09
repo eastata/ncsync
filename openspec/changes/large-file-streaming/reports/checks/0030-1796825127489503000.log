@@ -1,8 +1,0 @@
-environment=host; invocation=go test -race ./internal/audit
---- FAIL: TestRunBatchQueuesDriftAndAdvancesIneligibleItems (0.00s)
-    audit_test.go:217: durable cursor advances = [directory drift.bin encrypted.bin]
-FAIL
-FAIL	ncsync/internal/audit	0.324s
-FAIL
-Error: exit status 1
-exit status 1

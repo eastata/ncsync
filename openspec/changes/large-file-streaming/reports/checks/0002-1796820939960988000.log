@@ -1,3 +1,0 @@
-environment=host; invocation=go test -race ./internal/resource ./internal/staging
-ok  	ncsync/internal/resource	(cached)
-ok  	ncsync/internal/staging	1.267s
