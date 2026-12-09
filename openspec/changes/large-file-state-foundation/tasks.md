@@ -1,14 +1,26 @@
 # Tasks
 
+> **CANCELED — DO NOT EXECUTE.** Checkboxes and execution reports below record
+> historical work, not current authorization. The implementation was removed
+> from the build and retained as text under
+> `../../records/large-file-failed-approach/implementation/`.
+
 ## 1. Policy repository
 
-All tasks are unimplemented. This stage replaces original T01–T04, state-success work from T17, schema-storage work from T18 and independent logger work from T12/T13/T17 in `large-file-restricted-mode`. It must finish and archive before that change starts. No workflow-control edits. Each task budgets 4 startup, 12 implementation, 6 verification and 2 reporting steps (24 total); bounded gates longer than a worker's 90 seconds run under the supervisor's 900-second limit. Estimates are not measured guarantees. Stop to replan if a scoped task cannot fit; no planned exhaustion rounds.
+This stage replaces original T01–T04, state-success work from T17, schema-storage work from T18 and independent logger work from T12/T13/T17 in `large-file-restricted-mode`. It must finish and archive before that change starts. No workflow-control edits. Each task normally budgets 4 startup, 12 implementation, 6 verification and 2 reporting steps (24 total); bounded gates longer than a worker's 90 seconds run under the supervisor's 900-second limit. Estimates are not measured guarantees. Stop to replan if a scoped task cannot fit; no planned exhaustion rounds.
 
-Checks below are future commands, not passes. Whole-package checks run actual regressions without speculative name filters, except the explicitly named future Linux regression. Production and fake interfaces change together. Each accepted task publishes its concrete small interface handoff for dependents. This revision addresses review R1/R2 with T02 reader compatibility and a separate T05 eligibility task; former T05–T16 become T06–T17. All tasks remain unimplemented; there is no execution evidence to carry forward.
+Checks below are required commands, not claims of final-tree passes. Whole-package checks run actual regressions without speculative name filters, except the explicitly named Linux regressions. Production and fake interfaces change together. Each accepted task publishes its concrete small interface handoff for dependents. T18 and T01 are accepted after the bounded repair and supervisor re-review; preserve their attempts and evidence. T02 is blocked pending the decomposition and milestone-boundary decision described in design F2; its retained contract is not ready for delegation. Task IDs preserve existing journal history and T17 remains the last documentation task.
 
-- [ ] T01: Define policy snapshots and contextual capability evidence
+- [x] T01: Define policy snapshots and contextual capability evidence
   Scope: `internal/largefile/policy.go`, `internal/largefile/policy_test.go`, `internal/largefile/limits_linux.go`, `internal/largefile/limits_other.go`.
   Acceptance: Implement F1 snapshot/evidence/outcome/gate and injected process-limit reader. Assert exact threshold, signed-int64 arithmetic, all-branch/cycle-bounded classification, unknown-origin/HTTP non-evidence, finite/infinite/zero limits and EFBIG joined with EIO/ENOSPC/cancellation. Never raise limits or probe disk. Non-Linux explicitly reports unavailable.
+  Category: host-unit
+  Environment: host
+  Validation: `go test -race ./internal/largefile`.
+
+- [x] T18: Repair bounded error traversal safety
+  Scope: `internal/largefile/policy.go`, `internal/largefile/policy_test.go`.
+  Acceptance: Use retained partial T01 interfaces without requiring T01 acceptance. Fail closed on incomplete/cyclic traversal before capacity, cancellation or capability, retaining cause and incomplete marker. Guard active-path map operations and shallow equality on actual value comparability, including target; still traverse and shallow-match non-comparable nodes, with budget-bounded cycles. Assert no panic for a statically comparable error struct whose `any` holds `[]byte` and for a directly non-comparable error: unknown terminal defers, transparent EIO wrapper is serious, qualifying EFBIG wrapper and shallow `Is` match restrict, with original cause retained and joined serious precedence. Assert over-budget trees with earlier ENOSPC or cancellation and later unvisited EIO, plus comparable and non-comparable cycles with earlier ENOSPC or cancellation, return serious/incomplete; complete acyclic joined serious, capacity and cancellation preserve ordering and error identity. Never use unbounded `errors.Is` on cyclic inputs. Supervisor re-reviews all original T01 acceptance after T18 passes; no runtime, policy lifecycle or limit-reader edits.
   Category: host-unit
   Environment: host
   Validation: `go test -race ./internal/largefile`.
@@ -83,6 +95,13 @@ Checks below are future commands, not passes. Whole-package checks run actual re
   Environment: linux
   Validation: `go test -race ./internal/state -run '^TestLargeFileSchemaStorage$'`.
 
+- [ ] T19: Preserve guarded CLI schema compatibility regression
+  Scope: `cmd/ncsync/reconciliation_linux_test.go`, `cmd/ncsync/reconciliation_schema_fixture_linux_test.go`.
+  Acceptance: Depends T02 and T11; update TestReconciliationSuccessStorageCompatibility for F2 using independent frozen schema-9 writer DDL, not a current schema stripped of selected tables. Seed matching enrolled identity and pending work in disposable test storage, preserving existing fixture consumers. Assert schema-9 offline null status and unchanged index/mirror bytes, writable upgrade to schema 11 with identity, work, unknown history and mirror preserved through checked close/reopen; fresh schema-11 null status and repeated guarded opens; unsupported-version and mismatched-identity refusal with unchanged evidence. Keep schema-9 fixture exact for identity-refusal coverage; update stale schema-10 descriptions. No production changes or weakening of existing assertions.
+  Category: linux-storage
+  Environment: linux
+  Validation: `go test -race ./cmd/ncsync -run '^TestReconciliationSuccessStorageCompatibility$'`.
+
 ## 2. Independent finite diagnostics
 
 - [ ] T12: Define recognized finite fields and lossless bounded typed records
@@ -156,6 +175,7 @@ Future final-tree checks, not planning evidence:
 Native Linux with repository guard prerequisites suffices; no Compose or external service. On macOS the unchanged helper uses a **local** Unix-socket Docker daemon and pinned `golang:1.27.4` Linux ARM64 image, read-only source and disposable Go caches; image/dependency acquisition may need network. This is the helper's actual route, not an application dependency. Exact command identity selects Linux; neither command below is advertised as host evidence. Skips/exclusions and unavailable Linux infrastructure are not passes.
 
 - `go test -race ./internal/state -run '^TestLargeFileSchemaStorage$'`
+- `go test -race ./cmd/ncsync -run '^TestReconciliationSuccessStorageCompatibility$'`
 - `go test -race ./scripts/large-file-fixture/seed`
 - `go test -race ./...`
 
@@ -167,4 +187,4 @@ Acquire `jekyll/jekyll@sha256:9964cb159c2c423444985a7ee546f7817ddede8126ef64f188
 
 - Stop after planning. Review this prerequisite and companion separately; no implementation is authorized by their planning reports.
 - Apply/verify/archive this stage first. Refresh companion permanent dependencies and concrete handoff after archive, reconcile changed requirements, and obtain current review before companion apply.
-- Keep scope/attempts/check evidence independent per change; splitting does not reset an existing execution journal (none has been started).
+- Retain the existing execution journal, accepted T18/T01, attempts, check evidence and limits. After replanning and approved review, reconcile affected tasks and the full execution order before apply resumes; no journal reset or additional T01 worker.

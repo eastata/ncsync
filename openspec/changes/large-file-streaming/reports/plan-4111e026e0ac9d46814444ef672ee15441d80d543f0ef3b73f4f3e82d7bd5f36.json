@@ -1,0 +1,36 @@
+{
+  "decision": "READY_FOR_REVIEW",
+  "next_phase": "review",
+  "inputs": [
+    "replacement requirements",
+    "relevant permanent specs",
+    "implementation and tests",
+    "historical cancellation records"
+  ],
+  "actions": [
+    "planned and validated"
+  ],
+  "outputs": [
+    "proposal.md",
+    "design.md",
+    "tasks.md",
+    "four capability deltas"
+  ],
+  "validations": [
+    {
+      "command": "openspec validate large-file-streaming --strict --no-interactive",
+      "result": "PASS"
+    },
+    {
+      "command": "git diff --check",
+      "result": "PASS"
+    }
+  ],
+  "unresolved_issues": [],
+  "change": "large-file-streaming",
+  "phase": "plan",
+  "session_id": "ses_da541becdffeS6LC0ZKZ6ksGO1",
+  "agent": "openspec",
+  "model": "openai/gpt-6.1-sol-flex",
+  "plan_fingerprint": "5a1f1561bca5b25151e2798be40622e4683f738d9ac61d64bbc765093560ebe1"
+}

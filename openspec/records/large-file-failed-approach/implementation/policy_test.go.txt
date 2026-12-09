@@ -1,0 +1,559 @@
+package largefile
+
+import (
+	"context"
+	"errors"
+	"fmt"
+	"math"
+	"reflect"
+	"runtime"
+	"sync"
+	"syscall"
+	"testing"
+)
+
+func snapshot() Snapshot {
+	return Snapshot{Mode: ModeUnrestricted, Generation: 7}
+}
+
+func payloadEvidence(offset, requested int64, generation uint64) Evidence {
+	return Evidence{
+		Operation:      OperationPayloadWrite,
+		Origin:         OriginGuardedPayload,
+		Errno:          ErrnoEFBIG,
+		Offset:         offset,
+		RequestedBytes: requested,
+		Generation:     generation,
+	}
+}
+
+func requireKind(t *testing.T, outcome Outcome, want OutcomeKind) {
+	t.Helper()
+	if outcome == nil || outcome.Kind() != want {
+		t.Fatalf("Classify() = %v, want outcome kind %d", outcome, want)
+	}
+}
+
+func TestGuardedPayloadRequiresStrictThresholdAndMatchingExtent(t *testing.T) {
+	policy := snapshot()
+	atThreshold := payloadEvidence(0, RestrictedAboveBytes, policy.Generation)
+	requireKind(t, Classify(policy, syscall.EFBIG, atThreshold), OutcomeDeferred)
+
+	above := payloadEvidence(RestrictedAboveBytes, 1, policy.Generation)
+	above.AttemptedEnd = RestrictedAboveBytes + 1
+	requireKind(t, Classify(policy, syscall.EFBIG, above), OutcomeRestricted)
+
+	mismatched := above
+	mismatched.AttemptedEnd++
+	requireKind(t, Classify(policy, syscall.EFBIG, mismatched), OutcomeDeferred)
+
+	stale := above
+	stale.Generation++
+	requireKind(t, Classify(policy, syscall.EFBIG, stale), OutcomeDeferred)
+}
+
+func TestEndOffsetUsesSafeSignedInt64Arithmetic(t *testing.T) {
+	if end, ok := EndOffset(math.MaxInt64-1, 1); !ok || end != math.MaxInt64 {
+		t.Fatalf("EndOffset near max = (%d, %t)", end, ok)
+	}
+	for _, pair := range [][2]int64{
+		{math.MaxInt64, 1},
+		{-1, 1},
+		{0, -1},
+	} {
+		if end, ok := EndOffset(pair[0], pair[1]); ok {
+			t.Errorf("EndOffset(%d, %d) = %d, want overflow/invalid", pair[0], pair[1], end)
+		}
+	}
+	overflow := payloadEvidence(math.MaxInt64-1, 2, snapshot().Generation)
+	requireKind(t, Classify(snapshot(), syscall.EFBIG, overflow), OutcomeDeferred)
+}
+
+func TestClassificationWalksEveryJoinAndUnwrapBranch(t *testing.T) {
+	policy := snapshot()
+	evidence := payloadEvidence(RestrictedAboveBytes, 1, policy.Generation)
+	wrapped := fmt.Errorf("guarded payload write: %w", syscall.EFBIG)
+	requireKind(t, Classify(policy, wrapped, evidence), OutcomeRestricted)
+
+	unrelated := errors.Join(wrapped, errors.New("unrelated joined failure"))
+	requireKind(t, Classify(policy, unrelated, evidence), OutcomeDeferred)
+
+	seriousOnAnotherBranch := errors.Join(wrapped, identityError{})
+	requireKind(t, Classify(policy, seriousOnAnotherBranch, evidence), OutcomeSerious)
+	requireKind(t, Classify(policy, errors.Join(syscall.ENOSPC, identityError{}), evidence), OutcomeSerious)
+}
+
+type identityError struct{}
+
+func (identityError) Error() string { return "identity" }
+func (identityError) Unwrap() error { return ErrIdentity }
+
+type cyclicError struct{ children []error }
+
+func (e *cyclicError) Error() string   { return "cycle" }
+func (e *cyclicError) Unwrap() []error { return e.children }
+
+type nonComparableCycle []error
+
+func (nonComparableCycle) Error() string     { return "non-comparable cycle" }
+func (e nonComparableCycle) Unwrap() []error { return []error(e) }
+
+type shallowIdentityError struct{ target error }
+
+func (e shallowIdentityError) Error() string        { return "shallow identity wrapper" }
+func (e shallowIdentityError) Is(target error) bool { return target == e.target }
+
+type comparableAnyTerminal struct{ value any }
+
+func (comparableAnyTerminal) Error() string { return "comparable interface terminal" }
+
+type comparableAnyWrapper struct {
+	value   any
+	cause   error
+	shallow bool
+}
+
+func (comparableAnyWrapper) Error() string   { return "comparable interface wrapper" }
+func (e comparableAnyWrapper) Unwrap() error { return e.cause }
+func (e comparableAnyWrapper) Is(target error) bool {
+	return e.shallow && target == syscall.EFBIG
+}
+
+type nonComparableError []byte
+
+func (nonComparableError) Error() string { return "non-comparable terminal" }
+
+type nonComparableWrapper []error
+
+func (nonComparableWrapper) Error() string        { return "non-comparable wrapper" }
+func (e nonComparableWrapper) Unwrap() []error    { return []error(e) }
+func (nonComparableWrapper) Is(target error) bool { return target == syscall.EFBIG }
+
+type nonComparableTransparentWrapper []error
+
+func (nonComparableTransparentWrapper) Error() string     { return "non-comparable transparent wrapper" }
+func (e nonComparableTransparentWrapper) Unwrap() []error { return []error(e) }
+
+func assertOutcomeCause(t *testing.T, outcome Outcome, cause error) {
+	t.Helper()
+	if !reflect.DeepEqual(outcome.Unwrap(), cause) {
+		t.Fatalf("outcome cause = %#v, want original cause %#v", outcome.Unwrap(), cause)
+	}
+}
+
+func sameErrorIdentity(a, b error) bool {
+	if a == nil || b == nil {
+		return a == nil && b == nil
+	}
+	av, bv := reflect.ValueOf(a), reflect.ValueOf(b)
+	if av.Type() != bv.Type() {
+		return false
+	}
+	if av.Comparable() {
+		return a == b
+	}
+	if av.Kind() == reflect.Slice {
+		return av.Pointer() == bv.Pointer()
+	}
+	return false
+}
+
+func assertIncompleteCause(t *testing.T, outcome Outcome, cause error) {
+	t.Helper()
+	requireKind(t, outcome, OutcomeSerious)
+	serious, ok := outcome.(*SeriousOutcome)
+	if !ok {
+		t.Fatalf("incomplete outcome has type %T, want *SeriousOutcome", outcome)
+	}
+	joined, ok := serious.Err.(interface{ Unwrap() []error })
+	if !ok {
+		t.Fatalf("incomplete cause %T does not retain a joined marker", serious.Err)
+	}
+	children := joined.Unwrap()
+	if len(children) != 2 || !sameErrorIdentity(children[0], cause) ||
+		!sameErrorIdentity(children[1], ErrIncompleteErrorTree) {
+		t.Fatalf("incomplete joined cause = %#v, want original cause and ErrIncompleteErrorTree", children)
+	}
+}
+
+func TestErrorTraversalUsesActualValueComparability(t *testing.T) {
+	policy := snapshot()
+	evidence := payloadEvidence(RestrictedAboveBytes, 1, policy.Generation)
+	if shallowIs(nonComparableError([]byte("left")), nonComparableError([]byte("right"))) {
+		t.Fatal("shallow equality matched distinct non-comparable errors")
+	}
+	if shallowIs(
+		comparableAnyTerminal{value: []byte("left")},
+		comparableAnyTerminal{value: []byte("right")},
+	) {
+		t.Fatal("shallow equality matched dynamically non-comparable interface values")
+	}
+	tests := []struct {
+		name string
+		err  error
+		want OutcomeKind
+	}{
+		{
+			name: "comparable type with non-comparable interface terminal",
+			err:  comparableAnyTerminal{value: []byte("opaque")},
+			want: OutcomeDeferred,
+		},
+		{
+			name: "comparable type with non-comparable interface and EIO cause",
+			err:  comparableAnyWrapper{value: []byte("opaque"), cause: syscall.EIO},
+			want: OutcomeSerious,
+		},
+		{
+			name: "comparable type with non-comparable interface and EFBIG cause",
+			err:  comparableAnyWrapper{value: []byte("opaque"), cause: syscall.EFBIG},
+			want: OutcomeRestricted,
+		},
+		{
+			name: "comparable type shallow Is",
+			err:  comparableAnyWrapper{value: []byte("opaque"), shallow: true},
+			want: OutcomeRestricted,
+		},
+		{
+			name: "directly non-comparable terminal",
+			err:  nonComparableError([]byte("opaque")),
+			want: OutcomeDeferred,
+		},
+		{
+			name: "non-comparable shallow wrapper with EIO cause",
+			err:  nonComparableWrapper{syscall.EIO},
+			want: OutcomeSerious,
+		},
+		{
+			name: "non-comparable shallow wrapper with EFBIG cause",
+			err:  nonComparableWrapper{syscall.EFBIG},
+			want: OutcomeRestricted,
+		},
+		{
+			name: "non-comparable transparent wrapper with EIO cause",
+			err:  nonComparableTransparentWrapper{syscall.EIO},
+			want: OutcomeSerious,
+		},
+		{
+			name: "non-comparable transparent wrapper with EFBIG cause",
+			err:  nonComparableTransparentWrapper{syscall.EFBIG},
+			want: OutcomeRestricted,
+		},
+		{
+			name: "non-comparable shallow Is",
+			err:  nonComparableWrapper{},
+			want: OutcomeRestricted,
+		},
+	}
+	for _, test := range tests {
+		t.Run(test.name, func(t *testing.T) {
+			outcome := Classify(policy, test.err, evidence)
+			requireKind(t, outcome, test.want)
+			assertOutcomeCause(t, outcome, test.err)
+		})
+	}
+}
+
+func TestComparableAndNonComparableWrappersPreserveJoinedSeriousCause(t *testing.T) {
+	policy := snapshot()
+	evidence := payloadEvidence(RestrictedAboveBytes, 1, policy.Generation)
+	for _, test := range []struct {
+		name    string
+		wrapper error
+	}{
+		{
+			name: "comparable type with dynamic non-comparability",
+			wrapper: comparableAnyWrapper{
+				value: []byte("opaque"),
+				cause: syscall.EFBIG,
+			},
+		},
+		{
+			name:    "direct non-comparable transparent wrapper",
+			wrapper: nonComparableTransparentWrapper{syscall.EFBIG},
+		},
+	} {
+		t.Run(test.name, func(t *testing.T) {
+			cause := errors.Join(test.wrapper, syscall.EIO)
+			outcome := Classify(policy, cause, evidence)
+			requireKind(t, outcome, OutcomeSerious)
+			assertOutcomeCause(t, outcome, cause)
+			if !errors.Is(outcome, syscall.EFBIG) || !errors.Is(outcome, syscall.EIO) {
+				t.Fatal("serious outcome lost joined EFBIG/EIO identity")
+			}
+		})
+	}
+}
+
+func TestIncompleteTraversalOutranksCapacityCancellationAndCapability(t *testing.T) {
+	policy := snapshot()
+	evidence := payloadEvidence(RestrictedAboveBytes, 1, policy.Generation)
+	for _, lower := range []error{syscall.ENOSPC, context.Canceled} {
+		children := make([]error, maxErrorNodes+8)
+		children[0] = lower
+		for i := 1; i < len(children)-1; i++ {
+			children[i] = errors.New("unvisited branch")
+		}
+		children[len(children)-1] = syscall.EIO
+		cause := &cyclicError{children: children}
+		t.Run(fmt.Sprintf("over-budget/%v", lower), func(t *testing.T) {
+			assertIncompleteCause(t, Classify(policy, cause, evidence), cause)
+		})
+
+		for _, nonComparable := range []bool{false, true} {
+			t.Run(fmt.Sprintf("cycle/non-comparable=%t/lower=%v", nonComparable, lower), func(t *testing.T) {
+				var cycle error
+				if nonComparable {
+					nodes := make(nonComparableCycle, 3)
+					nodes[0], nodes[1], nodes[2] = lower, nodes, syscall.EIO
+					cycle = nodes
+				} else {
+					node := &cyclicError{}
+					node.children = []error{lower, node, syscall.EIO}
+					cycle = node
+				}
+				assertIncompleteCause(t, Classify(policy, cycle, evidence), cycle)
+			})
+		}
+	}
+}
+
+func TestErrorTraversalIsCycleSafeAndTruncationCannotProveCapability(t *testing.T) {
+	policy := snapshot()
+	evidence := payloadEvidence(RestrictedAboveBytes, 1, policy.Generation)
+	cycleWithoutSeriousCause := &cyclicError{}
+	cycleWithoutSeriousCause.children = []error{syscall.EFBIG, cycleWithoutSeriousCause}
+	requireKind(t, Classify(policy, cycleWithoutSeriousCause, evidence), OutcomeSerious)
+
+	nonComparable := make(nonComparableCycle, 1)
+	nonComparable[0] = nonComparable
+	requireKind(t, Classify(policy, nonComparable, evidence), OutcomeSerious)
+
+	cycle := &cyclicError{}
+	cycle.children = []error{syscall.EFBIG, cycle, syscall.EIO}
+	if !seriousError(walkErrors(cycle)) {
+		t.Fatal("bounded cycle walk did not inspect the safe serious-error branch")
+	}
+	requireKind(t, Classify(policy, cycle, evidence), OutcomeSerious)
+
+	children := make([]error, maxErrorNodes+32)
+	children[0] = syscall.EFBIG
+	for i := 1; i < len(children); i++ {
+		children[i] = errors.New("branch")
+	}
+	requireKind(t, Classify(policy, &cyclicError{children: children}, evidence), OutcomeSerious)
+}
+
+func TestShallowIsIdentityIsHonoredWithoutRecursiveErrorsIs(t *testing.T) {
+	policy := snapshot()
+	evidence := payloadEvidence(RestrictedAboveBytes, 1, policy.Generation)
+	cause := shallowIdentityError{target: syscall.EFBIG}
+	outcome := Classify(policy, cause, evidence)
+	requireKind(t, outcome, OutcomeRestricted)
+	if !errors.Is(outcome, syscall.EFBIG) {
+		t.Fatal("restricted outcome lost shallow EFBIG identity")
+	}
+}
+
+func TestPrioritySeriousThenDeferredThenCancellationThenCapability(t *testing.T) {
+	policy := snapshot()
+	evidence := payloadEvidence(RestrictedAboveBytes, 1, policy.Generation)
+
+	for _, serious := range []error{
+		ErrIdentity, ErrCorruption, ErrPermission,
+		syscall.EPERM, syscall.EACCES, syscall.EIO, syscall.EROFS,
+		syscall.ENODEV, syscall.ESTALE,
+	} {
+		requireKind(t, Classify(policy, errors.Join(syscall.ENOSPC, serious), evidence), OutcomeSerious)
+	}
+	withNoSpace := errors.Join(syscall.EFBIG, syscall.ENOSPC)
+	noSpaceOutcome := Classify(policy, withNoSpace, evidence)
+	requireKind(t, noSpaceOutcome, OutcomeDeferred)
+	if !errors.Is(noSpaceOutcome, syscall.EFBIG) || !errors.Is(noSpaceOutcome, syscall.ENOSPC) {
+		t.Fatal("deferred outcome lost joined EFBIG/ENOSPC identity")
+	}
+	requireKind(t, Classify(policy, errors.Join(syscall.EFBIG, syscall.EDQUOT), evidence), OutcomeDeferred)
+	repeatedNoSpace := errors.Join(syscall.ENOSPC, syscall.ENOSPC)
+	repeatedNoSpaceOutcome := Classify(policy, repeatedNoSpace, evidence)
+	requireKind(t, repeatedNoSpaceOutcome, OutcomeDeferred)
+	if !errors.Is(repeatedNoSpaceOutcome, syscall.ENOSPC) {
+		t.Fatal("repeated ENOSPC outcome lost identity")
+	}
+	withCancel := errors.Join(syscall.EFBIG, context.Canceled)
+	cancelOutcome := Classify(policy, withCancel, evidence)
+	requireKind(t, cancelOutcome, OutcomeYield)
+	if !errors.Is(cancelOutcome, syscall.EFBIG) || !errors.Is(cancelOutcome, context.Canceled) {
+		t.Fatal("yield outcome lost joined EFBIG/cancellation identity")
+	}
+	repeatedCancel := errors.Join(context.Canceled, context.Canceled)
+	repeatedCancelOutcome := Classify(policy, repeatedCancel, evidence)
+	requireKind(t, repeatedCancelOutcome, OutcomeYield)
+	if !errors.Is(repeatedCancelOutcome, context.Canceled) {
+		t.Fatal("repeated cancellation outcome lost identity")
+	}
+	requireKind(t, Classify(policy, errors.Join(syscall.EFBIG, context.DeadlineExceeded), evidence), OutcomeYield)
+	requireKind(t, Classify(policy, errors.Join(ErrRecovery, context.Canceled), evidence), OutcomeDeferred)
+	requireKind(t, Classify(policy, errors.Join(ErrAdmission, context.Canceled), evidence), OutcomeDeferred)
+}
+
+func TestUnknownOriginHTTPAndUnprovenEFBIGAreNotEvidence(t *testing.T) {
+	policy := snapshot()
+	for _, evidence := range []Evidence{
+		{Operation: OperationPayloadWrite, Errno: ErrnoEFBIG, Offset: RestrictedAboveBytes, RequestedBytes: 1, Generation: policy.Generation},
+		{Operation: OperationHTTP, Origin: OriginHTTP, Errno: ErrnoEFBIG, Offset: RestrictedAboveBytes, RequestedBytes: 1, Generation: policy.Generation},
+		{Operation: OperationPayloadWrite, Origin: OriginGuardedPayload, Errno: ErrnoEFBIG, Generation: policy.Generation},
+	} {
+		requireKind(t, Classify(policy, syscall.EFBIG, evidence), OutcomeDeferred)
+	}
+}
+
+func TestClaimedEFBIGMustMatchActualErrorAndEnumsAreValidated(t *testing.T) {
+	policy := snapshot()
+	evidence := payloadEvidence(RestrictedAboveBytes, 1, policy.Generation)
+	requireKind(t, Classify(policy, nil, evidence), OutcomeDeferred)
+	requireKind(t, Classify(policy, errors.New("unrelated"), evidence), OutcomeDeferred)
+
+	evidence.Errno = ErrnoNone
+	requireKind(t, Classify(policy, syscall.EFBIG, evidence), OutcomeDeferred)
+	evidence.Errno = ErrnoEFBIG
+	requireKind(t, Classify(policy, syscall.EFBIG, evidence), OutcomeRestricted)
+
+	invalidEvidence := evidence
+	invalidEvidence.Errno = Errno(255)
+	requireKind(t, Classify(policy, syscall.EFBIG, invalidEvidence), OutcomeSerious)
+	invalidSnapshot := policy
+	invalidSnapshot.Reason = Reason(255)
+	requireKind(t, Classify(invalidSnapshot, syscall.EFBIG, evidence), OutcomeSerious)
+}
+
+func TestProcessLimitEvidenceAndInjectedReader(t *testing.T) {
+	for _, test := range []struct {
+		name     string
+		soft     uint64
+		infinite bool
+		want     ProcessLimit
+	}{
+		{name: "finite", soft: 8192, want: ProcessLimit{Bytes: 8192, Finite: true, Available: true}},
+		{name: "zero", want: ProcessLimit{Finite: true, Available: true}},
+		{name: "infinite", soft: math.MaxUint64, infinite: true, want: ProcessLimit{Available: true}},
+	} {
+		t.Run(test.name, func(t *testing.T) {
+			got, err := ReadProcessFileSizeLimit(func() (uint64, bool, error) {
+				return test.soft, test.infinite, nil
+			})
+			if err != nil || got != test.want {
+				t.Fatalf("ReadProcessFileSizeLimit() = (%+v, %v), want (%+v, nil)", got, err, test.want)
+			}
+		})
+	}
+	if _, err := ReadProcessFileSizeLimit(func() (uint64, bool, error) {
+		return uint64(math.MaxInt64) + 1, false, nil
+	}); err == nil {
+		t.Fatal("out-of-range finite process limit accepted")
+	}
+	if _, err := ReadProcessFileSizeLimit(func() (uint64, bool, error) {
+		return 0, false, syscall.EIO
+	}); !errors.Is(err, syscall.EIO) {
+		t.Fatalf("injected reader error = %v, want EIO", err)
+	}
+
+	current := CurrentProcessFileSizeLimit()
+	if runtime.GOOS == "linux" && !current.Available {
+		t.Fatal("Linux current RLIMIT_FSIZE was unavailable")
+	}
+	if runtime.GOOS != "linux" && current.Available {
+		t.Fatalf("%s unexpectedly reports a process file-size limit: %+v", runtime.GOOS, current)
+	}
+
+	policy := snapshot()
+	evidence := Evidence{
+		Operation:     OperationPayloadWrite,
+		Origin:        OriginProcessLimit,
+		KnownBytes:    RestrictedAboveBytes + 1,
+		ObservedLimit: RestrictedAboveBytes,
+		Generation:    policy.Generation,
+	}
+	got := Classify(policy, nil, evidence)
+	if runtime.GOOS == "linux" {
+		requireKind(t, got, OutcomeRestricted)
+	} else {
+		requireKind(t, got, OutcomeDeferred)
+	}
+
+	evidence.ObservedLimit = 0
+	requireKind(t, Classify(policy, nil, evidence), OutcomeDeferred)
+	evidence.ObservedLimit = RestrictedAboveBytes + 2
+	requireKind(t, Classify(policy, nil, evidence), OutcomeDeferred)
+	evidence.ObservedLimit = RestrictedAboveBytes - 1
+	evidence.KnownBytes = RestrictedAboveBytes
+	requireKind(t, Classify(policy, nil, evidence), OutcomeDeferred)
+	evidence.KnownBytes = RestrictedAboveBytes + 1
+	requireKind(t, Classify(policy, errors.New("unrelated"), evidence), OutcomeDeferred)
+}
+
+func TestSnapshotCloneAndSharedGate(t *testing.T) {
+	limit := int64(4096)
+	original := Snapshot{Mode: ModeRestricted, Generation: 3, ApplicableLimit: &limit}
+	copy := original.Clone()
+	*copy.ApplicableLimit = 8192
+	if *original.ApplicableLimit != 4096 {
+		t.Fatal("Snapshot.Clone shared its applicable-limit pointer")
+	}
+
+	var gate Gate
+	sharedValue := 1
+	gate.RLock()
+	done := make(chan struct{})
+	go func() {
+		gate.Lock()
+		sharedValue = 2
+		gate.Unlock()
+		close(done)
+	}()
+	select {
+	case <-done:
+		t.Fatal("writer passed an active shared read lock")
+	default:
+	}
+	if sharedValue != 1 {
+		t.Fatalf("protected value changed under read lock: %d", sharedValue)
+	}
+	gate.RUnlock()
+	<-done
+	if sharedValue != 2 {
+		t.Fatalf("writer did not publish protected value: %d", sharedValue)
+	}
+}
+
+func TestOutcomesPreserveUnderlyingErrorIdentity(t *testing.T) {
+	cause := errors.New("disk failure")
+	outcome := Classify(snapshot(), cause, Evidence{})
+	var deferred *DeferredOutcome
+	if !errors.As(outcome, &deferred) {
+		t.Fatalf("outcome %T is not a typed deferred outcome", outcome)
+	}
+	if !errors.Is(outcome, cause) {
+		t.Fatal("typed outcome did not preserve underlying error identity")
+	}
+	evidenceErrno := &RestrictedOutcome{}
+	outcome = Classify(snapshot(), syscall.EFBIG, Evidence{
+		Operation:      OperationPayloadWrite,
+		Origin:         OriginGuardedPayload,
+		Errno:          ErrnoEFBIG,
+		Offset:         RestrictedAboveBytes,
+		RequestedBytes: 1,
+		Generation:     snapshot().Generation,
+	})
+	if !errors.As(outcome, &evidenceErrno) || !errors.Is(outcome, syscall.EFBIG) {
+		t.Fatalf("outcome %T did not preserve actual errno identity", outcome)
+	}
+
+	seriousCause := errors.Join(syscall.EFBIG, syscall.EIO)
+	outcome = Classify(snapshot(), seriousCause, payloadEvidence(RestrictedAboveBytes, 1, snapshot().Generation))
+	var serious *SeriousOutcome
+	if !errors.As(outcome, &serious) || outcome.Kind() != OutcomeSerious ||
+		!errors.Is(outcome, syscall.EFBIG) || !errors.Is(outcome, syscall.EIO) {
+		t.Fatalf("serious outcome %T did not preserve joined cause identity", outcome)
+	}
+}
+
+var _ sync.Locker = (*Gate)(nil)

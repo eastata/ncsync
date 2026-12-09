@@ -1,0 +1,11 @@
+environment=host; invocation=make lint
+go run github.com/golangci/golangci-lint/v2/cmd/golangci-lint@v2.15.0 run ./...
+internal/largefile/policy_test.go:210:3: SA2001: empty critical section (staticcheck)
+		gate.Unlock()
+		^
+1 issues:
+* staticcheck: 1
+exit status 1
+Error: exit status 1
+exit status 1
+make: *** [lint] Error 1

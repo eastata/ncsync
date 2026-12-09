@@ -1,5 +1,8 @@
 # Design
 
+> **ABANDONED — HISTORICAL DESIGN ONLY.** Do not resume its tasks or carry its
+> architecture into a new plan. See `../../records/large-file-failed-approach/README.md`.
+
 ## Context
 
 This prerequisite decomposes the rejected `large-file-restricted-mode` plan; it is not implementation or approval of either stage. Inspected current schema-10 repository, frozen schema-9 fixtures, success transaction/VFS barriers, reconciliation scans, bounded logger and runtime/push log sites. Current runtime has no restriction activation path. Keep it that way here.
@@ -31,11 +34,102 @@ The companion's D1/D2/D3/D6/D7/D8 explain the overall feature. The contracts bel
 
 Classification traverses every joined/unwrap branch, with bounded cycle-safe traversal. Serious identity/corruption/permission/EIO/EROFS/ENODEV/ESTALE errors outrank ENOSPC/EDQUOT/recovery/admission, then cancellation, then qualifying capability evidence. Unknown/truncated traversal cannot establish capability. Only contextual actual guarded payload EFBIG at an attempted end above threshold or finite positive Linux soft RLIMIT_FSIZE below a known intended above-threshold size qualifies. HTTP failures, strings, bare/sync-only EFBIG without extent proof, zero/invalid/infinite limits and old product cap do not. Preserve joined error identity. Read current limits, never change them or probe disk; non-Linux reports unavailable.
 
+#### Retained T01 interface and bounded traversal repairs
+
+Three captured T01 turns produced a partial `internal/largefile` implementation.
+T18 repaired it and the supervisor subsequently accepted both T18 and T01.
+Before that repair, in `Classify`, an incomplete traversal
+currently checks observed capacity or cancellation before checking the incomplete
+flag. An unvisited serious branch can therefore be hidden by a lower-priority
+observed branch. The classifier also uses type-level comparability before map
+keying and equality: a statically comparable error struct with an interface field
+holding `[]byte` is not value-comparable and can panic. T18 repairs these two
+closely related traversal boundaries in the retained classifier and tests; it
+does not require T01 acceptance or change the policy interface. Detected
+serious errors and incomplete/cyclic traversal must fail
+closed before returning capacity, cancellation or capability outcomes. Preserve
+the original error and `ErrIncompleteErrorTree` identity, and keep complete
+trees' existing serious → capacity/recovery/admission → cancellation → capability
+ordering. Do not use unbounded `errors.Is` traversal during classification.
+
+The repair regression constructs trees exceeding the 256-node budget with
+observed ENOSPC or cancellation before a later, unvisited EIO; assert a
+serious/incomplete outcome rather than deferred/yield or capability, including
+the incomplete marker without invoking unbounded identity traversal on cyclic
+inputs. Assert the same fail-closed boundary for a cycle with early ENOSPC or
+cancellation. Guard both active-path map operations and shallow equality using
+value-level comparability (or equivalent safe identity handling), including
+the target; type-level comparability alone is insufficient. Non-comparable
+nodes must still be walked and their shallow `Is` and unwrap branches considered;
+when safe identity cannot detect a cycle, the existing node/edge budget must
+terminate traversal as incomplete. Do not label every non-comparable node
+incomplete merely because it cannot be keyed.
+
+Regression cases use a value error struct with an `any` field holding `[]byte`,
+as well as a directly non-comparable error: exercise an unknown terminal and
+transparent wrappers around EIO and qualifying EFBIG, including a shallow `Is`
+match, without panic. Assert the respective deferred, serious and restricted
+outcomes, all-branch precedence and retained original cause. Exercise a
+non-comparable cycle with an early lower-priority branch, asserting bounded
+serious/incomplete behavior without unbounded `errors.Is` on the cycle.
+Separately assert complete, acyclic joined ENOSPC/cancellation
+and serious cases retain their prescribed outcomes and error identity. The
+supervisor re-reviews all of T01 on the repaired tree, including its original
+full assertions; T18 acceptance alone never substitutes for T01 acceptance or
+Linux execution of the reader. Existing T01 attempts, limits and evidence remain.
+After current product review, reconcile affected T18 and T01 with execution
+order T18, T01, T02–T11, T19, T12–T17; T18 consumes its own bounded task turn, and T01 is
+re-reviewed without another T01 worker. This ordering uses retained partial
+interfaces, not a circular dependency or a budget reset.
+
 ### F2. Exact schema and unchanged existing formats
 
 Freeze independent exact schema-9 and schema-10 DDL, not builders derived from new DDL. Validate application/source/allocation identity and complete prior schema before writes. Create schema 11 directly or upgrade 9/10 in one transaction; 9 creates unknown success, 10 preserves success. No entry/work rewrite, work-state renumber, checkpoint/intent format change, writable inspection or migration framework.
 
 T02 also owns the format-dependent version dispatch in `LastReconciliationSuccess` in `internal/state/reconciliation_success.go`: valid schema 9 returns unknown; valid schema 10 and 11 use the validated success singleton; unsupported versions and malformed required history remain errors. Do not leave the schema-10 case dependent on `repositorySchemaVersion` after it becomes 11. Its host regression opens an independently frozen schema-10 fixture read-only, calls the public `LastReconciliationSuccess` reader and checks the exact saved timestamp, version and all repository artifact bytes before open and after checked close. Cover schema-9 unknown and schema-11 known/unknown/malformed cases alongside it. The later success-blocker task changes only the recording transaction, not this compatibility contract.
+
+#### Blocked replan: schema task decomposition
+
+The current T02 is not a bounded worker contract. `reconciliation_schema_test.go`
+already contains independent frozen schema-9 DDL and `reconciliation_storage_test.go`
+already exercises write, sync, commit-path, close and interrupted-journal recovery;
+these must be retained and extended rather than replaced with weaker checks.
+The following is a provisional decomposition, not approved task contracts:
+
+1. Specify and implement the dormant schema-11 table/index definitions,
+   singleton validation and concrete lifecycle data/SQL handoff; test valid and
+   malformed standalone schema without changing the active repository version.
+   The exact columns, indexes, constraints, typed method signatures and cursor
+   semantics must be resolved against F3 and its dependent transactions before
+   delegation, not invented independently by later workers.
+2. Add independent frozen schema-10 fixture and public history-reader version
+   dispatch; verify the saved timestamp, version and artifact bytes through
+   read-only checked close, schema-9 unknown and malformed/future refusal. Keep
+   the existing schema-9 fixture independent of current schema generation.
+3. Integrate fresh schema-11 creation and atomic validated 9/10-to-11 writable
+   upgrade and read-only 9/10/11 inspection using those definitions; assert
+   preserved records, singleton defaults and identity/schema refusal before
+   writes. Do not split the single migration transaction across workers.
+4. Extend the existing fault/restart tests for both prior versions with error
+   identity and valid prior-or-complete-11 recovery; preserve journal refusal
+   and checked-close behavior. Reconcile upgrade/rollback documentation in T17.
+
+These four pieces plus the existing 18 other tasks exceed the workflow limit of
+20. Moving independent work to a separate prerequisite would alter the milestone
+boundary; the dependent change already has 20 tasks and cannot simply absorb
+it. Obtain a milestone-boundary decision, then produce exact scoped contracts,
+dependencies, supported checks and journal reconciliation before review.
+Until then the original T02 text is retained for traceability, not delegation.
+
+T19 separately updates the existing guarded CLI compatibility regression after
+T02 and T11. Its current fixture starts with a current repository and drops only
+the success table to imitate schema 9; that would leave schema-11 tables behind.
+Construct schema 9 from frozen prior-writer DDL independent of current schema
+creation and validation, with the enrolled fixture identity and pending work.
+Keep the fresh-current and unsupported-version cases distinct, retain checked
+closes and offline-status, preservation, refusal and reopen assertions, and
+expect writable upgrade to 11. The test-only fixture operates exclusively on
+disposable storage; it is not a production rollback or repair procedure.
 
 New strict tables/indexes:
 

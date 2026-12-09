@@ -1,0 +1,36 @@
+{
+  "decision": "READY_FOR_REVIEW",
+  "next_phase": "review",
+  "inputs": [
+    "planning artifacts",
+    "review R1/R2",
+    "relevant permanent specifications and repository implementation/tests"
+  ],
+  "actions": [
+    "scoped schema-9/10/11 public history-reader compatibility and read-only regression to T02",
+    "split policy-aware DueWork selection into bounded T05 with pre-classification and reopen regression",
+    "renumbered dependent tasks and mechanically refreshed companion task references",
+    "planned and validated"
+  ],
+  "outputs": [
+    "revised design and 17 ordered task contracts",
+    "mechanically updated companion task references"
+  ],
+  "validations": [
+    {
+      "command": "openspec validate large-file-state-foundation --strict --no-interactive",
+      "result": "PASS"
+    },
+    {
+      "command": "openspec validate large-file-restricted-mode --strict --no-interactive",
+      "result": "PASS"
+    }
+  ],
+  "unresolved_issues": [],
+  "change": "large-file-state-foundation",
+  "phase": "plan",
+  "session_id": "ses_da58ad80effebVcCdlZSGhJANL",
+  "agent": "openspec",
+  "model": "openai/gpt-6.1-sol-flex",
+  "plan_fingerprint": "4840e89a7678966a917a40a387b15c8176026093be691c58b0a221b9f49ee296"
+}

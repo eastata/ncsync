@@ -1,5 +1,10 @@
 # Proposal
 
+> **ABANDONED — DO NOT IMPLEMENT OR RESUME.** The user canceled this approach.
+> This directory is a historical record, not an active requirement or dependency.
+> See `../../records/large-file-failed-approach/README.md` for the decision and
+> `../../replanning/large-file-support/requirements.md` for the replacement brief.
+
 ## Why
 
 Semantic review of `large-file-restricted-mode` found that its persistence and runtime tasks could not credibly fit bounded worker turns. Stage the independently testable schema/policy repository and finite logging contracts first, without dropping any requested end-to-end behavior.

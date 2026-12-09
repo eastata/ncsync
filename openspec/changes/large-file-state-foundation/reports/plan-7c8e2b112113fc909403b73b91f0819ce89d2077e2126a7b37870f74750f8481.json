@@ -1,0 +1,31 @@
+{
+  "decision": "READY_FOR_REVIEW",
+  "next_phase": "review",
+  "inputs": [
+    "existing approved change artifacts",
+    "T01 captured attempts and review evidence",
+    "internal/largefile classifier and tests"
+  ],
+  "actions": [
+    "retain T01 contract and evidence; decompose bounded traversal repair as T18",
+    "specify fail-closed precedence and reconciliation ordering",
+    "validate revised artifacts"
+  ],
+  "outputs": [
+    "openspec/changes/large-file-state-foundation/design.md",
+    "openspec/changes/large-file-state-foundation/tasks.md"
+  ],
+  "validations": [
+    {
+      "command": "openspec validate large-file-state-foundation --strict --no-interactive",
+      "result": "PASS"
+    }
+  ],
+  "unresolved_issues": [],
+  "change": "large-file-state-foundation",
+  "phase": "plan",
+  "session_id": "ses_da581d5dcffemZ5rfT6qoFNREx",
+  "agent": "openspec",
+  "model": "openai/gpt-6.1-terra-flex",
+  "plan_fingerprint": "d0cf3c2545d635fe2c831ce7e18295b4f33b79dd25f81f3b44e53ef9285114f6"
+}

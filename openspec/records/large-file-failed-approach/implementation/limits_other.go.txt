@@ -1,0 +1,9 @@
+//go:build !linux
+
+package largefile
+
+func supportsProcessFileSizeLimitEvidence() bool { return false }
+
+// CurrentProcessFileSizeLimit explicitly reports that no supported process
+// file-size limit could be observed on this platform.
+func CurrentProcessFileSizeLimit() ProcessLimit { return ProcessLimit{} }

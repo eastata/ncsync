@@ -1,0 +1,26 @@
+{
+  "decision": "READY_FOR_REVIEW",
+  "next_phase": "review",
+  "inputs": [
+    "planning artifacts"
+  ],
+  "actions": [
+    "planned and validated"
+  ],
+  "outputs": [
+    "planning artifacts"
+  ],
+  "validations": [
+    {
+      "command": "openspec validate large-file-state-foundation --strict --no-interactive",
+      "result": "PASS"
+    }
+  ],
+  "unresolved_issues": [],
+  "change": "large-file-state-foundation",
+  "phase": "plan",
+  "session_id": "ses_da569f2c6ffeOAaQM83hBb8D4m",
+  "agent": "openspec",
+  "model": "openai/gpt-6.1-terra-flex",
+  "plan_fingerprint": "712ac0c9154b135d0e8b2586ce95b3383bd32b85fbe70f27635c654a9c955e55"
+}

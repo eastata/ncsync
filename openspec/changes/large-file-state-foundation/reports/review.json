@@ -1,41 +1,11 @@
 {
-  "decision": "APPROVED",
-  "next_phase": "apply",
-  "inputs": [
-    "all proposal, design, delta and task artifacts",
-    "current READY_FOR_REVIEW plan and prior R1/R2 findings",
-    "all declared permanent specification dependencies",
-    "relevant repository, schema, success, VFS fault and concurrency tests",
-    "reconciler, publisher, runtime/push, logger, DAV and guarded Linux storage interfaces/tests",
-    "validation helper, production image boundary and documentation build tooling"
-  ],
-  "actions": [
-    "self-reviewed plan and feasibility",
-    "verified R1 schema-10 public-reader compatibility ownership and read-only byte-preservation regression",
-    "verified R2 existing DueWork interface, pre-LIMIT eligibility ownership and pre-classification/reopen regression contract",
-    "reviewed persistence transactions, observation/generation/revision identity, recovery and deferred publication fence",
-    "reviewed 17 bounded ordered tasks, scoped handoffs, normal worker budget and future assertion selection",
-    "verified Linux command routing, Docker-free native storage category, final checks and pinned documentation build contract",
-    "no implementation or requirement edits"
-  ],
-  "outputs": [
-    "approved self-review"
-  ],
-  "validations": [
-    {
-      "command": "python3 scripts/openspec-gate.py check-review large-file-state-foundation",
-      "result": "PASS"
-    },
-    {
-      "command": "openspec validate large-file-state-foundation --strict --no-interactive",
-      "result": "PASS"
-    }
-  ],
-  "unresolved_issues": [],
+  "decision": "REJECTED",
+  "reason": "High: tasks.md T02 remains oversized and design F2 specifies only provisional decomposition; 19 existing tasks leave insufficient slots for safe bounded schema, reader, upgrade and recovery work. Decide milestone boundary, resolve exact schema and interfaces, and revise task contracts before review.",
   "change": "large-file-state-foundation",
   "phase": "review",
-  "session_id": "ses_da5866db0ffePNsKklX2Ey4YtV",
+  "session_id": "ses_da560ac59ffecHUr4R5JFFn2OG",
   "agent": "openspec",
-  "model": "openai/gpt-6.1-sol-flex",
-  "plan_fingerprint": "4840e89a7678966a917a40a387b15c8176026093be691c58b0a221b9f49ee296"
+  "model": "openai/gpt-6.1-terra-flex",
+  "plan_fingerprint": "bd5adcb533030a59238f53cfaf47eabd01de3313ac44e9dc9a53a8dc6fde363d",
+  "next_phase": "blocked"
 }

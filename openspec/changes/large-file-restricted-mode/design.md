@@ -1,5 +1,8 @@
 # Design
 
+> **ABANDONED — HISTORICAL DESIGN ONLY.** Do not resume its tasks or carry its
+> architecture into a new plan. See `../../records/large-file-failed-approach/README.md`.
+
 ## Context and inspected evidence
 
 See proposal.md for the incident and requested scope. Planning baseline: clean working tree at `f341273`; deployed revision `5c9360993cb8de1682fdd476c65543f6cc9b12a7` is available locally. The targeted transfer/staging/admission/audit/logger/scheduler files have no diff between that revision and this baseline. Deployed state is schema 9; current code is schema 10 with a narrow 9→10 migration. This plan is desired behavior, not a claim that it already exists.

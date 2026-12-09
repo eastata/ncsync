@@ -206,28 +206,20 @@ Automatic worker planning is currently capped at 32; the prior claim that it
 could exceed the reconciler limit was stale. The Compose configuration exposes
 the Toxiproxy API at `127.0.0.1:18474`.
 
-After relevant Docker-free unit tests, the canonical ordered functional plan is
-below. Step 4 is planned by `large-file-restricted-mode`, not implemented or
-validated by the current runner; it is not part of the prerequisite
-`large-file-state-foundation` milestone. The other steps are currently implemented.
+After relevant Docker-free unit tests, the current ordered functional scenarios
+are:
 
 1. Start Nextcloud, dependencies and TLS proxy; enroll an empty volume.
 2. Upload and synchronize a fixture; compare published bytes.
 3. Update the fixture, restart for one-shot passes and check new bytes and
    offline status.
-4. **Planned, not yet implemented:** exercise mixed eligible/ignored oversized
-   work using bounded test-only metadata/failure fixtures and real Nextcloud
-   small-byte updates; verify no repeated oversized GET, restart-persisted mode,
-   discovery/publication of a new small change while restricted, stopped-service
-   explicit clear and recovery. Preserve old local bytes and truthful incomplete
-   coverage. This simulation is not incident-sized target/hash evidence.
-5. Exercise the default, minimal, and max acceptance containers with startup,
+4. Exercise the default, minimal, and max acceptance containers with startup,
    graceful stop, restart, persisted state, fixture-byte comparisons, and
    effective security/resource checks. These are project integration profiles,
    not three required copies of public installation recipes. This does not
    execute the public host launcher, test host boot/systemd, or establish
    measured resource envelopes.
-6. Tear down the disposable project.
+5. Tear down the disposable project.
 
 Push, interrupted transfer, outage and soak workflows are **not**
 currently covered by that runner. Add future functional, performance and soak

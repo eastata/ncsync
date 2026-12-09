@@ -1,0 +1,1189 @@
+{
+  "version": 2,
+  "change": "large-file-state-foundation",
+  "plan_fingerprint": "b3f6a506e69fb88ac42e9cab72debe4455c0f5ff8e47ba7fff7265df3444a81c",
+  "supervisors": [
+    "ses_da581d5dcffemZ5rfT6qoFNREx",
+    "ses_da5652747ffe3qhh3V04hjboeN"
+  ],
+  "paused": false,
+  "environment_key": "darwin arm64; go1.27.4; golangci-lint 2.15.0; local Docker 27.5.1 linux arm64 Compose 2.32.4; golang:1.27.4 sha256:6c84d962396dfb090cedb41e7ec9e9f979888641bb159a317a2bcb11c4f99bd5; jekyll sha256:9964cb159c2c423444985a7ee546f7817ddede8126ef64f188feee5dd02a9cb4; disposable fixtures",
+  "tasks": {
+    "T01": {
+      "state": "done",
+      "reason": "",
+      "no_progress": 0
+    },
+    "T18": {
+      "state": "done",
+      "reason": "",
+      "no_progress": 0
+    },
+    "T02": {
+      "state": "queued",
+      "reason": "",
+      "no_progress": 0
+    },
+    "T03": {
+      "state": "queued",
+      "reason": "",
+      "no_progress": 0
+    },
+    "T04": {
+      "state": "queued",
+      "reason": "",
+      "no_progress": 0
+    },
+    "T05": {
+      "state": "queued",
+      "reason": "",
+      "no_progress": 0
+    },
+    "T06": {
+      "state": "queued",
+      "reason": "",
+      "no_progress": 0
+    },
+    "T07": {
+      "state": "queued",
+      "reason": "",
+      "no_progress": 0
+    },
+    "T08": {
+      "state": "queued",
+      "reason": "",
+      "no_progress": 0
+    },
+    "T09": {
+      "state": "queued",
+      "reason": "",
+      "no_progress": 0
+    },
+    "T10": {
+      "state": "queued",
+      "reason": "",
+      "no_progress": 0
+    },
+    "T11": {
+      "state": "queued",
+      "reason": "",
+      "no_progress": 0
+    },
+    "T19": {
+      "state": "needs-work",
+      "reason": "Current approved design F1 retains T01 partial interfaces and documents incomplete traversal priority and value-comparability defects in policy.go; T18 repairs these before supervisor re-review of T01, including Linux reader execution. T19 adds independent frozen schema-9 CLI regression after T11. Existing attempts and unrelated work remain preserved.",
+      "no_progress": 0
+    },
+    "T12": {
+      "state": "queued",
+      "reason": "",
+      "no_progress": 0
+    },
+    "T13": {
+      "state": "queued",
+      "reason": "",
+      "no_progress": 0
+    },
+    "T14": {
+      "state": "queued",
+      "reason": "",
+      "no_progress": 0
+    },
+    "T15": {
+      "state": "queued",
+      "reason": "",
+      "no_progress": 0
+    },
+    "T16": {
+      "state": "queued",
+      "reason": "",
+      "no_progress": 0
+    },
+    "T17": {
+      "state": "queued",
+      "reason": "",
+      "no_progress": 0
+    }
+  },
+  "contracts": {
+    "T01": {
+      "title": "Define policy snapshots and contextual capability evidence",
+      "scope": [
+        "internal/largefile/policy.go",
+        "internal/largefile/policy_test.go",
+        "internal/largefile/limits_linux.go",
+        "internal/largefile/limits_other.go"
+      ],
+      "checks": [
+        "go test -race ./internal/largefile"
+      ],
+      "acceptance": "Implement F1 snapshot/evidence/outcome/gate and injected process-limit reader. Assert exact threshold, signed-int64 arithmetic, all-branch/cycle-bounded classification, unknown-origin/HTTP non-evidence, finite/infinite/zero limits and EFBIG joined with EIO/ENOSPC/cancellation. Never raise limits or probe disk. Non-Linux explicitly reports unavailable.",
+      "category": "host-unit",
+      "environment": "host"
+    },
+    "T18": {
+      "title": "Repair bounded error traversal safety",
+      "scope": [
+        "internal/largefile/policy.go",
+        "internal/largefile/policy_test.go"
+      ],
+      "checks": [
+        "go test -race ./internal/largefile"
+      ],
+      "acceptance": "Use retained partial T01 interfaces without requiring T01 acceptance. Fail closed on incomplete/cyclic traversal before capacity, cancellation or capability, retaining cause and incomplete marker. Guard active-path map operations and shallow equality on actual value comparability, including target; still traverse and shallow-match non-comparable nodes, with budget-bounded cycles. Assert no panic for a statically comparable error struct whose `any` holds `[]byte` and for a directly non-comparable error: unknown terminal defers, transparent EIO wrapper is serious, qualifying EFBIG wrapper and shallow `Is` match restrict, with original cause retained and joined serious precedence. Assert over-budget trees with earlier ENOSPC or cancellation and later unvisited EIO, plus comparable and non-comparable cycles with earlier ENOSPC or cancellation, return serious/incomplete; complete acyclic joined serious, capacity and cancellation preserve ordering and error identity. Never use unbounded `errors.Is` on cyclic inputs. Supervisor re-reviews all original T01 acceptance after T18 passes; no runtime, policy lifecycle or limit-reader edits.",
+      "category": "host-unit",
+      "environment": "host"
+    },
+    "T02": {
+      "title": "Add exact schema-11 open and prior-schema upgrade contracts",
+      "scope": [
+        "internal/state/repository.go",
+        "internal/state/reconciliation_schema.go",
+        "internal/state/reconciliation_success.go",
+        "internal/state/large_file_schema.go",
+        "internal/state/large_file_schema_test.go",
+        "docs/usage/operations.md"
+      ],
+      "checks": [
+        "go test -race ./internal/state"
+      ],
+      "acceptance": "Depends T01; F2 exact frozen 9/10 fixtures, strict new DDL/indexes/data structs and atomic 9/10\u219211 open/read-only inspection. Own LastReconciliationSuccess version dispatch: 9 unknown, 10/11 validated singleton, unsupported/malformed errors; do not change RecordReconciliationSuccess blockers here. Assert exact saved schema-10 timestamp through public LastReconciliationSuccess on a frozen read-only fixture with unchanged version/artifact bytes from before open through checked close, plus 9 unknown and 11 known/unknown/malformed. Preserve numeric states; assert identity/malformed/future refusal without writes and injected transaction prior-or-11 recovery. Publish structs/column constraints for T03\u2013T10. Add whole-allocation backup/rollback guidance without advertising payload-cap removal; no policy lifecycle SQL here.",
+      "category": "host-unit",
+      "environment": "host"
+    },
+    "T03": {
+      "title": "Commit compare-observation ledger transitions and aggregate deltas",
+      "scope": [
+        "internal/state/large_file_ledger.go",
+        "internal/state/large_file_ledger_test.go"
+      ],
+      "checks": [
+        "go test -race ./internal/state"
+      ],
+      "acceptance": "Depends T02; implement F3 IgnoreLargeFile/ClearIgnoredLargeFile and transaction-local helpers, including immutable outbox insertion, independent revision and checked count/known/unknown deltas. Assert atomic matching-work retirement, idempotent unchanged polls, generation/observation stale refusal, concurrent newer-work retention, explicit overflow and rollback on write/sequence exhaustion. Saturated removals mark recompute pending; do not implement recompute/pages/activation here.",
+      "category": "host-unit",
+      "environment": "host"
+    },
+    "T04": {
+      "title": "Activate restriction and resume bounded classification",
+      "scope": [
+        "internal/state/large_file_policy.go",
+        "internal/state/large_file_policy_test.go"
+      ],
+      "checks": [
+        "go test -race ./internal/state"
+      ],
+      "acceptance": "Depends T03; implement F3 LargeFilePolicy/ActivateLargeFileRestriction/ClassifyLargeFilesPage with gate-write\u2192transaction order and indexed \u2264128-row generation cursor. Assert single activation under races, durable pending-classification state immediately at activation, source scope, interrupted/reopened pages and storage failure identity. Publish committed generation/cursor for T05's separately owned immediate DueWork fence. Use T03 helpers; no query integration, runtime activation or clear/requeue implementation.",
+      "category": "host-unit",
+      "environment": "host"
+    },
+    "T05": {
+      "title": "Fence due-work selection before bounded classification",
+      "scope": [
+        "internal/state/repository.go",
+        "internal/state/large_file_eligibility.go",
+        "internal/state/large_file_eligibility_test.go"
+      ],
+      "checks": [
+        "go test -race ./internal/state"
+      ],
+      "acceptance": "Depends T04; implement F3's existing DueWork signature with policy/current-entry/active-generation matching-ignore predicate in one SQL snapshot before LIMIT/cursor; publish reusable transaction-local predicate for T09. With \u2265257 oversized queued current observations before small due work, assert first eligible page returns small work immediately after activation before any classification, during a \u2264128-row page, after checked reopen with pending classification, and after completion. Assert bounded exclusive cursor pages, normal-mode legacy results, exact threshold/unknown/stale-identity/encrypted/non-content cases and storage errors. Raw GetWork/HasWork retain unresolved rows; pending classification is not complete coverage. No descendant/scan mutation, caller/fake signature change, runtime activation or publisher fence.",
+      "category": "host-unit",
+      "environment": "host"
+    },
+    "T06": {
+      "title": "Implement explicit generation reset and restart-safe requeue",
+      "scope": [
+        "internal/state/large_file_requeue.go",
+        "internal/state/large_file_requeue_test.go"
+      ],
+      "checks": [
+        "go test -race ./internal/state"
+      ],
+      "acceptance": "Depends T04/T05; implement F3 ClearLargeFileRestriction/RequeueLargeFilesPage, commit normal-generation cursor before pages, compare latest observations and preserve checkpoint/intent ownership. Assert repeated clear preserves cursor, interruption resumes, newer work is not erased and reactivation supersedes old requeue. No operator command or automatic background probe.",
+      "category": "host-unit",
+      "environment": "host"
+    },
+    "T07": {
+      "title": "Provide bounded revision-consistent pages and summary recomputation",
+      "scope": [
+        "internal/state/large_file_summary.go",
+        "internal/state/large_file_summary_test.go"
+      ],
+      "checks": [
+        "go test -race ./internal/state"
+      ],
+      "acceptance": "Depends T06; implement F3 LargeFileSummary/IgnoredLargeFilesPage/RecomputeLargeFileSummaryPage. Assert stable complete pagination with >128 rows, identity/generation/revision stale rejection, bounded bytes and unknown bounds, no status full-table SUM, overflow retained until revision-consistent recompute; insertion/removal during recompute restarts safely. Summary includes logical pending classification and requeue without falsely claiming completeness.",
+      "category": "host-unit",
+      "environment": "host"
+    },
+    "T08": {
+      "title": "Expose ordered durable diagnostic read and compare-ack APIs",
+      "scope": [
+        "internal/state/large_file_diagnostics.go",
+        "internal/state/large_file_diagnostics_test.go"
+      ],
+      "checks": [
+        "go test -race ./internal/state"
+      ],
+      "acceptance": "Depends T03/T07; implement F3 LargeFileDiagnosticsPage/AcknowledgeLargeFileDiagnostic against T03 events. Assert bounded event/chunk pages, invalid/out-of-order/stale ack refusal, removed-row tombstones, reopen resume and pruning of fully acknowledged history only. No sink, logger pump or implicit delivery acknowledgment.",
+      "category": "host-unit",
+      "environment": "host"
+    },
+    "T09": {
+      "title": "Integrate ignored presence with scan and descendant transactions",
+      "scope": [
+        "internal/state/repository.go",
+        "internal/state/large_file_scan.go",
+        "internal/state/large_file_scan_test.go"
+      ],
+      "checks": [
+        "go test -race ./internal/state"
+      ],
+      "acceptance": "Depends T04\u2013T08; implement F4 transaction-local scan adapters; reuse T05 predicate in HasWorkBelow, DeferWhileDescendants and CompleteDirectoryCheck's transaction-local descendant query. Assert unchanged ignores do not recreate work, 56 ignored descendants/nine parent checks drain eligible work, and shrink/version/rename/type/removal reclassify. Before classification completes, assert parents can drain eligible descendants without erasing raw unresolved work or classification evidence. Incomplete listings never remove evidence; present ignored content never authorizes absence/deletion; existing encrypted precedence/absence assertions remain. Do not change T05 DueWork interface or raw HasWork semantics. Runtime policy remains normal.",
+      "category": "host-unit",
+      "environment": "host"
+    },
+    "T10": {
+      "title": "Extend atomic complete-success blockers",
+      "scope": [
+        "internal/state/reconciliation_success.go",
+        "internal/state/large_file_success_test.go"
+      ],
+      "checks": [
+        "go test -race ./internal/state"
+      ],
+      "acceptance": "Depends T09; add ignored/classification/requeue blockers in the existing F4 success transaction, not preliminary queries. Assert blocked false/nil without age refresh, normal with no ignores can succeed, concurrent ignore/repair ordered before-or-after commit, and VFS/cancellation/close errors retain identity. Preserve T02's 9/10/11 public history-reader compatibility; no runtime/scheduler/latch rewrite.",
+      "category": "host-unit",
+      "environment": "host"
+    },
+    "T11": {
+      "title": "Verify schema upgrades on real guarded Linux storage",
+      "scope": [
+        "internal/state/large_file_schema_linux_test.go"
+      ],
+      "checks": [
+        "go test -race ./internal/state -run '^TestLargeFileSchemaStorage$'"
+      ],
+      "acceptance": "Depends T10; add TestLargeFileSchemaStorage with frozen 9/10 fixtures in guarded disposable directories. Assert exact state/ownership/success preservation, normal policy, schema-10 saved history through public LastReconciliationSuccess during read-only byte-unchanged inspection, valid prior-or-11 reopening and future/malformed refusal. Use existing guard/VFS safety helpers. No end-to-end transfer, rlimit, logging, operator-command or incident-queue integration in this task.",
+      "category": "linux-storage",
+      "environment": "linux"
+    },
+    "T19": {
+      "title": "Preserve guarded CLI schema compatibility regression",
+      "scope": [
+        "cmd/ncsync/reconciliation_linux_test.go",
+        "cmd/ncsync/reconciliation_schema_fixture_linux_test.go"
+      ],
+      "checks": [
+        "go test -race ./cmd/ncsync -run '^TestReconciliationSuccessStorageCompatibility$'"
+      ],
+      "acceptance": "Depends T02 and T11; update TestReconciliationSuccessStorageCompatibility for F2 using independent frozen schema-9 writer DDL, not a current schema stripped of selected tables. Seed matching enrolled identity and pending work in disposable test storage, preserving existing fixture consumers. Assert schema-9 offline null status and unchanged index/mirror bytes, writable upgrade to schema 11 with identity, work, unknown history and mirror preserved through checked close/reopen; fresh schema-11 null status and repeated guarded opens; unsupported-version and mismatched-identity refusal with unchanged evidence. Keep schema-9 fixture exact for identity-refusal coverage; update stale schema-10 descriptions. No production changes or weakening of existing assertions.",
+      "category": "linux-storage",
+      "environment": "linux"
+    },
+    "T12": {
+      "title": "Define recognized finite fields and lossless bounded typed records",
+      "scope": [
+        "internal/diagnostics/logging.go",
+        "internal/diagnostics/logging_contract.go",
+        "internal/diagnostics/logging_contract_test.go"
+      ],
+      "checks": [
+        "go test -race ./internal/diagnostics"
+      ],
+      "acceptance": "Depends T01 only; implement F5 enums and typed source-relative size/path chunk encoding. Assert every allowed class/reason/operation/retry field survives, external secrets redact, secret-looking legitimate filenames survive and Unicode/control/non-UTF-8 long paths reconstruct from records each \u22642048 encoded bytes including envelope. Keep ordinary messages bounded; no sink ack or suppression rewrite.",
+      "category": "host-unit",
+      "environment": "host"
+    },
+    "T13": {
+      "title": "Suppress and recover by finite failure identity",
+      "scope": [
+        "internal/diagnostics/logging.go",
+        "internal/diagnostics/suppression_test.go"
+      ],
+      "checks": [
+        "go test -race ./internal/diagnostics"
+      ],
+      "acceptance": "Depends T12; implement F5 fixed reason/operation buckets, first/last/summary context, matching recovery and bounded priority allowance for unrelated failures. Assert distinct same-component/severity failures both surface, summaries keep finite actionable identity/retry_after and recovery affects only matching bucket; unknown attrs cannot grow per-path buckets. No runtime or durable delivery changes.",
+      "category": "host-unit",
+      "environment": "host"
+    },
+    "T14": {
+      "title": "Adapt existing runtime and push diagnostic sites",
+      "scope": [
+        "cmd/ncsync/loop.go",
+        "cmd/ncsync/runtime.go",
+        "cmd/ncsync/logging_contract_test.go",
+        "internal/push/listener.go",
+        "internal/push/logging_contract_test.go"
+      ],
+      "checks": [
+        "go test -race ./cmd/ncsync ./internal/push ./internal/diagnostics"
+      ],
+      "acceptance": "Depends T13; narrow F5 adapters/call-site edits only: explicit component, class distinct from outcome, retry_after, recognized matching recovery and actual error passed into StateWaiting. Tests exercise existing failure/recovery sites with the real bounded handler and assert no known class becomes other and unrelated failures remain visible. Do not change synchronous scheduling, success recording, activation or pump lifecycle.",
+      "category": "host-unit",
+      "environment": "host"
+    },
+    "T15": {
+      "title": "Build the bounded disposable DAV fixture",
+      "scope": [
+        "scripts/large-file-fixture/dav/**"
+      ],
+      "checks": [
+        "go test -race ./scripts/large-file-fixture/dav"
+      ],
+      "acceptance": "Depends T01; implement F6 pass-through proxy, bounded fixed-root/depth oversized metadata injection and GET/control counters, disabled by default. Host in-process Nextcloud stub tests assert real small-byte forwarding, exact synthetic size/validator, no large body, caps/partial/alias refusal, reset/coalesced counters and no credential output. No Compose/TLS wiring, state mutation, scenario runner or production fault switch.",
+      "category": "host-unit",
+      "environment": "host"
+    },
+    "T16": {
+      "title": "Build the stopped guarded fixture activation harness",
+      "scope": [
+        "scripts/large-file-fixture/seed/**"
+      ],
+      "checks": [
+        "go test -race ./scripts/large-file-fixture/seed"
+      ],
+      "acceptance": "Depends T04/T11; implement F6 manifest-scoped fixture harness with config/guard/repository/replay/activation/checked-close adapters. Linux disposable-storage tests assert manifest/identity refusal without mutation, exclusive live-writer refusal, fixed typed seed evidence, persisted mode on reopen and no SQL/re-enrollment. Keep helper out of production image; no proxy/runner/status/clear command.",
+      "category": "linux-storage",
+      "environment": "linux"
+    },
+    "T17": {
+      "title": "Reconcile documentation",
+      "scope": [
+        "docs/**"
+      ],
+      "checks": [
+        "scripts/check-docs.sh"
+      ],
+      "acceptance": "Compare the proposal and implemented changes with `docs/`; update affected guides or record why no update is needed; build the site.",
+      "category": "documentation-build",
+      "environment": "host-toolchain"
+    }
+  },
+  "attempts": [
+    {
+      "task_id": "T01",
+      "parent_id": "ses_da581d5dcffemZ5rfT6qoFNREx",
+      "prepared_at": 1796814592447.668,
+      "tree_before": "9b319fa9252e640929d940f5de4bbbd2374dedd29722e6638fc3e989cdc64f1e",
+      "budget": {
+        "startup": 4,
+        "implementation": 12,
+        "verification": 6
+      },
+      "packet": {
+        "assignment": "openspec primary supervising ops-apply",
+        "change": "large-file-state-foundation",
+        "task_id": "T01",
+        "title": "Define policy snapshots and contextual capability evidence",
+        "scope": [
+          "internal/largefile/policy.go",
+          "internal/largefile/policy_test.go",
+          "internal/largefile/limits_linux.go",
+          "internal/largefile/limits_other.go"
+        ],
+        "checks": [
+          "go test -race ./internal/largefile"
+        ],
+        "acceptance": "Implement F1 snapshot/evidence/outcome/gate and injected process-limit reader. Assert exact threshold, signed-int64 arithmetic, all-branch/cycle-bounded classification, unknown-origin/HTTP non-evidence, finite/infinite/zero limits and EFBIG joined with EIO/ENOSPC/cancellation. Never raise limits or probe disk. Non-Linux explicitly reports unavailable.",
+        "category": "host-unit",
+        "environment": "host",
+        "objective": "Implement the independent F1 policy snapshot, contextual capability classification, outcomes, shared RW gate and injected process-limit reader; add focused tests.",
+        "non_goals": "Do not change runtime activation, storage, transfer, publisher, product caps or workflow. Never raise process limits or probe disk.",
+        "interfaces": "New package internal/largefile: policy.go, policy_test.go, limits_linux.go, limits_other.go. No state/logger dependency. Existing internal/controller/recovery.go classification is separate and must not change. Export RestrictedAboveBytes=int64(4294967296), Snapshot (mode/generation/reason/activation ns/optional applicable limit), finite Evidence (operation/origin/errno/known or requested bytes/attempted end/observed limit/generation), typed restricted/yield/deferred outcomes and a shared RW gate. Publish concrete interfaces in your handoff for T02 onward. Linux uses injected limit reader and actual current soft RLIMIT_FSIZE via x/sys/unix; non-Linux explicitly unavailable.",
+        "invariants": "F1: inspect every joined and unwrap branch with bounded cycle-safe traversal. Serious identity/corruption/permission/EIO/EROFS/ENODEV/ESTALE outrank ENOSPC/EDQUOT/recovery/admission, then cancellation, then qualifying capability; unknown/truncated traversal cannot establish capability. Only contextual actual guarded payload EFBIG with attempted end strictly above threshold, or finite positive Linux soft RLIMIT_FSIZE below a known intended above-threshold size qualifies. HTTP errors, strings, bare/sync-only EFBIG without extent proof, unknown origin, zero/invalid/infinite limits and old product cap do not. Preserve joined error identity, handle signed-int64 overflow safely, never change limits or probe disk. Go 1.27.4, gofmt, race-free, preserve safety/secrets.",
+        "progress": "New package does not exist; reviewed controller/recovery.go and tests, volume error identities; no edits. Initial apply has no lifecycle actions returned.",
+        "check_command": "python3 scripts/openspec-gate.py execution large-file-state-foundation --op validate --data '{\"command\":\"CHECK\"}'"
+      },
+      "followup": false,
+      "session_id": "ses_da581174fffebs4yEYz2FF9bQg",
+      "finished_at": 1796814801363,
+      "outcome": "succeeded",
+      "result": {
+        "format": "valid",
+        "text": "{\"status\":\"partial\",\"summary\":\"Implemented the policy snapshot/evidence API, bounded error classification with typed outcomes, shared RW gate, and process-limit reader. Host race check passed on Darwin. Interfaces for T02: `Snapshot`, `Evidence`, `Classify(Snapshot, error, Evidence) Outcome`, `RestrictedOutcome`/`YieldOutcome`/`DeferredOutcome`, `Gate` lock methods, `ProcessLimitReader`, `ReadProcessFileSizeLimit`, and `CurrentProcessFileSizeLimit`. Assertions are in `internal/largefile/policy_test.go` (threshold/overflow 35\u201368; traversal and priority 70\u2013125; process limits 127\u2013185; gate and error identity 187\u2013225).\",\"remaining\":[\"Linux execution remains unverified: the supplied helper\u2019s approved host check passed on Darwin; its Docker-wrapped Linux check was rejected as outside the approved plan.\"]}",
+        "claim": {
+          "status": "partial",
+          "summary": "Implemented the policy snapshot/evidence API, bounded error classification with typed outcomes, shared RW gate, and process-limit reader. Host race check passed on Darwin. Interfaces for T02: `Snapshot`, `Evidence`, `Classify(Snapshot, error, Evidence) Outcome`, `RestrictedOutcome`/`YieldOutcome`/`DeferredOutcome`, `Gate` lock methods, `ProcessLimitReader`, `ReadProcessFileSizeLimit`, and `CurrentProcessFileSizeLimit`. Assertions are in `internal/largefile/policy_test.go` (threshold/overflow 35\u201368; traversal and priority 70\u2013125; process limits 127\u2013185; gate and error identity 187\u2013225).",
+          "remaining": [
+            "Linux execution remains unverified: the supplied helper\u2019s approved host check passed on Darwin; its Docker-wrapped Linux check was rejected as outside the approved plan."
+          ],
+          "reason": ""
+        },
+        "response_hash": "01c12972970f34c30fe02dea95eb123629f690b5c89c965df048b7d4ef42a3b1",
+        "note": "Portable excerpt; original response remains in the native session."
+      },
+      "tree_after": "0c3edee298c518fa2d59ce88fb76bf16b023641c2c5d5f687f058e3f14a640cc",
+      "files_changed": [
+        "internal/largefile/limits_linux.go",
+        "internal/largefile/limits_other.go",
+        "internal/largefile/policy.go",
+        "internal/largefile/policy_test.go"
+      ],
+      "telemetry": {
+        "session_steps": 22,
+        "session_tool_calls": 31,
+        "turn_steps": 22,
+        "turn_tool_calls": 31,
+        "note": "Session totals include earlier same-child turns; not incremental usage."
+      },
+      "scope_ok": true,
+      "review": {
+        "progress": "useful",
+        "evidence": "Captured scoped implementation and passing host race check; go vet ./... passes; make lint fails staticcheck SA2001 at internal/largefile/policy_test.go:210. Semantic inspection: policy.go:279-280 returns the same RestrictedOutcome for identity/EIO and qualifying capability at 292-293, so serious failures cannot outrank capability or preserve fail-closed handling as required. Evidence.Errno is arbitrary error and Snapshot.Reason arbitrary string, contrary to finite evidence/reason contract; Classify joins supplied errno into cause even for nil or unrelated error, allowing claimed EFBIG without an actual matching failure. walkErrors silently treats cycles as complete, so a cycle plus EFBIG is accepted at policy_test.go:94-96 despite unknown traversal not proving capability. TestPriority only asserts the conflated restricted kind for EIO and does not distinguish fail-closed from capability.",
+        "accepted": false
+      }
+    },
+    {
+      "task_id": "T01",
+      "parent_id": "ses_da581d5dcffemZ5rfT6qoFNREx",
+      "prepared_at": 1796814827601.1099,
+      "tree_before": "0c3edee298c518fa2d59ce88fb76bf16b023641c2c5d5f687f058e3f14a640cc",
+      "budget": {
+        "startup": 3,
+        "implementation": 13,
+        "verification": 6
+      },
+      "packet": {
+        "assignment": "openspec primary supervising ops-apply",
+        "change": "large-file-state-foundation",
+        "task_id": "T01",
+        "title": "Define policy snapshots and contextual capability evidence",
+        "scope": [
+          "internal/largefile/policy.go",
+          "internal/largefile/policy_test.go",
+          "internal/largefile/limits_linux.go",
+          "internal/largefile/limits_other.go"
+        ],
+        "checks": [
+          "go test -race ./internal/largefile"
+        ],
+        "acceptance": "Implement F1 snapshot/evidence/outcome/gate and injected process-limit reader. Assert exact threshold, signed-int64 arithmetic, all-branch/cycle-bounded classification, unknown-origin/HTTP non-evidence, finite/infinite/zero limits and EFBIG joined with EIO/ENOSPC/cancellation. Never raise limits or probe disk. Non-Linux explicitly reports unavailable.",
+        "category": "host-unit",
+        "environment": "host",
+        "objective": "Repair the reviewed T01 classification and lint defects without changing task scope.",
+        "non_goals": "No runtime or state edits, no weakened acceptance, no fabricated capability evidence. Do not change workflow.",
+        "interfaces": "Retain useful policy, gate, injected limit reader and end-offset code. Add an explicit typed serious/fail-closed outcome distinct from restricted capability; retain original cause and identity. Make Evidence errno and snapshot reason validated finite enums (not arbitrary error or strings). Guarded EFBIG evidence must match an actual traversed EFBIG in err, never manufacture it by joining supplied errno. Non-error process limit evidence may stand alone with validated finite positive limit and known size.",
+        "invariants": "Serious identity/corruption/permission/EIO/EROFS/ENODEV/ESTALE must return distinct serious handling, never a restricted capability outcome; joined EFBIG with EIO, ENOSPC, cancellation assert distinct kinds and preserved identity. Unknown/incomplete/cyclic traversal must never establish capability, while bounded walk still checks every safe branch for serious precedence. Finite evidence must not contain arbitrary external error strings. Test nil/unrelated cause with claimed EFBIG, cycle plus EFBIG, actual matching EFBIG, strict limits and arithmetic. Address staticcheck SA2001 in gate test with meaningful protected state. No process-limit mutation or disk probing.",
+        "progress": "Captured prior scoped changes; host go test -race ./internal/largefile and go vet ./... passed; make lint failed SA2001 at policy_test.go:210. Review rejected because serious and capability both use RestrictedOutcome, Evidence.Errno is arbitrary error and joined into cause, Snapshot.Reason is arbitrary, cycles treated as complete. Linux path not executed yet; full Linux suite is approved later.",
+        "check_command": "python3 scripts/openspec-gate.py execution large-file-state-foundation --op validate --data '{\"command\":\"CHECK\"}'"
+      },
+      "followup": true,
+      "session_id": "ses_da581174fffebs4yEYz2FF9bQg",
+      "finished_at": 1796814986732,
+      "outcome": "succeeded",
+      "result": {
+        "format": "valid",
+        "text": "{\"status\":\"partial\",\"summary\":\"Added finite enums for policy reasons and evidence fields, a distinct `SeriousOutcome`, and fail-closed handling for invalid or incomplete error trees. Guarded EFBIG now requires matching traversed EFBIG; process-limit evidence can stand alone only with valid finite evidence. The gate test now protects shared state. `go test -race ./internal/largefile` passed on Darwin; `git diff --check` passed.\",\"remaining\":[\"Linux-specific execution remains unverified; the approved Linux suite is deferred to the supervisor.\"]}",
+        "claim": {
+          "status": "partial",
+          "summary": "Added finite enums for policy reasons and evidence fields, a distinct `SeriousOutcome`, and fail-closed handling for invalid or incomplete error trees. Guarded EFBIG now requires matching traversed EFBIG; process-limit evidence can stand alone only with valid finite evidence. The gate test now protects shared state. `go test -race ./internal/largefile` passed on Darwin; `git diff --check` passed.",
+          "remaining": [
+            "Linux-specific execution remains unverified; the approved Linux suite is deferred to the supervisor."
+          ],
+          "reason": ""
+        },
+        "response_hash": "bece626ed7a012baf2164f7a4336f2889091464c3ce62ecba88053ccabdff8d7",
+        "note": "Portable excerpt; original response remains in the native session."
+      },
+      "tree_after": "eb4cd5f12c763ab38b9ff0887b4808a34cdefa1576568adaf9bf7b95a0a46809",
+      "files_changed": [
+        "internal/largefile/policy.go",
+        "internal/largefile/policy_test.go"
+      ],
+      "telemetry": {
+        "session_steps": 41,
+        "session_tool_calls": 54,
+        "turn_steps": 19,
+        "turn_tool_calls": 23,
+        "note": "Session totals include earlier same-child turns; not incremental usage."
+      },
+      "scope_ok": true,
+      "review": {
+        "progress": "useful",
+        "evidence": "Second captured work separates serious/capability outcomes, uses finite errno/reason and requires actual EFBIG; host race check and make lint pass. Remaining semantic defect: policy.go:220,233-236 uses one global seen set and marks repeated error values incomplete, even without a cycle; errors.Join(context.Canceled, context.Canceled), errors.Join(ENOSPC, ENOSPC), or wrappers sharing a cause therefore incorrectly become SeriousOutcome instead of cancellation or capacity. The tests at policy_test.go:91-106 never test a cycle without a separate EIO nor repeated noncyclic branches. walkHas compares exact values only and ignores standard shallow Is(error) semantic identity, potentially missing serious/cancellation/capacity wrappers. policy_test.go:73-74 accepts capability despite unknown unrelated error branches, in tension with unknown traversal cannot establish capability.",
+        "accepted": false
+      }
+    },
+    {
+      "task_id": "T01",
+      "parent_id": "ses_da581d5dcffemZ5rfT6qoFNREx",
+      "prepared_at": 1796815005334.5488,
+      "tree_before": "eb4cd5f12c763ab38b9ff0887b4808a34cdefa1576568adaf9bf7b95a0a46809",
+      "budget": {
+        "startup": 3,
+        "implementation": 13,
+        "verification": 6
+      },
+      "packet": {
+        "assignment": "openspec primary supervising ops-apply",
+        "change": "large-file-state-foundation",
+        "task_id": "T01",
+        "title": "Define policy snapshots and contextual capability evidence",
+        "scope": [
+          "internal/largefile/policy.go",
+          "internal/largefile/policy_test.go",
+          "internal/largefile/limits_linux.go",
+          "internal/largefile/limits_other.go"
+        ],
+        "checks": [
+          "go test -race ./internal/largefile"
+        ],
+        "acceptance": "Implement F1 snapshot/evidence/outcome/gate and injected process-limit reader. Assert exact threshold, signed-int64 arithmetic, all-branch/cycle-bounded classification, unknown-origin/HTTP non-evidence, finite/infinite/zero limits and EFBIG joined with EIO/ENOSPC/cancellation. Never raise limits or probe disk. Non-Linux explicitly reports unavailable.",
+        "category": "host-unit",
+        "environment": "host",
+        "objective": "Repair bounded traversal/identity regressions found in review; finish T01 focused tests.",
+        "non_goals": "No state/runtime or workflow changes; do not weaken priority, acceptance or safety.",
+        "interfaces": "Keep the existing finite evidence/snapshot, typed outcome, gate and process reader APIs. policy.go walkErrors/walkHas/Classify and policy_test.go own this repair.",
+        "invariants": "Global seen currently marks shared repeated causes as cycles: distinguish active-path cycles from repeated completed branches; cap traversal even for noncomparable/cyclic errors. errors.Join(context.Canceled, context.Canceled) must yield and retain identity; errors.Join(ENOSPC, ENOSPC) must defer, not become serious. Real cycle plus EFBIG without EIO and oversized trees must never prove capability. Inspect each branch and honor standard per-node shallow Is(error) identity without recursive errors.Is on cyclic trees; serious/ENOSPC/cancellation precedence remains. Unknown unrelated terminal errors joined with EFBIG cannot establish capability; wrappers that transparently unwrap recognized causes should work. Test each case, errors.Is identity for acyclic results and preserve signed bounds.",
+        "progress": "Two prior useful turns; host race and make lint passed. Reviewed second implementation retains semantic defects in policy.go:220-236,267-274 and policy_test.go:73-74,91-106. Last permitted T01 turn; report unresolved gaps honestly. Linux path remains deferred to approved full suite.",
+        "check_command": "python3 scripts/openspec-gate.py execution large-file-state-foundation --op validate --data '{\"command\":\"CHECK\"}'"
+      },
+      "followup": true,
+      "session_id": "ses_da581174fffebs4yEYz2FF9bQg",
+      "finished_at": 1796815135572,
+      "outcome": "succeeded",
+      "result": {
+        "format": "valid",
+        "text": "{\"status\":\"partial\",\"summary\":\"Reworked bounded error traversal to detect active-path cycles without treating repeated completed causes as cycles, honor shallow `Is(error)` identities, and fail closed on cycles, truncation, or unrelated terminal branches. Added regressions for repeated cancellation/ENOSPC identity, cycle cases, wrapped and shallow EFBIG, and unrelated joined errors. `go test -race ./internal/largefile` and `git diff --check` passed on Darwin.\",\"remaining\":[\"Linux-specific execution remains deferred to the approved full suite.\"]}",
+        "claim": {
+          "status": "partial",
+          "summary": "Reworked bounded error traversal to detect active-path cycles without treating repeated completed causes as cycles, honor shallow `Is(error)` identities, and fail closed on cycles, truncation, or unrelated terminal branches. Added regressions for repeated cancellation/ENOSPC identity, cycle cases, wrapped and shallow EFBIG, and unrelated joined errors. `go test -race ./internal/largefile` and `git diff --check` passed on Darwin.",
+          "remaining": [
+            "Linux-specific execution remains deferred to the approved full suite."
+          ],
+          "reason": ""
+        },
+        "response_hash": "056084ba2a0d7c8c4ff295a1e65b72f4faf17ba5a94b439e053e2726fc711d59",
+        "note": "Portable excerpt; original response remains in the native session."
+      },
+      "tree_after": "8034ac5348ced07dd4e2a3ed70656a3554f5da13b19f296aa8c2308212f6972e",
+      "files_changed": [
+        "internal/largefile/policy.go",
+        "internal/largefile/policy_test.go"
+      ],
+      "telemetry": {
+        "session_steps": 54,
+        "session_tool_calls": 71,
+        "turn_steps": 13,
+        "turn_tool_calls": 17,
+        "note": "Session totals include earlier same-child turns; not incremental usage."
+      },
+      "scope_ok": true,
+      "review": {
+        "progress": "useful",
+        "evidence": "Re-reviewed policy.go and policy_test.go: checked strict >4GiB threshold, checked signed extent, bounded complete/incomplete all-branch precedence and cause identity, origin/HTTP refusal, finite/zero/infinite/oversized injected reader, EFBIG with EIO/ENOSPC/cancellation, gate and snapshot; Linux limits_linux.go reads RLIMIT_FSIZE only and non-Linux limits_other.go returns unavailable. Host race log checks/0012-1796816584981559000.log passed. Before acceptance Linux ARM64 Docker full go test -race ./... passed with ncsync/internal/largefile executed, log checks/0013-1796816633004339000.log; TestProcessLimitEvidenceAndInjectedReader asserts current RLIMIT_FSIZE available and Linux process-limit restriction, with generic finite/zero/infinite reader cases. T18 repaired previously identified traversal defects.",
+        "accepted": true
+      },
+      "earlier_reviews": [
+        {
+          "progress": "useful",
+          "evidence": "Third scoped attempt fixes shared-versus-cyclic nodes, shallow Is identities and unknown terminal branches. Focused host race test and make lint pass on current tree. However internal/largefile/policy.go:431-438 returns deferred/canceled before checking walk.incomplete. A >256-node join containing early ENOSPC or cancellation and a later unvisited EIO is therefore returned deferred/yield rather than fail-closed, violating serious-storage precedence. Existing policy_test.go:123-128 truncation test contains no earlier ENOSPC/cancellation and does not exercise this boundary. Linux process-limit path remains unverified on Darwin.",
+          "accepted": false
+        }
+      ]
+    },
+    {
+      "task_id": "T18",
+      "parent_id": "ses_da5652747ffe3qhh3V04hjboeN",
+      "prepared_at": 1796816452965.458,
+      "tree_before": "8034ac5348ced07dd4e2a3ed70656a3554f5da13b19f296aa8c2308212f6972e",
+      "budget": {
+        "startup": 3,
+        "implementation": 14,
+        "verification": 5
+      },
+      "packet": {
+        "assignment": "openspec primary supervising ops-apply",
+        "change": "large-file-state-foundation",
+        "task_id": "T18",
+        "title": "Repair bounded error traversal safety",
+        "scope": [
+          "internal/largefile/policy.go",
+          "internal/largefile/policy_test.go"
+        ],
+        "checks": [
+          "go test -race ./internal/largefile"
+        ],
+        "acceptance": "Use retained partial T01 interfaces without requiring T01 acceptance. Fail closed on incomplete/cyclic traversal before capacity, cancellation or capability, retaining cause and incomplete marker. Guard active-path map operations and shallow equality on actual value comparability, including target; still traverse and shallow-match non-comparable nodes, with budget-bounded cycles. Assert no panic for a statically comparable error struct whose `any` holds `[]byte` and for a directly non-comparable error: unknown terminal defers, transparent EIO wrapper is serious, qualifying EFBIG wrapper and shallow `Is` match restrict, with original cause retained and joined serious precedence. Assert over-budget trees with earlier ENOSPC or cancellation and later unvisited EIO, plus comparable and non-comparable cycles with earlier ENOSPC or cancellation, return serious/incomplete; complete acyclic joined serious, capacity and cancellation preserve ordering and error identity. Never use unbounded `errors.Is` on cyclic inputs. Supervisor re-reviews all original T01 acceptance after T18 passes; no runtime, policy lifecycle or limit-reader edits.",
+        "category": "host-unit",
+        "environment": "host",
+        "objective": "Repair bounded error traversal safety in retained T01 classifier; meet all T18 assertions.",
+        "non_goals": "Do not edit limits readers, runtime, policy lifecycle, interfaces, unrelated files, or workflow artifacts; do not use unbounded errors.Is on cycles.",
+        "interfaces": "internal/largefile/policy.go walkErrors uses active map and maxErrorNodes=256, shallowIs compares error values, Classify orders outcomes; existing policy_test.go includes error fixtures and priority tests. Keep T01 API and complete acyclic precedence unchanged.",
+        "invariants": "Incomplete/cyclic traversal fails closed serious before capacity, cancellation or capability, retaining original cause and ErrIncompleteErrorTree even when serious observed. Use reflect.Value.Comparable or equivalent on actual dynamic values including target; non-comparable nodes still unwrap and shallow Is match; budget bounds undetectable cycles. Complete trees priority serious > capacity/recovery/admission > cancellation > qualifying EFBIG; preserve identity. Cover statically comparable struct with any=[]byte and directly non-comparable error, terminal, EIO and EFBIG wrappers and shallow Is, joined serious; over-budget earlier ENOSPC or cancellation before unvisited EIO, comparable and non-comparable cycles with early lower-priority errors; acyclic joined precedence. Do not use errors.Is on cyclic cause.",
+        "progress": "Existing T01 partial code is retained, approved T18 fixes two identified defects. Host check is go test -race ./internal/largefile; Linux T01 coverage is supervisor responsibility after T18.",
+        "check_command": "python3 scripts/openspec-gate.py execution large-file-state-foundation --op validate --data '{\"command\":\"CHECK\"}'"
+      },
+      "followup": false,
+      "session_id": "ses_da564b062ffe4UESO6Qh0m5u1G",
+      "finished_at": 1796816556697,
+      "outcome": "succeeded",
+      "result": {
+        "format": "valid",
+        "text": "{\"status\":\"ready\",\"summary\":\"Guarded active-path and shallow equality checks using actual value comparability; incomplete walks now return a serious outcome joined with the original cause and ErrIncompleteErrorTree. Added value-comparability, wrapper, budget, and cycle assertions in internal/largefile/policy_test.go. `go test -race ./internal/largefile` passed via the packet helper.\",\"remaining\":[]}",
+        "claim": {
+          "status": "ready",
+          "summary": "Guarded active-path and shallow equality checks using actual value comparability; incomplete walks now return a serious outcome joined with the original cause and ErrIncompleteErrorTree. Added value-comparability, wrapper, budget, and cycle assertions in internal/largefile/policy_test.go. `go test -race ./internal/largefile` passed via the packet helper.",
+          "remaining": [],
+          "reason": ""
+        },
+        "response_hash": "97a0c882105399ecdbf7b428a7d0e4329a01ce008f0a0de7be6b5ca0c5cb80c5",
+        "note": "Portable excerpt; original response remains in the native session."
+      },
+      "tree_after": "5899ff5f046557f71b2e27f382a70cbf96352f5091a2687448a63df355a9828c",
+      "files_changed": [
+        "internal/largefile/policy.go",
+        "internal/largefile/policy_test.go"
+      ],
+      "telemetry": {
+        "session_steps": 16,
+        "session_tool_calls": 20,
+        "turn_steps": 16,
+        "turn_tool_calls": 20,
+        "note": "Session totals include earlier same-child turns; not incremental usage."
+      },
+      "scope_ok": true,
+      "review": {
+        "progress": "useful",
+        "evidence": "policy.go now checks reflect.Value.Comparable and incomplete traversal first; policy_test.go tests most dynamic-value, bounded tree and cycle cases; captured host race check checks/0011-1796816553406238000.log passed.",
+        "accepted": false
+      }
+    },
+    {
+      "task_id": "T18",
+      "parent_id": "ses_da5652747ffe3qhh3V04hjboeN",
+      "prepared_at": 1796816570853.301,
+      "tree_before": "5899ff5f046557f71b2e27f382a70cbf96352f5091a2687448a63df355a9828c",
+      "budget": {
+        "startup": 2,
+        "implementation": 8,
+        "verification": 5
+      },
+      "packet": {
+        "assignment": "openspec primary supervising ops-apply",
+        "change": "large-file-state-foundation",
+        "task_id": "T18",
+        "title": "Repair bounded error traversal safety",
+        "scope": [
+          "internal/largefile/policy.go",
+          "internal/largefile/policy_test.go"
+        ],
+        "checks": [
+          "go test -race ./internal/largefile"
+        ],
+        "acceptance": "Use retained partial T01 interfaces without requiring T01 acceptance. Fail closed on incomplete/cyclic traversal before capacity, cancellation or capability, retaining cause and incomplete marker. Guard active-path map operations and shallow equality on actual value comparability, including target; still traverse and shallow-match non-comparable nodes, with budget-bounded cycles. Assert no panic for a statically comparable error struct whose `any` holds `[]byte` and for a directly non-comparable error: unknown terminal defers, transparent EIO wrapper is serious, qualifying EFBIG wrapper and shallow `Is` match restrict, with original cause retained and joined serious precedence. Assert over-budget trees with earlier ENOSPC or cancellation and later unvisited EIO, plus comparable and non-comparable cycles with earlier ENOSPC or cancellation, return serious/incomplete; complete acyclic joined serious, capacity and cancellation preserve ordering and error identity. Never use unbounded `errors.Is` on cyclic inputs. Supervisor re-reviews all original T01 acceptance after T18 passes; no runtime, policy lifecycle or limit-reader edits.",
+        "category": "host-unit",
+        "environment": "host",
+        "objective": "Close precise T18 regression assertion gaps in policy_test.go.",
+        "non_goals": "No runtime, limit-reader, interface or unrelated edits; do not weaken existing tests.",
+        "interfaces": "Existing comparableAnyWrapper and nonComparableWrapper are in policy_test.go. The latter always shallow-matches EFBIG; add a directly non-comparable transparent wrapper without Is, retaining the existing shallow match case.",
+        "invariants": "Exercise transparent direct non-comparable wrapping EIO and EFBIG, expected serious and restricted and original cause retained. For both a dynamic any=[]byte wrapper and a direct non-comparable wrapper, join qualifying EFBIG with a separate EIO branch and assert serious, retained joined cause and EIO/EFBIG identity. Avoid errors.Is on cyclic inputs.",
+        "progress": "Production repair and most tests pass host race check; only these acceptance assertion gaps remain.",
+        "check_command": "python3 scripts/openspec-gate.py execution large-file-state-foundation --op validate --data '{\"command\":\"CHECK\"}'"
+      },
+      "followup": true,
+      "session_id": "ses_da564b062ffe4UESO6Qh0m5u1G",
+      "finished_at": 1796816586252,
+      "outcome": "succeeded",
+      "result": {
+        "format": "valid",
+        "text": "{\"status\":\"ready\",\"summary\":\"Added direct non-comparable transparent-wrapper EIO/EFBIG assertions and joined EFBIG+EIO serious-outcome assertions for both wrapper forms, including retained cause and errno identity. `go test -race ./internal/largefile` passed via the execution helper.\",\"remaining\":[]}",
+        "claim": {
+          "status": "ready",
+          "summary": "Added direct non-comparable transparent-wrapper EIO/EFBIG assertions and joined EFBIG+EIO serious-outcome assertions for both wrapper forms, including retained cause and errno identity. `go test -race ./internal/largefile` passed via the execution helper.",
+          "remaining": [],
+          "reason": ""
+        },
+        "response_hash": "228c39bcd09df194852ec4d57e288a343e34555c06f192eac3b518bc5f4e4e7f",
+        "note": "Portable excerpt; original response remains in the native session."
+      },
+      "tree_after": "6792ba1558d415a2900a011ace941da022ef215dfa6b1421a83f7ca102b2eee6",
+      "files_changed": [
+        "internal/largefile/policy_test.go"
+      ],
+      "telemetry": {
+        "session_steps": 20,
+        "session_tool_calls": 23,
+        "turn_steps": 4,
+        "turn_tool_calls": 3,
+        "note": "Session totals include earlier same-child turns; not incremental usage."
+      },
+      "scope_ok": true,
+      "review": {
+        "progress": "useful",
+        "evidence": "Inspected policy.go walkErrors, shallowIs and Classify: actual Value.Comparable protects keys and equality; bounded incomplete trees produce serious with original cause and marker before lower-priority outcomes. policy_test.go tests dynamic and direct non-comparable transparent and shallow wrappers, joined serious precedence, cause retention, over-budget and comparable/non-comparable cycles with ENOSPC/cancellation, plus complete-tree precedence. Host race test passed on current tree: checks/0012-1796816584981559000.log.",
+        "accepted": true
+      }
+    }
+  ],
+  "validations": [
+    {
+      "command": "go test -race ./internal/largefile",
+      "environment": "host",
+      "environment_key": "darwin arm64; go1.27.4; golangci-lint 2.15.0; local Docker 27.5.1 linux arm64 Compose 2.32.4; golang:1.27.4 sha256:6c84d962396dfb090cedb41e7ec9e9f979888641bb159a317a2bcb11c4f99bd5; jekyll sha256:9964cb159c2c423444985a7ee546f7817ddede8126ef64f188feee5dd02a9cb4; disposable fixtures",
+      "invocation": "go test -race ./internal/largefile",
+      "result": "PASS",
+      "detail": "exit 0",
+      "tree_hash": "0c3edee298c518fa2d59ce88fb76bf16b023641c2c5d5f687f058e3f14a640cc",
+      "started_at": 1796814769373.791,
+      "finished_at": 1796814772109.3982,
+      "log": "checks/0001-1796814772109090000.log",
+      "log_hash": "5c3c9da19e7efb9eba8cc8abadcbc37ef9b577820626ca274141415b5041d104",
+      "source_mutated": false
+    },
+    {
+      "command": "go vet ./...",
+      "environment": "host",
+      "environment_key": "darwin arm64; go1.27.4; golangci-lint 2.15.0; local Docker 27.5.1 linux arm64 Compose 2.32.4; golang:1.27.4 sha256:6c84d962396dfb090cedb41e7ec9e9f979888641bb159a317a2bcb11c4f99bd5; jekyll sha256:9964cb159c2c423444985a7ee546f7817ddede8126ef64f188feee5dd02a9cb4; disposable fixtures",
+      "invocation": "go vet ./...",
+      "result": "PASS",
+      "detail": "exit 0",
+      "tree_hash": "0c3edee298c518fa2d59ce88fb76bf16b023641c2c5d5f687f058e3f14a640cc",
+      "started_at": 1796814809974.211,
+      "finished_at": 1796814810282.5388,
+      "log": "checks/0002-1796814810282236000.log",
+      "log_hash": "8d5ac7785c9c95da33d57cfee1370a05dcd84a9358924f04cdd6eea8c7a0ca59",
+      "source_mutated": false
+    },
+    {
+      "command": "make lint",
+      "environment": "host",
+      "environment_key": "darwin arm64; go1.27.4; golangci-lint 2.15.0; local Docker 27.5.1 linux arm64 Compose 2.32.4; golang:1.27.4 sha256:6c84d962396dfb090cedb41e7ec9e9f979888641bb159a317a2bcb11c4f99bd5; jekyll sha256:9964cb159c2c423444985a7ee546f7817ddede8126ef64f188feee5dd02a9cb4; disposable fixtures",
+      "invocation": "make lint",
+      "result": "FAIL",
+      "detail": "exit 2",
+      "tree_hash": "0c3edee298c518fa2d59ce88fb76bf16b023641c2c5d5f687f058e3f14a640cc",
+      "started_at": 1796814814634.175,
+      "finished_at": 1796814817504.7302,
+      "log": "checks/0003-1796814817504393000.log",
+      "log_hash": "2c31e4628e7977b833a15b88e27b0075f27006657692f0a08030786d0c91a4be",
+      "source_mutated": false
+    },
+    {
+      "command": "go test -race ./internal/largefile",
+      "environment": "host",
+      "environment_key": "darwin arm64; go1.27.4; golangci-lint 2.15.0; local Docker 27.5.1 linux arm64 Compose 2.32.4; golang:1.27.4 sha256:6c84d962396dfb090cedb41e7ec9e9f979888641bb159a317a2bcb11c4f99bd5; jekyll sha256:9964cb159c2c423444985a7ee546f7817ddede8126ef64f188feee5dd02a9cb4; disposable fixtures",
+      "invocation": "go test -race ./internal/largefile",
+      "result": "PASS",
+      "detail": "exit 0",
+      "tree_hash": "eb4cd5f12c763ab38b9ff0887b4808a34cdefa1576568adaf9bf7b95a0a46809",
+      "started_at": 1796814962579.597,
+      "finished_at": 1796814964619.978,
+      "log": "checks/0004-1796814964619551000.log",
+      "log_hash": "e037948ec0fcccdf30a257345b0fcf468c7d080a9160718914b45452ea427b3f",
+      "source_mutated": false
+    },
+    {
+      "command": "make lint",
+      "environment": "host",
+      "environment_key": "darwin arm64; go1.27.4; golangci-lint 2.15.0; local Docker 27.5.1 linux arm64 Compose 2.32.4; golang:1.27.4 sha256:6c84d962396dfb090cedb41e7ec9e9f979888641bb159a317a2bcb11c4f99bd5; jekyll sha256:9964cb159c2c423444985a7ee546f7817ddede8126ef64f188feee5dd02a9cb4; disposable fixtures",
+      "invocation": "make lint",
+      "result": "PASS",
+      "detail": "exit 0",
+      "tree_hash": "eb4cd5f12c763ab38b9ff0887b4808a34cdefa1576568adaf9bf7b95a0a46809",
+      "started_at": 1796814990148.311,
+      "finished_at": 1796814992398.4692,
+      "log": "checks/0005-1796814992398163000.log",
+      "log_hash": "ea9f64bb0ffd2c780bbd77215fd85ebe77a8e99d9ef9d962a70240f42ac5cfa2",
+      "source_mutated": false
+    },
+    {
+      "command": "go test -race ./internal/largefile",
+      "environment": "host",
+      "environment_key": "darwin arm64; go1.27.4; golangci-lint 2.15.0; local Docker 27.5.1 linux arm64 Compose 2.32.4; golang:1.27.4 sha256:6c84d962396dfb090cedb41e7ec9e9f979888641bb159a317a2bcb11c4f99bd5; jekyll sha256:9964cb159c2c423444985a7ee546f7817ddede8126ef64f188feee5dd02a9cb4; disposable fixtures",
+      "invocation": "go test -race ./internal/largefile",
+      "result": "PASS",
+      "detail": "exit 0",
+      "tree_hash": "5b29d0976cbe477ebe02068ea1a8505d096d789b36cd7cb242378b9f914660f1",
+      "started_at": 1796815089336.8672,
+      "finished_at": 1796815090870.7212,
+      "log": "checks/0006-1796815090870294000.log",
+      "log_hash": "f4351508261292334a844f09bfc34cd0d6362e0c36722082befd7775df5e898a",
+      "source_mutated": false
+    },
+    {
+      "command": "go test -race ./internal/largefile",
+      "environment": "host",
+      "environment_key": "darwin arm64; go1.27.4; golangci-lint 2.15.0; local Docker 27.5.1 linux arm64 Compose 2.32.4; golang:1.27.4 sha256:6c84d962396dfb090cedb41e7ec9e9f979888641bb159a317a2bcb11c4f99bd5; jekyll sha256:9964cb159c2c423444985a7ee546f7817ddede8126ef64f188feee5dd02a9cb4; disposable fixtures",
+      "invocation": "go test -race ./internal/largefile",
+      "result": "PASS",
+      "detail": "exit 0",
+      "tree_hash": "9b864c31b57f3f79fca4a19e13fc3a2a817265ee77acfeff38c08c6780e9f8c2",
+      "started_at": 1796815108525.912,
+      "finished_at": 1796815110079.846,
+      "log": "checks/0007-1796815110079443000.log",
+      "log_hash": "c1be78ef6d06aff88f544dbfb1018669b69af614a5af7ffdffe76e8d945eed52",
+      "source_mutated": false
+    },
+    {
+      "command": "go test -race ./internal/largefile",
+      "environment": "host",
+      "environment_key": "darwin arm64; go1.27.4; golangci-lint 2.15.0; local Docker 27.5.1 linux arm64 Compose 2.32.4; golang:1.27.4 sha256:6c84d962396dfb090cedb41e7ec9e9f979888641bb159a317a2bcb11c4f99bd5; jekyll sha256:9964cb159c2c423444985a7ee546f7817ddede8126ef64f188feee5dd02a9cb4; disposable fixtures",
+      "invocation": "go test -race ./internal/largefile",
+      "result": "PASS",
+      "detail": "exit 0",
+      "tree_hash": "8034ac5348ced07dd4e2a3ed70656a3554f5da13b19f296aa8c2308212f6972e",
+      "started_at": 1796815124622.145,
+      "finished_at": 1796815126126.636,
+      "log": "checks/0008-1796815126126296000.log",
+      "log_hash": "4e6661795cb78fe21cfa2301af99690eb73ebe5207d61789c1965e278eb402c3",
+      "source_mutated": false
+    },
+    {
+      "command": "make lint",
+      "environment": "host",
+      "environment_key": "darwin arm64; go1.27.4; golangci-lint 2.15.0; local Docker 27.5.1 linux arm64 Compose 2.32.4; golang:1.27.4 sha256:6c84d962396dfb090cedb41e7ec9e9f979888641bb159a317a2bcb11c4f99bd5; jekyll sha256:9964cb159c2c423444985a7ee546f7817ddede8126ef64f188feee5dd02a9cb4; disposable fixtures",
+      "invocation": "make lint",
+      "result": "PASS",
+      "detail": "exit 0",
+      "tree_hash": "8034ac5348ced07dd4e2a3ed70656a3554f5da13b19f296aa8c2308212f6972e",
+      "started_at": 1796815139150.6172,
+      "finished_at": 1796815140887.409,
+      "log": "checks/0009-1796815140887044000.log",
+      "log_hash": "ea9f64bb0ffd2c780bbd77215fd85ebe77a8e99d9ef9d962a70240f42ac5cfa2",
+      "source_mutated": false
+    },
+    {
+      "command": "go test -race ./internal/largefile",
+      "environment": "host",
+      "environment_key": "darwin arm64; go1.27.4; golangci-lint 2.15.0; local Docker 27.5.1 linux arm64 Compose 2.32.4; golang:1.27.4 sha256:6c84d962396dfb090cedb41e7ec9e9f979888641bb159a317a2bcb11c4f99bd5; jekyll sha256:9964cb159c2c423444985a7ee546f7817ddede8126ef64f188feee5dd02a9cb4; disposable fixtures",
+      "invocation": "go test -race ./internal/largefile",
+      "result": "PASS",
+      "detail": "exit 0",
+      "tree_hash": "5fd0ba5e2636182032c2e8c8b336b42313b22c9e2092c6e7159a289725cf85fd",
+      "started_at": 1796816536039.221,
+      "finished_at": 1796816537908.478,
+      "log": "checks/0010-1796816537908126000.log",
+      "log_hash": "e664cba9a1ed6ad52167c5195d581b74014c36b12273e412602851f6dcdff6b9",
+      "source_mutated": false
+    },
+    {
+      "command": "go test -race ./internal/largefile",
+      "environment": "host",
+      "environment_key": "darwin arm64; go1.27.4; golangci-lint 2.15.0; local Docker 27.5.1 linux arm64 Compose 2.32.4; golang:1.27.4 sha256:6c84d962396dfb090cedb41e7ec9e9f979888641bb159a317a2bcb11c4f99bd5; jekyll sha256:9964cb159c2c423444985a7ee546f7817ddede8126ef64f188feee5dd02a9cb4; disposable fixtures",
+      "invocation": "go test -race ./internal/largefile",
+      "result": "PASS",
+      "detail": "exit 0",
+      "tree_hash": "5899ff5f046557f71b2e27f382a70cbf96352f5091a2687448a63df355a9828c",
+      "started_at": 1796816551901.864,
+      "finished_at": 1796816553406.6072,
+      "log": "checks/0011-1796816553406238000.log",
+      "log_hash": "4f89991fb822ce81aa821edc453dd51acd4ada04644b23905dbc55bb04282fe4",
+      "source_mutated": false
+    },
+    {
+      "command": "go test -race ./internal/largefile",
+      "environment": "host",
+      "environment_key": "darwin arm64; go1.27.4; golangci-lint 2.15.0; local Docker 27.5.1 linux arm64 Compose 2.32.4; golang:1.27.4 sha256:6c84d962396dfb090cedb41e7ec9e9f979888641bb159a317a2bcb11c4f99bd5; jekyll sha256:9964cb159c2c423444985a7ee546f7817ddede8126ef64f188feee5dd02a9cb4; disposable fixtures",
+      "invocation": "go test -race ./internal/largefile",
+      "result": "PASS",
+      "detail": "exit 0",
+      "tree_hash": "6792ba1558d415a2900a011ace941da022ef215dfa6b1421a83f7ca102b2eee6",
+      "started_at": 1796816583448.1777,
+      "finished_at": 1796816584982.059,
+      "log": "checks/0012-1796816584981559000.log",
+      "log_hash": "b4b8f07f09650ea2efa05e89083e645356316c164ac595794d7249a5855dc358",
+      "source_mutated": false
+    },
+    {
+      "command": "go test -race ./...",
+      "environment": "linux",
+      "environment_key": "darwin arm64; go1.27.4; golangci-lint 2.15.0; local Docker 27.5.1 linux arm64 Compose 2.32.4; golang:1.27.4 sha256:6c84d962396dfb090cedb41e7ec9e9f979888641bb159a317a2bcb11c4f99bd5; jekyll sha256:9964cb159c2c423444985a7ee546f7817ddede8126ef64f188feee5dd02a9cb4; disposable fixtures",
+      "invocation": "docker run --rm --name ncsync-check-81471-1796816599281343000 --platform linux/arm64 -v \"$PWD:/workspace:ro\" -w /workspace -e GOCACHE=/tmp/ncsync-gocache -e GOMODCACHE=/tmp/ncsync-gomodcache golang:1.27.4 go test -race ./...",
+      "result": "PASS",
+      "detail": "exit 0",
+      "tree_hash": "6792ba1558d415a2900a011ace941da022ef215dfa6b1421a83f7ca102b2eee6",
+      "started_at": 1796816599167.686,
+      "finished_at": 1796816633004.701,
+      "log": "checks/0013-1796816633004339000.log",
+      "log_hash": "41bb2ca741b8ea982d1c807f77739ffa3be144ef136b8942f8284bff3336e7b6",
+      "source_mutated": false
+    },
+    {
+      "command": "make lint",
+      "environment": "host",
+      "environment_key": "darwin arm64; go1.27.4; golangci-lint 2.15.0; local Docker 27.5.1 linux arm64 Compose 2.32.4; golang:1.27.4 sha256:6c84d962396dfb090cedb41e7ec9e9f979888641bb159a317a2bcb11c4f99bd5; jekyll sha256:9964cb159c2c423444985a7ee546f7817ddede8126ef64f188feee5dd02a9cb4; disposable fixtures",
+      "invocation": "make lint",
+      "result": "PASS",
+      "detail": "exit 0",
+      "tree_hash": "6792ba1558d415a2900a011ace941da022ef215dfa6b1421a83f7ca102b2eee6",
+      "started_at": 1796816641608.2937,
+      "finished_at": 1796816644085.291,
+      "log": "checks/0014-1796816644084965000.log",
+      "log_hash": "ea9f64bb0ffd2c780bbd77215fd85ebe77a8e99d9ef9d962a70240f42ac5cfa2",
+      "source_mutated": false
+    },
+    {
+      "command": "go vet ./...",
+      "environment": "host",
+      "environment_key": "darwin arm64; go1.27.4; golangci-lint 2.15.0; local Docker 27.5.1 linux arm64 Compose 2.32.4; golang:1.27.4 sha256:6c84d962396dfb090cedb41e7ec9e9f979888641bb159a317a2bcb11c4f99bd5; jekyll sha256:9964cb159c2c423444985a7ee546f7817ddede8126ef64f188feee5dd02a9cb4; disposable fixtures",
+      "invocation": "go vet ./...",
+      "result": "PASS",
+      "detail": "exit 0",
+      "tree_hash": "6792ba1558d415a2900a011ace941da022ef215dfa6b1421a83f7ca102b2eee6",
+      "started_at": 1796816652959.7422,
+      "finished_at": 1796816653207.7297,
+      "log": "checks/0015-1796816653207422000.log",
+      "log_hash": "8d5ac7785c9c95da33d57cfee1370a05dcd84a9358924f04cdd6eea8c7a0ca59",
+      "source_mutated": false
+    }
+  ],
+  "last_snapshot": {
+    ".agents/skills/.openspec-target": "07ec2dc1f3ba084c34fe45c9cf484956ddb874e554f02d8d2b0d1967244c5449",
+    ".agents/skills/openspec-apply-change/SKILL.md": "711c12778b05f4fbe11f974bd830d1225162d1da6a4ce2c4cfd2926d476bcd80",
+    ".agents/skills/openspec-archive-change/SKILL.md": "3853fa7cc9b256849e5731e7bd9a4b91ee3c265293070dddea753e16df44d447",
+    ".agents/skills/openspec-explore/SKILL.md": "c4f8459b63d27c687878e38925ff0bc2972588fb4e2c97f61180fd493203d581",
+    ".agents/skills/openspec-propose/SKILL.md": "4712e6f9722b2935df8792ca6c9f3788900256d9af04a787edd36e35f552d592",
+    ".agents/skills/openspec-sync-specs/SKILL.md": "20875f5daea611d778e82ffbef53a8fc5265040de87af27485a58dca6663c021",
+    ".agents/skills/openspec-update-change/SKILL.md": "b3829e4b9179045447df20d2d3547d3c218d98bf8901faf3154c3c8acf539e4d",
+    ".agents/skills/openspec/SKILL.md": "3478ea40cd44cf8b53fe70d8e8067da5bbe5f2930522272d118af6827346d387",
+    ".agents/skills/openspec/references/answers.md": "bbcfb39040f969e57fb0720f92a3eb359c3819ed63b68580d15bbdbc9d95798c",
+    ".agents/skills/openspec/references/where-things-stand.md": "f096add526b972b00a06261e79541dc7b445a4dd29301a36cbfe6e6719f51dae",
+    ".dockerignore": "a689365b9b895e007a5802ecc4c062d844c4f689ddd9547aea25d592824d2f93",
+    ".env.example": "d42afae46c05cfe460b4e6e1b89f7242c230bc7acdfa923e03c1dd1e08d5006c",
+    ".github/pull_request_template.md": "e72c22e7f67eaffb4d5f871c106e23a54b7c1b71d663b143755a2db949ad5fa8",
+    ".github/workflows/release.yml": "dd6100fd4124f1981ed166f0e6c437c74d1980709e7a9bd08a4c06a260ad3976",
+    ".github/workflows/tests.yml": "f462a179ba599930a161e95849f30d463a583d196899cd0fff8383b3f0c02523",
+    ".gitignore": "6d465dbecaeff072f2586486dbe783d1f5162c2300d8a8a2dac5865412971bca",
+    ".go-version": "9950149886b544d834bbb6ad91039855c8cfab460bfbfe6e43140441fdb69288",
+    ".golangci.yml": "90cd5f7018451479e638416d6b4d6e64cd24b4f2ac116c9ae46d178c691f973d",
+    ".opencode/agents/openspec.md": "2316fab282615cb38df0c553a25bcee8cef1f610815fa11b161bf234cd8aa917",
+    ".opencode/agents/ops-task.md": "33189ccfd0514f8d8cce5b5f635ece651d206d27de701d84e7c48877d8755d3e",
+    ".opencode/skills/ops-apply/SKILL.md": "f64ec730bf17b518aa804b841f2c56809d2979aa5c66b1c937e071439f417406",
+    ".opencode/skills/ops-archive/SKILL.md": "b7946b51562cb0ce47fe7f73f4009907c28e0a21d923ff3768e8de02976cec3b",
+    ".opencode/skills/ops-context/SKILL.md": "0709253dcb9a74e3f5dd9524334c14a671873b4e50aa47021cdfd3edacc60c8d",
+    ".opencode/skills/ops-plan/SKILL.md": "bd4b2952b33d315b299612127857336f90c9448eb26f9a5ed7951cf17dad693f",
+    ".opencode/skills/ops-review/SKILL.md": "fd7bc44536f6c80915b5937c8006e0d8cba893d72fe3b05407bef6cf41aced02",
+    "AGENTS.md": "06e19cb10f9552b4ab29e637c38ab47da53d5c599e3150ec809ed35f19252479",
+    "Dockerfile": "2ad4e690d9243d37eb764d4a5f8b71eedd105957d511a1cf84013dfd90749389",
+    "Dockerfile.notify-push": "201aa77ed87b7dc0b8bb97e6b567bec7fd242cdf89ab554b7154c913f6ee5db4",
+    "LICENSE": "aeac8ab7369b450c9abfa12bfbe3c7646416a0b73e583dd59a45dae46f06751d",
+    "Makefile": "b360612b52827edc4b383f0b9e585a436b9f84b1a06be9ac46bf1c2e8dbafba4",
+    "README.md": "7e7a8d71bf844acc7fb2a557cde19346b23b9de60e9ca43550c7f9546202582f",
+    "cmd/ncsync/audit_gate.go": "73f6a98ff64ff3f1c937365dd2e6661d12550a2291fb910e7363ffe8932d4005",
+    "cmd/ncsync/cli.go": "dcbae7ec6bb6c0c00a756bb3c5f27c5d9fce01da44c96329f5b0ff26ccc00f63",
+    "cmd/ncsync/loop.go": "6da9f72bfcf836efe064cd88909429e21639ddc8326141051769ca1490505800",
+    "cmd/ncsync/loop_test.go": "794d3dc1ec4a7df6ec21de66550d096d3bcd1e2623a48f8b13158e2dc70f5b46",
+    "cmd/ncsync/main.go": "3f83d50f50defc9818540284a5b7e8cd4ad41ecfa779b2b6b22e35a2d9a886b3",
+    "cmd/ncsync/reconciliation_linux_test.go": "8f3c6d9ec9060aee74c0dd8f24e0327a16280805c386a53b668332c6298b010c",
+    "cmd/ncsync/reconciliation_once_test.go": "00cc14a66d44926ec1a022645e78320bc187b502bf96ef89f62255ec2334ef09",
+    "cmd/ncsync/reconciliation_recovery_test.go": "7f760661306915544c440dd19a873d61136c8fd6008db56c158d4943cae791d7",
+    "cmd/ncsync/reconciliation_serve_test.go": "e7903f391f1773e827b4e68f3a67ade04bb55b11fbb93ec10da84d5c4658503a",
+    "cmd/ncsync/reconciliation_status_test.go": "3f1bf8b2782774b555051691be3b05bcb4e3bfdc0e939cfbf20cd55306553d65",
+    "cmd/ncsync/reconciliation_success.go": "1ad6f38dde1c6b78d84c1342734ac37b61b0dbbb1b924a3d680293a8946f96d2",
+    "cmd/ncsync/reconciliation_success_test.go": "892ca9008152d6a6a8538cb9661f6a6d7628bd8f2afaa22645634ce11dc07834",
+    "cmd/ncsync/runtime.go": "1880fb7c7a7ef639716bb3ed1728dce503519607857b20794a78ffe3f0278da8",
+    "cmd/ncsync/storage_linux_test.go": "1024d56231867eb767d7f7c8186d11ddb7280b38fe7b230e420302d087a641f5",
+    "docker-compose.yml": "f7f33a30f4455cb21dfa850576f86c79b16f2fb7dbc1cf03bf1acc857cecabeb",
+    "docs/.gitignore": "157d126e332087bfd4d17eb2a8cbff25b644c6e5a4cb9ead7a92f6926ed8c8eb",
+    "docs/Gemfile": "993e13fd2740330dedd566cf6a624e863237b257759f9735e1a3156ba7d3a318",
+    "docs/Gemfile.lock": "b53b66d1f8371ab0f01b8ffe387a6ad5b485009eb3d83911385f7cd55d5e1893",
+    "docs/_config.yml": "4439efa7bedbe79d0bc6ad6388f7630d695f1d46e877bde56aca60912550796e",
+    "docs/_data/navigation.yml": "a1025e7e11c2ba3c5e8de194f82541b111966668254c91cf4684d6601223773d",
+    "docs/_includes/nav-link.html": "c35832bdf92ac14dc2eb5c4d7d3821e0f36ad81e7d53da9583c86f4f7aeb743d",
+    "docs/_layouts/default.html": "cf1270a459cce0749ff75aa21b807ad4ea08df75ce458e9dcf987c54a4024e3a",
+    "docs/_layouts/redirect.html": "ec2ac2c7d54606567ff8709e69a04d57e7a975e6ec67886e26fec4799d8209a0",
+    "docs/assets/fonts/IBMPlexMono-OFL.txt": "c9c916c1f630e8279d62eb43951cb1a6743141b2f8376969ee2b5ca9c9dde2e8",
+    "docs/assets/fonts/Inter-OFL.txt": "d38214fa14e18d84b15001e991e33de89f033ef223a71801d7d0ddc66946bf6a",
+    "docs/assets/fonts/SOURCES.txt": "fceda57e977b4f36f50db30aa30a8ecdc9c13580585bf190720c1775e9bfe641",
+    "docs/assets/fonts/ibm-plex-mono-latin-400.woff2": "39f190e2355a4588101dfb7dc2ace35ae9e2848b53d7bf265e3ebe9fac27fd39",
+    "docs/assets/fonts/ibm-plex-mono-latin-500.woff2": "9a0c889439e4c28aaebfe964ce3fdf0a93877d9f0d032c54d5b68fd0aef70058",
+    "docs/assets/fonts/ibm-plex-mono-latin-600.woff2": "e30ca303efb95e430d93ac3390c8650202306a189c329d5a36f4bf04f30ebc70",
+    "docs/assets/fonts/ibm-plex-mono-latin-700.woff2": "d5b7acba12b380ae99bf68c621bceefd7e2f65090e45ba11ab0d5825ad289b0d",
+    "docs/assets/fonts/inter-latin-variable.woff2": "425b48ce460465ac40fde7b96cc1e1fcb2b4255e8f78b6373bcbcafe90435c2e",
+    "docs/assets/site.css": "1ced212b24bc77e503eace8a33b34f18649e2daae597898635831af85d32b6d1",
+    "docs/assets/site.js": "291ae7eab5484b387e5b2e1cff713be9ec9c00eef8b4b453dfb1010e70869a73",
+    "docs/developer/architecture.md": "f62b8e14524212fd8dbd95a0c6c51d925f1afca702c881abe392bb10a8fb2edd",
+    "docs/developer/contributing.md": "7645e7c779fb0416ed213834a689b4fab43494b6fffc82d11c21cdb44856011e",
+    "docs/developer/index.md": "25edd678e9fa56fec02ab1bbdf2f70e776837e1abd23fd7b9e61978e52b638c1",
+    "docs/developer/local-stack.md": "d9abb83a380898fc72ce74fb1ffe2891fbea0e611a0d4fb59df6790f8458e68f",
+    "docs/developer/testing.md": "6ed2ad58c2306932964e7205782fe069b34e79d3241692c62b38e23fcda68dd4",
+    "docs/index.md": "1e31b6cf053ed4feafc3973a4aed9c5325207f0009a1037684ec05091a82097f",
+    "docs/reference/configuration.md": "5076f900e8fe2852755dced615caa3a8ce7649ef82760deb219def1d72d80ab2",
+    "docs/reference/status.md": "91f15ef7c09f7efd9f0e3a4039b413da443d3d7bf4e70e1491159dcb1fabc617",
+    "docs/usage/behavior.md": "03f1bf61d6ca5b792e17dd6f71cc2eba3e314f4f8fef74e7bff9bc58c4ac8381",
+    "docs/usage/configuration.md": "3bf8d20c3ca402a31e12b8352c5ebb2066c225afa2b1920c092af4677e3cbd1c",
+    "docs/usage/deployment.md": "b925d2ed97656208f28262a8ecb15335f5957e61e14a09ab24a57eb2138eeb8d",
+    "docs/usage/getting-started.md": "30a58563aaed8ae56e0235453fc3847234b18af76cacd98e24506d8c5d41e715",
+    "docs/usage/index.md": "a32b2371f9198aeec5ccd1758feb2709674ef009c61d25c709d5e904dff91b4b",
+    "docs/usage/operations.md": "94baabdfb511c43a65824c775150235b7a6f27d67a3b809c5ad027db45224125",
+    "docs/usage/platforms/index.md": "32f3937a8eb3d9f6faeefd3d2184a0d25b992ad81b169cbc46bb2921c43c890e",
+    "docs/usage/platforms/raspberry-pi.md": "f36f4aa0915c290833986d48853d3245e73030cf2098ed3015f7c3244e3c9133",
+    "docs/usage/reference.md": "f0292023baaf5eec3688f206b1b1ee9de4fa881ee49b30c21123f713aa1c07fe",
+    "docs/usage/troubleshooting.md": "5623e4b67fe09229f6e4ea244edba7f426e5393d07f37ec3a26df803caf18398",
+    "docs/wrangler.toml": "187491dc8602971dde517d48fbc4e787aa3352f65ac7275c7a2a1efe7caccbf0",
+    "go.mod": "b5a4bfb3a243667489890d3f1765e52168c72f3e1310ec34c719a93c3af07cef",
+    "go.sum": "7043ed5c4d3d6d1cae6a998169dec4bf93af6bc3a5fa9efc81c930de01c80e95",
+    "integration/Caddyfile": "b901c23daae7b94d50b147c3a763ae0010656406ac9e9f51e1c4693b65f19f6a",
+    "integration/fixtures/polling.txt": "f3a3a33f9b73fe84c801cd760d804dd154c9fe0e1b53b99f715ff2d92139a896",
+    "integration/fixtures/push.txt": "f3ffe784c3b5d5fa5e0a058f65289abae75f33cf91888856e29ed4efb1701d59",
+    "integration/fixtures/restart.txt": "fb88376853125eb740f70f2fe9c44ee17f17ab7689d437ffb0837daa26397a19",
+    "internal/audit/audit.go": "9ed58d243d7be0eadd8e204f9d986c84381b72098001510abb66b0004e803798",
+    "internal/audit/audit_test.go": "60315e848afae0fdc0bc284c62ada1f1b261ef9989b95e4f3bccf689b4472d0c",
+    "internal/config/generation.go": "60a66a69ddf1e1b3ca64cf784067560472297c849d5fe57287de8cab0e0ca835",
+    "internal/config/generation_test.go": "cc1f2dc6ace58f5c3d480de5951b27643d7a1022382a9b8c0e87586d924dd0ae",
+    "internal/config/secret.go": "867e860cb1eeafae451d3b8c70d47656f2e24274db2b0282c7f5d3c6a1ed2536",
+    "internal/config/secret_test.go": "91cdd2c67b3f9ec9444195eaa4b70da1216223fdb30a8359851438fc43c06673",
+    "internal/controller/recovery.go": "ddae5d74716d8fe724a97acf6fd43e62ce5e81ae19609b838896578888ad4d96",
+    "internal/controller/recovery_test.go": "89615489aec3d19b430ac2c06dd66663eb29c770e846c43f5c4490d76d98d789",
+    "internal/dav/client.go": "9de0697394d9608d0888b884eca940efea5676f8bad5d09c98a393dd8b3c077a",
+    "internal/dav/list.go": "9f0abe7e2a992490958aa01cf4ee0a629c88da49c6086c07ea863405c9979217",
+    "internal/dav/list_test.go": "342868bf98ad1ea06fc7ad5cab5a94d11bbf88d1e72c21c672db322317f3d646",
+    "internal/dav/requirements_test.go": "89888886779f8cb526329b592dc1a39245ec28cc47e0dd1a8133a093c9726aff",
+    "internal/deployment/documentation_test.go": "d18613ff4e82cfe3ed22a3decbe87ee95faf1009689e433e10f2f4f8fb142049",
+    "internal/diagnostics/diagnostics_test.go": "551be13c42ef4675fe299c9212c6e6293e59c3ecb29d12be83d7e150218ae43f",
+    "internal/diagnostics/logging.go": "9dbb4c99f94419f972fafe06c74d28624f0db98a7c862d1f6324590bd9ef0a25",
+    "internal/diagnostics/monitor.go": "8ef9daf50b1fb328c67cfc1f750a06fd90c28baa9b8bc5e683c4a4280df4a078",
+    "internal/diagnostics/workers.go": "3bfc8ed6ad741a9159ce02436b17181aa9b8867440d097eb0a5845a93bbe9c1a",
+    "internal/largefile/limits_linux.go": "d50ce9c49cbc496dc90114c91eeeae7afde4469898dd114e4547b330b6d9f7ef",
+    "internal/largefile/limits_other.go": "21e728a561edd58371c518961d883375de5f6c670686c73f3a62d18ebdb26257",
+    "internal/largefile/policy.go": "fade6d9466ff7da491b5084bafcc5c2af7b1cf0f9d07f578fb8c26822faa4379",
+    "internal/largefile/policy_test.go": "ec64eb86e90f40e003e87c6fc3b28abd891bd839f48c4fdca67f23a7fac39b6e",
+    "internal/maintenance/reclaimer.go": "8940d964177ef3a25c33211396504342e08aa34c102372f2e7e64bb59cdecb04",
+    "internal/maintenance/reclaimer_test.go": "d9b93192af8fe7708cae876fc076d7e8dbe5cba2292175ac06f7ad8738194923",
+    "internal/publisher/publisher.go": "d367f0897bff973930bf5083ab8320a4515d8aa24971cea77b802e2686f53134",
+    "internal/publisher/reclaim_test.go": "030c87c736b82a82efc4a6e96b5bee3618ed5ad0d6369144093624645a193173",
+    "internal/publisher/replay_test.go": "488a78b4f5b360c345dd5d11ec0db33e0936c55a4aa4fd1b9000cd4a868e8911",
+    "internal/push/discovery.go": "1651638e87c72cda78f9363e5b5a399f3e617f63dbbb623d7bb9f45b1843a2e5",
+    "internal/push/discovery_test.go": "654572e5b354370ff3428c507103a377801cd3eb85d201173f554a758b8a6728",
+    "internal/push/listener.go": "8fef33b69b68d6d946f5387e3ce146adffbf7b2b64209e2ce9b320d1fa9dcf57",
+    "internal/reconcile/reconciler.go": "e110b5749fa08ace203783275d68699e15fcc3122da6cdf17c65a44801f1d573",
+    "internal/reconcile/scan_ownership_test.go": "444e9e1f520c75223de89ecb023a2fe67d89b5b5c60f5c688155e0d8a88d10c0",
+    "internal/reconcile/workers_test.go": "6e9c56d5510952f6718382a77d713ac3b4a28410914bc0821ce51eb4a4cc0e66",
+    "internal/resource/admission.go": "859fbe3caebb978d383fe50d6dc67f40a9e5a62b4c4d1b98af57a29fdd3e3747",
+    "internal/resource/admission_test.go": "772742040e9acbb421af0d2eafa6f115aa8b36045998b5c026c2ec5de402fba2",
+    "internal/resource/detect.go": "a07a0fc9c9cd017a30de5377f1320f588114935e710efe6bfa9b0a272c8deda5",
+    "internal/resource/detect_darwin.go": "2341091ead487340fb028c048d5dda76dc127fe3ae0aed51ff7b3b519edcd4fb",
+    "internal/resource/detect_linux.go": "d670f0c1200e32a00437dcd66eba8a68b449e17759092eb8dcc355b667771b02",
+    "internal/resource/detect_other.go": "90bfb5b5900b24f5b93722ea39c0f2128665180c51aa7d035acffcd229aa4cae",
+    "internal/resource/priority_limiter.go": "2748b6c0d45ca0ca01b4701d22ae45fdb31f27406914c4e1b4cc31d89b28d45d",
+    "internal/staging/capacity_test.go": "9d4e6c9af2fd43d30463d4acb3b0c79e8d3fa96e02065c33d652475860308b64",
+    "internal/staging/reclaim_test.go": "9a6fd2f5626e663e1e33fde75d73f715b7512fb9856c9c6871ea3a5302e45202",
+    "internal/staging/staging.go": "d9aa61008c063e1527a609a5eeaf5ae3ba8a92534a568bf5e8c4327da452bba5",
+    "internal/state/compact.go": "c7c9945906a292d0f2e7c08a74e55c06277239141f755c098fff9f4a804cbcab",
+    "internal/state/reclaim.go": "aaab96e512808d145ecd536fa8f0fd26746ec14ff53d2ba7f9379b2427c74006",
+    "internal/state/reclaim_test.go": "b6c9511228e4d2687be9c2dcc5cf653f75d2da0d04960e6bd3a584e95e7dc9b6",
+    "internal/state/reconciliation_schema.go": "cfec69414adb162342b7e8f1be9a2f0170ee4d6cfb7711bd92c0f02b99a70a94",
+    "internal/state/reconciliation_schema_test.go": "0e1c8ae88b26844bda4e33b0861e9ec7051442c24b22b1003fe348fe12c644ec",
+    "internal/state/reconciliation_storage_test.go": "7bb764ac86e07a8b1925666b9de8360d62625de7f21aed5ad6d0126cd37ac9d4",
+    "internal/state/reconciliation_success.go": "5813559fa136774ab3b479f33c09d9ed7d4213ab6786cfd9c14f278c7dff4d21",
+    "internal/state/reconciliation_success_test.go": "96ede7d3cd3d9f15198d560571cc8011c2fa868c3b20cdeb72c3e599d2e94326",
+    "internal/state/repository.go": "9539f4188a9a6a73cf7a4123a4a105e2602ede076c9948ffce7a1be72171c74f",
+    "internal/state/sqlite_vfs.go": "64a5629695438214318c6d71266fa2013b70d1b6b25e725cf91b1fa0ca4ee193",
+    "internal/transfer/resume_test.go": "fc0bc9178d34f18e6f1bb94d4c87646e42d08c482ac8f1637816b9d79dd80450",
+    "internal/transfer/transfer.go": "5eb1a10eaeb4e7814770bb910935e2ed88c635aaa48b2009263ce94696b683c4",
+    "internal/transfer/transfer_test.go": "2495b30be247de5f93a2306de4544dd1197e197f9bb0790e6e74b04968abff34",
+    "internal/volume/volume.go": "28db511b5e9570ae5b010ecbd21d093c418c90ec48e37b1f1a822bc41e17e46e",
+    "internal/volume/volume_linux.go": "4a6d1840a946623372cccb02ad19e6aeac25354135fc18bc26bd47deda7fd56a",
+    "internal/volume/volume_linux_directory.go": "86e55998e75da5c6cdfcdcb81571f87f3850e3de41eac2f97e5b53500ae53d71",
+    "internal/volume/volume_linux_file.go": "c52543d293620f4365109faa3f7fe77ba06a5a2513a851917900e139968c39e3",
+    "internal/volume/volume_linux_probe.go": "c1d77e2f5ec9b7f78d5e1c559b0a84488500f995d474d6dac6b21d13dd9008a9",
+    "internal/volume/volume_linux_status.go": "3e7a6db3282fe49185ef9eb6675aa46e8e665b32f1f05e96954c7f1e3c5f691e",
+    "internal/volume/volume_other.go": "b739635cd585eae84e03847af88eb5706a8158ae1d8e76c8ce28938399680233",
+    "opencode.json": "6b758c3d08a6321386a2dacdb428926e43495ee6afe0cd396afa74e739d11d84",
+    "openspec/config.yaml": "570a40b9d056b45e31fcad60f03501e6aa860227c8fb4be6119e9f249a5158f9",
+    "openspec/specs/.gitkeep": "d92c71f093c5fb8432d4a624b772734587e8c68534d9d988f1eaa29f7f6754de",
+    "openspec/specs/architecture/spec.md": "c1929ad03b0c331d1f33c399411a26908aad65dcb0b060f7171ecb2b67ab9d34",
+    "openspec/specs/documentation/spec.md": "872fbf51677c63a8adfc0db5d148e38a4f1b1fe7514c8e784b75ca3cc438c3fb",
+    "openspec/specs/engineering/spec.md": "a614ca50ac9e3be45af93ed943919e0e4d3b8836fbcc837abf5e291297a324eb",
+    "openspec/specs/integrations/spec.md": "abd991e1c10ff7b32fe50aadf2c5415b43158523441cb0cdd42ad5e3e1bea2ea",
+    "openspec/specs/mirror/spec.md": "62e90ddf5b86190cdc5ce8de752d78cd42bbc8b46d0dea99e09b6022172320e1",
+    "openspec/specs/operations/spec.md": "3fe89a812a6819f98bc7314a75b59a09a1fb3cc5b82eb49a14b4b1bc373636bb",
+    "openspec/specs/resources/spec.md": "5b26ca94a742bbef99808f0855f572f33413626386838697d412142301c6c4cc",
+    "openspec/specs/storage/spec.md": "935ede5b549daf18d6b8c07099188c53c0ba7a175a58ce44f13973c6983fcf0f",
+    "openspec/specs/workflow/spec.md": "01d08e1b653688c4c1bb0d6189adb905359ff366a6afae663650baa644c0a4bb",
+    "scripts/check-docs.sh": "aaaf13369f06acdc6635fc515f14e0437ce6f86a71640980d928e74576f11b78",
+    "scripts/check_docs.py": "a11e3b6cf00335ce42a719ec46f9197895f8d82d572f7673c2696d9a09b0c7c8",
+    "scripts/collect-licenses.sh": "8b0e6a80b22dc969b51bb41d30a02f4ddeaa8d3163a242bc8f50cc277d838268",
+    "scripts/integration.sh": "28fccc5247f182a833cfe4d59d4599b1e3fa4031ff5663e11c722159fc657123",
+    "scripts/openspec-gate.py": "014600dd0d35290fe0d66b52218c639035b28eb4bf0480c756618fcee67f4306",
+    "scripts/test_check_docs.py": "e840c997250b3500022ae61b081574def7a8db18265048c1a58acb6f25b2dce9",
+    "scripts/test_collect_licenses.py": "ae81eb7f19d2dd694efa82f160e4d4a0fb83f4344351af01179c2d08be8c5ee0",
+    "scripts/test_openspec_gate.py": "95ae80371f2a98449d4520c131785ac44d0d42534df0fa34d446cbcfc5b54727",
+    "scripts/test_workflow_paths.py": "f462e7fa35767e2a8e58d90ad915e0b01adb42ac27b96be86f078b54b705ab02",
+    "scripts/workflow_paths.py": "c578017aa511cdd280a4a6843713fdb5dee9b3a182b0202c6507281e5d597392",
+    "third_party/README.md": "cbfc5ba808a237e166303a8a7296d093d35e8567e020b17d923cdf62dcd5fc42",
+    "third_party/UNICODE-LICENSE.txt": "d8bfb5480db824a0a3fa6fedf06f3a6c3a2578abfaf885d8e0ca0f457f89420d",
+    "third_party/modules.txt": "c4715897a37c4f63b5f87e5f982bd703894a363305662cf90aef617087eb17e6"
+  },
+  "reconciliations": [
+    {
+      "previous_fingerprint": "4840e89a7678966a917a40a387b15c8176026093be691c58b0a221b9f49ee296",
+      "fingerprint": "b3f6a506e69fb88ac42e9cab72debe4455c0f5ff8e47ba7fff7265df3444a81c",
+      "affected_tasks": [
+        "T18",
+        "T01",
+        "T19"
+      ],
+      "evidence": "Current approved design F1 retains T01 partial interfaces and documents incomplete traversal priority and value-comparability defects in policy.go; T18 repairs these before supervisor re-review of T01, including Linux reader execution. T19 adds independent frozen schema-9 CLI regression after T11. Existing attempts and unrelated work remain preserved.",
+      "tree_before": "8034ac5348ced07dd4e2a3ed70656a3554f5da13b19f296aa8c2308212f6972e",
+      "tree_after": "8034ac5348ced07dd4e2a3ed70656a3554f5da13b19f296aa8c2308212f6972e",
+      "scope_resolutions": [],
+      "execution_order_before": [
+        "T01",
+        "T02",
+        "T03",
+        "T04",
+        "T05",
+        "T06",
+        "T07",
+        "T08",
+        "T09",
+        "T10",
+        "T11",
+        "T12",
+        "T13",
+        "T14",
+        "T15",
+        "T16",
+        "T17"
+      ],
+      "execution_order_after": [
+        "T18",
+        "T01",
+        "T02",
+        "T03",
+        "T04",
+        "T05",
+        "T06",
+        "T07",
+        "T08",
+        "T09",
+        "T10",
+        "T11",
+        "T19",
+        "T12",
+        "T13",
+        "T14",
+        "T15",
+        "T16",
+        "T17"
+      ]
+    }
+  ],
+  "retired_tasks": {},
+  "execution_order": [
+    "T18",
+    "T01",
+    "T02",
+    "T03",
+    "T04",
+    "T05",
+    "T06",
+    "T07",
+    "T08",
+    "T09",
+    "T10",
+    "T11",
+    "T19",
+    "T12",
+    "T13",
+    "T14",
+    "T15",
+    "T16",
+    "T17"
+  ]
+}

@@ -1,5 +1,10 @@
 # Proposal
 
+> **ABANDONED — DO NOT IMPLEMENT OR RESUME.** The user canceled this approach.
+> This directory is a historical record, not an active requirement or dependency.
+> See `../../records/large-file-failed-approach/README.md` for the decision and
+> `../../replanning/large-file-support/requirements.md` for the replacement brief.
+
 ## Why
 
 The confirmed 0.0.1 incident left 56 files above 4,294,967,296 bytes and nine directory checks unfinished because ncsync rejects those files before transfer, not because the ext4 allocation lacks space or large-file support. Permanent retries and lossy diagnostics turn a documented old product limit into an opaque, permanently degraded service.

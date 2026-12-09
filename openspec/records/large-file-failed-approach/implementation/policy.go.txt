@@ -1,0 +1,463 @@
+// Package largefile contains the independent policy and evidence contracts
+// used to decide whether large-file operation is supported by the host.
+package largefile
+
+import (
+	"context"
+	"errors"
+	"fmt"
+	"math"
+	"reflect"
+	"sync"
+	"syscall"
+
+	"ncsync/internal/volume"
+)
+
+// RestrictedAboveBytes is the strict lower threshold for large-file evidence.
+const RestrictedAboveBytes int64 = 4294967296
+
+// Mode describes the currently published large-file policy state.
+type Mode uint8
+
+const (
+	ModeUnrestricted Mode = iota
+	ModeRestricted
+)
+
+// Reason is a finite explanation for a policy snapshot.
+type Reason uint8
+
+const (
+	ReasonNone Reason = iota
+	ReasonPayloadEFBIG
+	ReasonProcessLimit
+)
+
+// Snapshot is a point-in-time policy publication. ApplicableLimit is copied by
+// Clone so consumers can safely retain their own snapshot.
+type Snapshot struct {
+	Mode            Mode
+	Generation      uint64
+	Reason          Reason
+	ActivationNS    int64
+	ApplicableLimit *int64
+}
+
+// Clone returns a value detached from the optional pointer in the receiver.
+func (s Snapshot) Clone() Snapshot {
+	if s.ApplicableLimit != nil {
+		limit := *s.ApplicableLimit
+		s.ApplicableLimit = &limit
+	}
+	return s
+}
+
+// Operation and Origin are finite identifiers for contextual evidence.
+type Operation uint8
+type Origin uint8
+
+const (
+	OperationUnknown Operation = iota
+	OperationPayloadWrite
+	OperationHTTP
+)
+
+const (
+	OriginUnknown Origin = iota
+	OriginGuardedPayload
+	OriginProcessLimit
+	OriginHTTP
+)
+
+// Errno is a finite syscall-errno identifier carried by evidence.
+type Errno uint8
+
+const (
+	ErrnoNone Errno = iota
+	ErrnoEFBIG
+	ErrnoEIO
+	ErrnoEROFS
+	ErrnoENODEV
+	ErrnoESTALE
+	ErrnoENOSPC
+	ErrnoEDQUOT
+	ErrnoEPERM
+	ErrnoEACCES
+)
+
+// Evidence is finite, contextual evidence; absent/unknown fields remain zero.
+// AttemptedEnd is an exclusive end offset, derived safely from Offset and
+// RequestedBytes when both are valid. KnownBytes is the intended total size.
+type Evidence struct {
+	Operation      Operation
+	Origin         Origin
+	Errno          Errno
+	KnownBytes     int64
+	Offset         int64
+	RequestedBytes int64
+	AttemptedEnd   int64
+	ObservedLimit  int64
+	Generation     uint64
+}
+
+// EndOffset performs overflow-checked signed-int64 extent arithmetic.
+func EndOffset(offset, length int64) (int64, bool) {
+	if offset < 0 || length < 0 || offset > math.MaxInt64-length {
+		return 0, false
+	}
+	return offset + length, true
+}
+
+// OutcomeKind identifies the operational result of contextual classification.
+type OutcomeKind uint8
+
+const (
+	OutcomeSerious OutcomeKind = iota + 1
+	OutcomeRestricted
+	OutcomeYield
+	OutcomeDeferred
+)
+
+// Outcome is the common interface implemented by the typed policy results.
+type Outcome interface {
+	error
+	Kind() OutcomeKind
+	Unwrap() error
+}
+
+// SeriousOutcome marks integrity failures or evidence that cannot be safely
+// classified. It is distinct from a restricted host capability outcome.
+type SeriousOutcome struct{ Err error }
+
+func (o *SeriousOutcome) Error() string     { return outcomeError("serious", o.Err) }
+func (o *SeriousOutcome) Unwrap() error     { return o.Err }
+func (o *SeriousOutcome) Kind() OutcomeKind { return OutcomeSerious }
+
+// RestrictedOutcome marks a proven large-file capability limitation.
+type RestrictedOutcome struct{ Err error }
+
+func (o *RestrictedOutcome) Error() string     { return outcomeError("restricted", o.Err) }
+func (o *RestrictedOutcome) Unwrap() error     { return o.Err }
+func (o *RestrictedOutcome) Kind() OutcomeKind { return OutcomeRestricted }
+
+// YieldOutcome marks cancellation or work that should yield to its caller.
+type YieldOutcome struct{ Err error }
+
+func (o *YieldOutcome) Error() string     { return outcomeError("yield", o.Err) }
+func (o *YieldOutcome) Unwrap() error     { return o.Err }
+func (o *YieldOutcome) Kind() OutcomeKind { return OutcomeYield }
+
+// DeferredOutcome marks retryable capacity, recovery, admission, or unknown
+// failures without asserting a host capability limitation.
+type DeferredOutcome struct{ Err error }
+
+func (o *DeferredOutcome) Error() string     { return outcomeError("deferred", o.Err) }
+func (o *DeferredOutcome) Unwrap() error     { return o.Err }
+func (o *DeferredOutcome) Kind() OutcomeKind { return OutcomeDeferred }
+
+func outcomeError(kind string, err error) string {
+	if err == nil {
+		return kind + " outcome"
+	}
+	return kind + ": " + err.Error()
+}
+
+// These sentinels let callers mark integrity and admission/recovery conditions
+// without depending on controller classification. ErrIdentity preserves the
+// established volume identity sentinel.
+var (
+	ErrIdentity            = volume.ErrIdentity
+	ErrCorruption          = errors.New("large-file corruption")
+	ErrPermission          = errors.New("large-file permission failure")
+	ErrAdmission           = errors.New("large-file admission failure")
+	ErrRecovery            = errors.New("large-file recovery failure")
+	ErrInvalidSnapshot     = errors.New("invalid large-file policy snapshot")
+	ErrInvalidEvidence     = errors.New("invalid large-file evidence")
+	ErrIncompleteErrorTree = errors.New("incomplete or cyclic error tree")
+)
+
+// ProcessLimit describes the observed soft process limit. Available separates
+// an unavailable read from an infinite limit; Finite is false for infinity.
+type ProcessLimit struct {
+	Bytes     int64
+	Finite    bool
+	Available bool
+}
+
+// ProcessLimitReader supplies the soft limit and whether it is infinite.
+type ProcessLimitReader func() (soft uint64, infinite bool, err error)
+
+// ReadProcessFileSizeLimit normalizes an injected limit reader. Zero is
+// retained as finite but is not useful capability evidence.
+func ReadProcessFileSizeLimit(read ProcessLimitReader) (ProcessLimit, error) {
+	if read == nil {
+		return ProcessLimit{}, errors.New("nil process-limit reader")
+	}
+	soft, infinite, err := read()
+	if err != nil {
+		return ProcessLimit{}, err
+	}
+	if infinite {
+		return ProcessLimit{Available: true}, nil
+	}
+	if soft > math.MaxInt64 {
+		return ProcessLimit{}, errors.New("process limit does not fit signed int64")
+	}
+	return ProcessLimit{Bytes: int64(soft), Finite: true, Available: true}, nil
+}
+
+const maxErrorNodes = 256
+
+type errorWalk struct {
+	nodes           []error
+	incomplete      bool
+	unknownTerminal bool
+	edges           int
+}
+
+func walkErrors(root error) errorWalk {
+	var result errorWalk
+	active := make(map[error]struct{})
+	var visit func(error)
+	visit = func(err error) {
+		if err == nil {
+			return
+		}
+		value := reflect.ValueOf(err)
+		// Type comparability is not enough for structs containing interface
+		// fields: their dynamic contents may still make this value unsafe as a
+		// map key.
+		comparable := value.IsValid() && value.Comparable()
+		if comparable {
+			if _, exists := active[err]; exists {
+				result.incomplete = true
+				return
+			}
+		}
+		if len(result.nodes) >= maxErrorNodes {
+			result.incomplete = true
+			return
+		}
+		result.nodes = append(result.nodes, err)
+		if comparable {
+			active[err] = struct{}{}
+			defer delete(active, err)
+		}
+
+		// Active-path membership detects a true back-edge. A cause reused by a
+		// completed sibling branch is visited again and is not a cycle.
+		if multi, ok := err.(interface{ Unwrap() []error }); ok {
+			children := multi.Unwrap()
+			if len(children) == 0 {
+				result.unknownTerminal = result.unknownTerminal || !recognizedErrorNode(err)
+				return
+			}
+			hadChild := false
+			for _, child := range children {
+				if result.edges >= maxErrorNodes {
+					result.incomplete = true
+					break
+				}
+				result.edges++
+				if child == nil {
+					continue
+				}
+				hadChild = true
+				if len(result.nodes) >= maxErrorNodes {
+					result.incomplete = true
+					break
+				}
+				visit(child)
+			}
+			if !hadChild && !result.incomplete {
+				result.unknownTerminal = result.unknownTerminal || !recognizedErrorNode(err)
+			}
+			return
+		}
+		if single, ok := err.(interface{ Unwrap() error }); ok {
+			child := single.Unwrap()
+			if child != nil {
+				if result.edges >= maxErrorNodes {
+					result.incomplete = true
+					return
+				}
+				result.edges++
+				if len(result.nodes) >= maxErrorNodes {
+					result.incomplete = true
+				} else {
+					visit(child)
+				}
+				return
+			}
+		}
+		result.unknownTerminal = result.unknownTerminal || !recognizedErrorNode(err)
+	}
+	visit(root)
+	return result
+}
+
+func shallowIs(err, target error) bool {
+	if err == nil || target == nil {
+		return false
+	}
+	errValue, targetValue := reflect.ValueOf(err), reflect.ValueOf(target)
+	if errValue.IsValid() && errValue.Comparable() &&
+		targetValue.IsValid() && targetValue.Comparable() && err == target {
+		return true
+	}
+	if x, ok := err.(interface{ Is(error) bool }); ok {
+		return x.Is(target)
+	}
+	return false
+}
+
+func walkHas(walk errorWalk, target error) bool {
+	for _, err := range walk.nodes {
+		if shallowIs(err, target) {
+			return true
+		}
+	}
+	return false
+}
+
+func recognizedErrorNode(err error) bool {
+	targets := [...]error{
+		ErrIdentity, ErrCorruption, ErrPermission, ErrRecovery, ErrAdmission,
+		syscall.EPERM, syscall.EACCES, syscall.EIO, syscall.EROFS,
+		syscall.ENODEV, syscall.ESTALE, syscall.ENOSPC, syscall.EDQUOT,
+		syscall.EFBIG, context.Canceled, context.DeadlineExceeded,
+	}
+	for _, target := range targets {
+		if shallowIs(err, target) {
+			return true
+		}
+	}
+	return false
+}
+
+func seriousError(w errorWalk) bool {
+	return walkHas(w, ErrIdentity) || walkHas(w, ErrCorruption) ||
+		walkHas(w, ErrPermission) || walkHas(w, syscall.EPERM) ||
+		walkHas(w, syscall.EACCES) || walkHas(w, syscall.EIO) ||
+		walkHas(w, syscall.EROFS) || walkHas(w, syscall.ENODEV) ||
+		walkHas(w, syscall.ESTALE)
+}
+
+func deferredError(w errorWalk) bool {
+	return walkHas(w, syscall.ENOSPC) || walkHas(w, syscall.EDQUOT) ||
+		walkHas(w, ErrRecovery) || walkHas(w, ErrAdmission)
+}
+
+func evidenceMatchesSnapshot(snapshot Snapshot, evidence Evidence) bool {
+	return evidence.Generation != 0 && evidence.Generation == snapshot.Generation
+}
+
+func validSnapshot(snapshot Snapshot) bool {
+	if snapshot.Mode != ModeUnrestricted && snapshot.Mode != ModeRestricted {
+		return false
+	}
+	return snapshot.Reason <= ReasonProcessLimit &&
+		(snapshot.ApplicableLimit == nil || *snapshot.ApplicableLimit > 0)
+}
+
+func validEvidence(evidence Evidence) bool {
+	return evidence.Operation <= OperationHTTP &&
+		evidence.Origin <= OriginHTTP &&
+		evidence.Errno <= ErrnoEACCES
+}
+
+func evidenceErrnoMatches(evidence Errno, walk errorWalk) bool {
+	var target syscall.Errno
+	switch evidence {
+	case ErrnoEFBIG:
+		target = syscall.EFBIG
+	case ErrnoEIO:
+		target = syscall.EIO
+	case ErrnoEROFS:
+		target = syscall.EROFS
+	case ErrnoENODEV:
+		target = syscall.ENODEV
+	case ErrnoESTALE:
+		target = syscall.ESTALE
+	case ErrnoENOSPC:
+		target = syscall.ENOSPC
+	case ErrnoEDQUOT:
+		target = syscall.EDQUOT
+	case ErrnoEPERM:
+		target = syscall.EPERM
+	case ErrnoEACCES:
+		target = syscall.EACCES
+	default:
+		return false
+	}
+	return walkHas(walk, target)
+}
+
+func qualifyingCapability(snapshot Snapshot, evidence Evidence, walk errorWalk, noError bool) bool {
+	if !evidenceMatchesSnapshot(snapshot, evidence) {
+		return false
+	}
+	if evidence.Origin == OriginGuardedPayload &&
+		evidence.Operation == OperationPayloadWrite &&
+		evidence.Errno == ErrnoEFBIG &&
+		evidenceErrnoMatches(evidence.Errno, walk) {
+		end, ok := EndOffset(evidence.Offset, evidence.RequestedBytes)
+		return ok && evidence.RequestedBytes > 0 && end > RestrictedAboveBytes &&
+			(evidence.AttemptedEnd == 0 || evidence.AttemptedEnd == end)
+	}
+	return noError && supportsProcessFileSizeLimitEvidence() &&
+		evidence.Errno == ErrnoNone &&
+		evidence.Origin == OriginProcessLimit &&
+		evidence.Operation == OperationPayloadWrite &&
+		evidence.ObservedLimit > 0 &&
+		evidence.ObservedLimit < evidence.KnownBytes &&
+		evidence.KnownBytes > RestrictedAboveBytes &&
+		(snapshot.ApplicableLimit == nil || *snapshot.ApplicableLimit == evidence.ObservedLimit)
+}
+
+// Classify applies priority-safe classification. Traversal deliberately avoids
+// errors.Is/As so malformed cyclic wrappers cannot recurse indefinitely.
+func Classify(snapshot Snapshot, err error, evidence Evidence) Outcome {
+	walk := walkErrors(err)
+	if walk.incomplete {
+		return &SeriousOutcome{Err: errors.Join(err, ErrIncompleteErrorTree)}
+	}
+	if seriousError(walk) {
+		return &SeriousOutcome{Err: err}
+	}
+	if !validSnapshot(snapshot) {
+		return &SeriousOutcome{Err: errors.Join(err, ErrInvalidSnapshot)}
+	}
+	if !validEvidence(evidence) {
+		return &SeriousOutcome{Err: errors.Join(err, ErrInvalidEvidence)}
+	}
+	if deferredError(walk) {
+		return &DeferredOutcome{Err: err}
+	}
+	if walkHas(walk, context.Canceled) || walkHas(walk, context.DeadlineExceeded) {
+		return &YieldOutcome{Err: err}
+	}
+	if walk.unknownTerminal {
+		return &DeferredOutcome{Err: err}
+	}
+	// Payload evidence must match an actual traversed errno. A process-limit
+	// observation is the only capability proof that can stand without an error.
+	if qualifyingCapability(snapshot, evidence, walk, err == nil) {
+		return &RestrictedOutcome{Err: err}
+	}
+	return &DeferredOutcome{Err: err}
+}
+
+// Gate coordinates readers of the published large-file policy with a writer
+// replacing it. It is intentionally independent of state and logging packages.
+type Gate struct{ mu sync.RWMutex }
+
+func (g *Gate) RLock()   { g.mu.RLock() }
+func (g *Gate) RUnlock() { g.mu.RUnlock() }
+func (g *Gate) Lock()    { g.mu.Lock() }
+func (g *Gate) Unlock()  { g.mu.Unlock() }
+
+func (s Snapshot) String() string {
+	return fmt.Sprintf("large-file policy mode=%d reason=%d generation=%d", s.Mode, s.Reason, s.Generation)
+}

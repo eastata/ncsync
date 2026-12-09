@@ -1,0 +1,11 @@
+{
+  "decision": "REJECTED",
+  "reason": "HIGH: design.md F1 retained traversal repair and tasks.md T18 omit a second T01 acceptance blocker: internal/largefile/policy.go uses reflect.Type.Comparable before hashing/comparing error interface values; a comparable struct with an interface field containing []byte panics in Classify. An overlay regression reproduced the panic. T18 is restricted to precedence only and T01 has exhausted its attempts, so the planned repair and re-review cannot satisfy bounded cycle-safe all-branch classification. Replan a bounded repair with value-level comparability or equivalent safe identity handling and explicit regression assertions, retaining existing attempts and limits.",
+  "change": "large-file-state-foundation",
+  "phase": "review",
+  "session_id": "ses_da56abab0ffeFMXvhvXGQnVfhc",
+  "agent": "openspec",
+  "model": "openai/gpt-6.1-terra-flex",
+  "plan_fingerprint": "d0cf3c2545d635fe2c831ce7e18295b4f33b79dd25f81f3b44e53ef9285114f6",
+  "next_phase": "blocked"
+}

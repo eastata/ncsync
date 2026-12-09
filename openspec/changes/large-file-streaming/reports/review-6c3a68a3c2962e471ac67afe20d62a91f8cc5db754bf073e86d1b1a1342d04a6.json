@@ -1,0 +1,37 @@
+{
+  "decision": "REJECTED",
+  "reason": "HIGH: design.md D5 (lines 163-176) and tasks.md T08 specify detailed scheduler failure logging while preserving storage-session recovery, but do not cover the production session-recovery diagnostic route. Production engine.serve supplies StorageFailure=isServeStorageFailure (cmd/ncsync/runtime.go:433); runScheduler returns at loop.go:234-235 before recordFailure/StateWaiting for ENOSPC, EDQUOT, EACCES/EPERM and EIO. runContinuousSessions then emits only generic warnings at runtime.go:127/148, with no contextual cause and an unsupported storage_io logger class, while its recovery log lacks event=recovered. T08 can satisfy a scheduler-only test with StorageFailure unset and still leave real serve failures opaque; suppressed generic warnings can hide later details. Correct D5 and task acceptance to explicitly own bounded/redacted actionable session-open/session-failure logs and actual recovery events, and require a diagnostics.NewLogger regression traversing runScheduler with the production storage predicate through runContinuousSessions (including successful reopen and repeated failures), preserving checked-close/join/retry behavior and finite status. Do not weaken the existing recovery contract.",
+  "inputs": [
+    "all planning artifacts and four deltas",
+    "declared permanent specs",
+    "relevant implementation and tests",
+    "validation helper execution routes"
+  ],
+  "actions": [
+    "self-reviewed plan, persistence/concurrency invariants, task boundaries and validation feasibility",
+    "traced production storage failures through scheduler and continuous session recovery"
+  ],
+  "outputs": [
+    "review"
+  ],
+  "validations": [
+    {
+      "command": "python3 scripts/openspec-gate.py check-review large-file-streaming",
+      "result": "PASS"
+    },
+    {
+      "command": "openspec validate large-file-streaming --strict --no-interactive",
+      "result": "PASS"
+    }
+  ],
+  "unresolved_issues": [
+    "HIGH: session-recovery diagnostic wiring and production-route regression contract are missing from D5/T08"
+  ],
+  "change": "large-file-streaming",
+  "phase": "review",
+  "session_id": "ses_da5358815ffeHBZVIkoTE8x16P",
+  "agent": "openspec",
+  "model": "openai/gpt-6.1-sol-flex",
+  "plan_fingerprint": "5a1f1561bca5b25151e2798be40622e4683f738d9ac61d64bbc765093560ebe1",
+  "next_phase": "blocked"
+}

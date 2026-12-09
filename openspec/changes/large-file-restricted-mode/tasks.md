@@ -1,5 +1,8 @@
 # Tasks
 
+> **CANCELED — DO NOT EXECUTE.** This plan and its prerequisite are historical
+> records. Use `../../replanning/large-file-support/requirements.md` instead.
+
 ## 1. Payload and notification contracts
 
 All tasks are **unimplemented**. Prerequisite: `large-file-state-foundation` implemented, verified and archived; inspect its accepted API handoff, refresh affected permanent dependencies and obtain current review before this change applies. No requested feature was removed: foundation T01–T11 owns original T01–T04/state-success/schema integration, and foundation T12–T14 owns independent logger work. Its own last task reconciles docs.
