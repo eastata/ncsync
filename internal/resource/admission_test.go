@@ -112,6 +112,51 @@ func TestAdmissionSerializesSingleRequestAndHonorsCancellation(t *testing.T) {
 	releaseData()
 }
 
+func TestAdmissionControlDataContention(t *testing.T) {
+	singlePlan, err := Derive(Requested{HTTPRequestLimit: 1}, Host{CPUs: 1, DescriptorLimit: 64})
+	if err != nil {
+		t.Fatal(err)
+	}
+	if singlePlan.Requests != 1 {
+		t.Fatalf("single-request plan Requests = %d, want 1", singlePlan.Requests)
+	}
+	single := NewAdmission(singlePlan)
+	releaseControl, err := single.AcquireRequest(context.Background())
+	if err != nil {
+		t.Fatal(err)
+	}
+	ctx, cancel := context.WithTimeout(context.Background(), 20*time.Millisecond)
+	defer cancel()
+	if _, err := single.AcquireDataRequest(ctx); !errors.Is(err, context.DeadlineExceeded) {
+		t.Fatalf("data request did not contend with the single control slot: %v", err)
+	}
+	releaseControl()
+	releaseData, err := single.AcquireDataRequest(context.Background())
+	if err != nil {
+		t.Fatalf("data request did not reuse released shared slot: %v", err)
+	}
+	releaseData()
+
+	multiplePlan, err := Derive(Requested{HTTPRequestLimit: 2}, Host{CPUs: 1, DescriptorLimit: 64})
+	if err != nil {
+		t.Fatal(err)
+	}
+	if multiplePlan.Requests != 2 || multiplePlan.DataRequests != 1 {
+		t.Fatalf("multi-request plan does not reserve one control slot: %+v", multiplePlan)
+	}
+	multiple := NewAdmission(multiplePlan)
+	releaseData, err = multiple.AcquireDataRequest(context.Background())
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer releaseData()
+	releaseControl, err = multiple.AcquireRequest(context.Background())
+	if err != nil {
+		t.Fatalf("control request contended with occupied data capacity: %v", err)
+	}
+	releaseControl()
+}
+
 func TestAdmissionRejectsInvalidReservations(t *testing.T) {
 	plan, err := Derive(Requested{}, Host{CPUs: 1, DescriptorLimit: 64})
 	if err != nil {

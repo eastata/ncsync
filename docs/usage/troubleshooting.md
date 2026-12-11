@@ -32,17 +32,32 @@ Choose the symptom below, change one thing at a time, and check again.
 ## Files do not appear or progress says waiting
 
 1. Read `retry_reason`, `blocked_reason`, and recent logs. A quiet log alone
-   does not mean the mirror is current.
+   does not mean the mirror is current. Existing warning suppression can also
+   make logs quiet; missing warnings do not prove a binary mismatch, nil reads,
+   or that no retry occurred.
 2. From the **host**, check DNS, HTTPS connectivity, firewall/proxy rules, and
    Nextcloud availability. Host connectivity is useful evidence, not proof
    that the container has the same access.
 3. Check that the configured account and folder are the intended ones, and
    that the account can read the folder.
 4. After a temporary outage clears, let `serve` retry. It retains saved work.
+5. If logs or status indicate publisher recovery, allow `serve` to join and
+   close the blocked session, reopen it, and replay unfinished publication work.
+   Do not delete or move staging artifacts or checkpoints. A pre-intent failure
+   may redownload after reopening; an unfinished intent replays retained bytes.
+   See [publication recovery and staging timestamps]({{ '/usage/behavior/' | relative_url }}#recovering-a-blocked-publication).
 
 For persistent server failures, ask the Nextcloud administrator to inspect
 account access and server availability. Do not change deletion policy to fix
 an incomplete listing.
+
+## Push reconnects or authentication warnings
+
+After push authentication succeeds, it queues a coalesced ordinary-sync hint.
+The hint does not interrupt or restart an active transfer, and missed hints do
+not replace polling. Check normal synchronization progress in status rather
+than treating push connection state as proof that a pass completed. See
+[push behavior]({{ '/usage/behavior/' | relative_url }}#finding-changes).
 
 ## Authentication or password-file error
 

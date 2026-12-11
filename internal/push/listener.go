@@ -173,6 +173,7 @@ func (o ListenerOptions) withDefaults() ListenerOptions {
 
 func (l *Listener) reconnect(ctx context.Context) {
 	policy := controller.RetryPolicy{Min: l.options.ReconnectMin, Max: l.options.ReconnectMax, Jitter: l.jitter}
+	warningEpisode := false
 	for ctx.Err() == nil {
 		discovery := l.options.Discovery
 		var err error
@@ -198,14 +199,17 @@ func (l *Listener) reconnect(ctx context.Context) {
 				if delay < l.options.UnavailableRetry {
 					delay = l.options.UnavailableRetry
 				}
-				l.options.Logger.Info("push capability unavailable; retrying discovery", "retry_in", delay)
+				l.options.Logger.Info("push capability unavailable; retrying discovery",
+					"component", "push", "event", "transition", "class", "unavailable", "retry_after", delay.String())
 				if !waitContext(ctx, delay) {
 					break
 				}
 				continue
 			}
 			delay := policy.Next(controller.DelayFrom(err))
-			l.options.Logger.Warn("push discovery failed", "class", discoveryErrorClass(err), "retry_in", delay)
+			l.options.Logger.Warn("push discovery failed",
+				"component", "push", "event", "failure", "class", discoveryErrorClass(err), "retry_after", delay.String())
+			warningEpisode = true
 			if !waitContext(ctx, delay) {
 				break
 			}
@@ -218,7 +222,12 @@ func (l *Listener) reconnect(ctx context.Context) {
 			l.setReady(true)
 			l.enqueueHint()
 			l.reportInitial(nil)
-			l.options.Logger.Info("push listener authenticated")
+			event := "startup"
+			if warningEpisode {
+				event = "recovered"
+				warningEpisode = false
+			}
+			l.options.Logger.Info("push listener authenticated", "component", "push", "event", event)
 			err = l.readConnection(ctx, conn)
 			_ = conn.Close()
 			l.setReady(false)
@@ -228,14 +237,17 @@ func (l *Listener) reconnect(ctx context.Context) {
 		if ctx.Err() != nil {
 			break
 		}
-		if err != nil {
-			l.options.Logger.Warn("push connection ended", "class", listenerErrorClass(err))
-		}
 		if time.Since(started) >= l.options.StableConnection {
 			policy.Reset()
 		}
 		delay := policy.Next(controller.DelayFrom(err))
-		l.options.Logger.Info("reconnecting push listener", "retry_in", delay)
+		if err != nil {
+			l.options.Logger.Warn("push connection ended",
+				"component", "push", "event", "failure", "class", listenerErrorClass(err), "retry_after", delay.String())
+			warningEpisode = true
+		}
+		l.options.Logger.Info("reconnecting push listener",
+			"component", "push", "event", "transition", "retry_after", delay.String())
 		if !waitContext(ctx, delay) {
 			break
 		}
@@ -443,6 +455,8 @@ func waitContext(ctx context.Context, delay time.Duration) bool {
 
 func listenerErrorClass(err error) string {
 	switch {
+	case errors.Is(err, context.DeadlineExceeded):
+		return "timeout"
 	case errors.Is(err, ErrAuthentication):
 		return "authentication"
 	case errors.Is(err, context.Canceled):

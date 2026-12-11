@@ -532,9 +532,6 @@ func (t *Transferer) finish(ctx context.Context, observed state.Entry, artifact 
 	if err := serverHash.verify(); err != nil {
 		return errors.Join(err, t.discardAndClose(ctx, observed.Path, artifact))
 	}
-	if err := artifact.Close(); err != nil {
-		return fmt.Errorf("close verified staged transfer: %w", err)
-	}
 	entry := observed
 	entry.RemoteSize = size
 	entry.RemoteSizeKnown = true
@@ -550,8 +547,15 @@ func (t *Transferer) finish(ctx context.Context, observed state.Entry, artifact 
 	endWait := diagnostics.Waiting(publishCtx)
 	publishErr := t.publisher.PublishFile(publishCtx, entry, artifact.Ref())
 	endWait()
+	closeErr := artifact.Close()
 	if publishErr != nil {
-		return fmt.Errorf("publish verified transfer: %w", publishErr)
+		publishErr = fmt.Errorf("publish verified transfer: %w", publishErr)
+	}
+	if closeErr != nil {
+		closeErr = fmt.Errorf("close verified staged transfer: %w", closeErr)
+	}
+	if err := errors.Join(publishErr, closeErr); err != nil {
+		return err
 	}
 	diagnostics.MarkProgress(publishCtx)
 	return nil

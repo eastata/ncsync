@@ -513,10 +513,15 @@ func TestReclaimLargeRetirementArtifacts(t *testing.T) {
 			sizes: map[string]int64{old.Ref: 6}, removeErr: unlinkFailure, events: &events}
 		published := &Publisher{storage: storage, repo: repository, replayed: true}
 		_, _, err := published.ReclaimPublished(ctx, state.IntentCursor{}, 100, 1, 5, 1)
-		if !errors.Is(err, unlinkFailure) {
-			t.Fatalf("unlink failure identity = %v, want %v", err, unlinkFailure)
+		if !errors.Is(err, ErrBlocked) || !errors.Is(err, unlinkFailure) {
+			t.Fatalf("unlink failure identity = %v, want ErrBlocked and %v", err, unlinkFailure)
 		}
 		assertRemaining(t, repository, base, intent, true)
+		assertEvents(t, events, []string{"remove:" + old.Ref})
+
+		if _, _, blockedErr := published.ReclaimPublished(ctx, state.IntentCursor{}, 100, 1, 5, 1); !errors.Is(blockedErr, ErrBlocked) || !errors.Is(blockedErr, unlinkFailure) {
+			t.Fatalf("reclamation after latched unlink failure = %v, want ErrBlocked and original cause", blockedErr)
+		}
 		assertEvents(t, events, []string{"remove:" + old.Ref})
 
 		storage.removeErr = nil
@@ -543,14 +548,17 @@ func TestReclaimLargeRetirementArtifacts(t *testing.T) {
 			sizes: map[string]int64{old.Ref: 6}, syncErr: syncFailure, events: &events}
 		published := &Publisher{storage: storage, repo: repository, replayed: true}
 		_, _, err := published.ReclaimPublished(ctx, state.IntentCursor{}, 100, 1, 5, 1)
-		if !errors.Is(err, syncFailure) {
-			t.Fatalf("initial sync failure identity = %v, want %v", err, syncFailure)
+		if !errors.Is(err, ErrBlocked) || !errors.Is(err, syncFailure) {
+			t.Fatalf("initial sync failure identity = %v, want ErrBlocked and %v", err, syncFailure)
 		}
 		assertPresence(t, repository, base, intent, true, false)
 		assertEvents(t, events, []string{"remove:" + old.Ref, "sync:" + retiredDirectory})
 
-		if err := published.Replay(ctx); !errors.Is(err, syncFailure) {
-			t.Fatalf("replay while directory sync fails = %v, want identity %v", err, syncFailure)
+		if err := published.Replay(ctx); !errors.Is(err, ErrBlocked) || !errors.Is(err, syncFailure) {
+			t.Fatalf("replay while directory sync fails = %v, want ErrBlocked and identity %v", err, syncFailure)
+		}
+		if err := published.checkReady(); !errors.Is(err, ErrBlocked) || !errors.Is(err, syncFailure) {
+			t.Fatalf("publisher readiness after failed replay = %v, want retained latch and cause", err)
 		}
 		assertPresence(t, repository, base, intent, true, false)
 		assertEvents(t, events, []string{
@@ -590,8 +598,8 @@ func TestReclaimLargeRetirementArtifacts(t *testing.T) {
 		storage := reclaimSizedStorage{reclaimTestStorage: base, syncErr: syncFailure, events: &events}
 		published := &Publisher{storage: storage, repo: repository, replayed: true}
 		_, _, err = published.ReclaimPublished(ctx, state.IntentCursor{}, 100, 1, 1, 1)
-		if !errors.Is(err, syncFailure) {
-			t.Fatalf("prepared directory sync failure identity = %v, want %v", err, syncFailure)
+		if !errors.Is(err, ErrBlocked) || !errors.Is(err, syncFailure) {
+			t.Fatalf("prepared directory sync failure identity = %v, want ErrBlocked and %v", err, syncFailure)
 		}
 		assertReclaimTestObjectMissing(t, base.path(preparedRef))
 		if _, found := repository.intents[intent.ID]; !found {
@@ -599,8 +607,8 @@ func TestReclaimLargeRetirementArtifacts(t *testing.T) {
 		}
 		assertEvents(t, events, []string{"remove-directory:" + preparedRef, "sync:" + retiredDirectory})
 
-		if err := published.Replay(ctx); !errors.Is(err, syncFailure) {
-			t.Fatalf("replay while prepared directory sync fails = %v, want identity %v", err, syncFailure)
+		if err := published.Replay(ctx); !errors.Is(err, ErrBlocked) || !errors.Is(err, syncFailure) {
+			t.Fatalf("replay while prepared directory sync fails = %v, want ErrBlocked and identity %v", err, syncFailure)
 		}
 		if _, found := repository.intents[intent.ID]; !found {
 			t.Fatal("intent was forgotten while missing prepared directory namespace remained unsynced")

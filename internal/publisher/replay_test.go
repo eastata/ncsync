@@ -26,10 +26,12 @@ func TestPublicationBlockedUntilReplaySucceeds(t *testing.T) {
 		t.Fatalf("publication before replay: %v", err)
 	}
 	if err := publisher.Replay(context.Background()); !errors.Is(err, failure) {
-		t.Fatalf("replay failure = %v", err)
+		t.Fatalf("replay failure = %v, want original cause", err)
+	} else if !errors.Is(err, ErrBlocked) {
+		t.Fatalf("replay failure = %v, want ErrBlocked", err)
 	}
-	if err := publisher.PublishFile(context.Background(), entry, ""); !errors.Is(err, ErrBlocked) {
-		t.Fatalf("publication after failed replay: %v", err)
+	if err := publisher.PublishFile(context.Background(), entry, ""); !errors.Is(err, ErrBlocked) || !errors.Is(err, failure) {
+		t.Fatalf("publication after failed replay = %v, want ErrBlocked and original cause", err)
 	}
 	repo.err = nil
 	if err := publisher.Replay(context.Background()); err != nil {

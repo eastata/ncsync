@@ -45,6 +45,15 @@ const (
 )
 
 var errStorageSessionRecovery = errors.New("storage session requires recovery")
+var errFailedEngineOpenClose = errors.New("failed-open cleanup close failed")
+
+func failedEngineOpen(cause error, close func() error) error {
+	closeErr := close()
+	if closeErr != nil {
+		return errors.Join(cause, closeErr, errFailedEngineOpenClose)
+	}
+	return errors.Join(cause, closeErr)
+}
 
 type commandResult struct {
 	ExitCode int
@@ -118,14 +127,17 @@ func runContinuousSessions(
 		}
 		session, err := open(ctx)
 		if err != nil {
+			if matchLocalFailures(err).failedOpenClose {
+				return commandResult{}, fmt.Errorf("open guarded service session: %w", err)
+			}
 			if ctx.Err() != nil {
 				return commandResult{ExitCode: 130, Message: "service stopped while opening storage\n"}, nil
 			}
-			if !isStorageSessionFailure(err) {
+			if !isServeStorageFailure(err) {
 				return commandResult{}, fmt.Errorf("open guarded service session: %w", err)
 			}
 			delay := policy.Next(0)
-			slog.Warn(runtimeFailureDetail(err),
+			slog.Warn(storageRecoveryWarning(err),
 				"component", "runtime", "event", "failure", "class", "storage", "retry_after", delay.String())
 			recovering = true
 			if err := waitForStorageRetry(ctx, delay); err != nil {
@@ -149,7 +161,7 @@ func runContinuousSessions(
 				return commandResult{}, errors.Join(fmt.Errorf("close failed storage session: %w", closeErr), serveErr)
 			}
 			delay := policy.Next(0)
-			slog.Warn(runtimeFailureDetail(serveErr),
+			slog.Warn(storageRecoveryWarning(serveErr),
 				"component", "runtime", "event", "failure", "class", "storage", "retry_after", delay.String())
 			recovering = true
 			if err := waitForStorageRetry(ctx, delay); err != nil {
@@ -173,6 +185,13 @@ func waitForStorageRetry(ctx context.Context, delay time.Duration) error {
 	case <-timer.C:
 		return nil
 	}
+}
+
+func storageRecoveryWarning(err error) string {
+	if matchLocalFailures(err).publisher {
+		return "publisher recovery required; the storage session will be reopened and durable publication replayed"
+	}
+	return runtimeFailureDetail(err)
 }
 
 func storageRecoveryError(err error) error {
@@ -200,7 +219,7 @@ func openEngine(ctx context.Context, generation config.Generation) (*engine, err
 	}
 	instance := &engine{generation: generation, guard: guard, admission: resource.NewAdmission(plan), monitor: diagnostics.NewMonitor()}
 	fail := func(cause error) (*engine, error) {
-		return nil, errors.Join(cause, instance.close())
+		return nil, failedEngineOpen(cause, instance.close)
 	}
 	repositoryOptions := state.Options{CacheKiB: int(plan.CacheTargetBytes / 1024)}
 	instance.repository, err = state.OpenRepository(guard, 0, repositoryOptions)
@@ -316,14 +335,20 @@ func runOneShot(
 	}
 
 	_, maintenanceErr := maintenance(ctx)
-	reconcileErr := runReconciliationSuccessPass(ctx, reconcilePass, repository, now)
+	var reconcileErr error
+	if !isServeStorageFailure(maintenanceErr) {
+		reconcileErr = runReconciliationSuccessPass(ctx, reconcilePass, repository, now)
+	}
 	if ctx.Err() != nil {
 		// Keep the previous sync-once cancellation classification. Do not start
 		// audit batches once reconciliation has observed cancellation.
 		return commandResult{ExitCode: 130, Message: "sync-once canceled; completed durable work is retained and unfinished work will resume"}, nil
 	}
-	localAuditErr := runAuditBatch(ctx, state.AuditLocal)
-	remoteAuditErr := runAuditBatch(ctx, state.AuditRemote)
+	var localAuditErr, remoteAuditErr error
+	if !isServeStorageFailure(errors.Join(maintenanceErr, reconcileErr)) {
+		localAuditErr = runAuditBatch(ctx, state.AuditLocal)
+		remoteAuditErr = runAuditBatch(ctx, state.AuditRemote)
+	}
 	if ctx.Err() != nil {
 		return commandResult{ExitCode: 130, Message: "sync-once canceled; completed durable work is retained and unfinished work will resume"}, nil
 	}
@@ -380,9 +405,9 @@ func (e *engine) serve(ctx context.Context) (commandResult, error) {
 	})
 	e.status = &runtimeStatusStore{monitor: e.monitor}
 	e.auditGate = newAuditGate()
-	sessionFailure := make(chan error, 1)
+	sessionFailure := make(chan error, 3)
 	requestStorageRecovery := func(failure error) {
-		if !isStorageSessionFailure(failure) {
+		if !isServeStorageFailure(failure) {
 			return
 		}
 		e.invalidateStorageReadiness()
@@ -431,7 +456,7 @@ func (e *engine) serve(ctx context.Context) (commandResult, error) {
 			} else {
 				e.auditGate.Resume()
 			}
-			if isStorageSessionFailure(stateErr) {
+			if isServeStorageFailure(stateErr) {
 				e.invalidateStorageReadiness()
 				return
 			}
@@ -452,11 +477,7 @@ func (e *engine) serve(ctx context.Context) (commandResult, error) {
 	if e.listener != nil {
 		<-e.listener.Done()
 	}
-	select {
-	case failure := <-sessionFailure:
-		err = storageRecoveryError(failure)
-	default:
-	}
+	err = joinServeSessionFailure(err, sessionFailure)
 	if err != nil {
 		return commandResult{}, errors.Join(fmt.Errorf("run continuous synchronization controller: %w", err), statusErr)
 	}
@@ -466,11 +487,34 @@ func (e *engine) serve(ctx context.Context) (commandResult, error) {
 	return commandResult{ExitCode: 0, Message: "service stopped; durable unfinished work will resume on the next start\n"}, nil
 }
 
+func joinServeSessionFailure(schedulerErr error, failures <-chan error) error {
+	joined := schedulerErr
+	for {
+		select {
+		case failure, ok := <-failures:
+			if !ok {
+				if joined == nil {
+					return schedulerErr
+				}
+				return joined
+			}
+			if failure != nil {
+				joined = errors.Join(joined, storageRecoveryError(failure))
+			}
+		default:
+			if joined == nil {
+				return schedulerErr
+			}
+			return joined
+		}
+	}
+}
+
 func (e *engine) invalidateStorageReadiness() {
 	if e.status == nil {
 		return
 	}
-	markStatusUnavailable(e.status, "storage")
+	e.status.invalidateRecovery(time.Now())
 }
 
 func markStatusUnavailable(status *runtimeStatusStore, reason string) {
@@ -495,7 +539,7 @@ func (e *engine) runAuditLoop(ctx context.Context, kind int, storageFailure func
 		}
 		_, err := e.auditor.RunBatch(batchCtx, kind)
 		finish()
-		if err != nil && isStorageSessionFailure(err) {
+		if err != nil && isServeStorageFailure(err) {
 			storageFailure(err)
 			return
 		}
@@ -513,12 +557,14 @@ func (e *engine) runMaintenanceLoop(ctx context.Context, storageFailure func(err
 	ticker := time.NewTicker(defaultReclaimInterval)
 	defer ticker.Stop()
 	for {
-		if _, err := e.runMaintenanceBatch(ctx); err != nil && ctx.Err() == nil {
-			if isStorageSessionFailure(err) {
+		if _, err := e.runMaintenanceBatch(ctx); err != nil {
+			if isServeStorageFailure(err) {
 				storageFailure(err)
 				return
 			}
-			slog.Warn("bounded maintenance batch failed", "class", runtimeErrorClass(err))
+			if ctx.Err() == nil {
+				slog.Warn("bounded maintenance batch failed", "class", runtimeErrorClass(err))
+			}
 		}
 		select {
 		case <-ctx.Done():
@@ -540,13 +586,23 @@ func (e *engine) runMaintenanceBatch(ctx context.Context) (bool, error) {
 	if reclaimErr == nil {
 		diagnostics.MarkProgress(workerCtx)
 	}
-	endWait = diagnostics.Waiting(workerCtx)
-	_, compactErr := e.repository.Compact(workerCtx, maintenanceCompactPages)
-	endWait()
-	if compactErr == nil {
-		diagnostics.MarkProgress(workerCtx)
+	err := compactAfterMaintenanceError(reclaimErr, func() error {
+		endWait = diagnostics.Waiting(workerCtx)
+		_, compactErr := e.repository.Compact(workerCtx, maintenanceCompactPages)
+		endWait()
+		if compactErr == nil {
+			diagnostics.MarkProgress(workerCtx)
+		}
+		return compactErr
+	})
+	return done, err
+}
+
+func compactAfterMaintenanceError(reclaimErr error, compact func() error) error {
+	if isServeStorageFailure(reclaimErr) {
+		return reclaimErr
 	}
-	return done, errors.Join(reclaimErr, compactErr)
+	return errors.Join(reclaimErr, compact())
 }
 
 func controllerStatus(next controller.State, err error) (progress, readiness, reason string) {
@@ -795,15 +851,19 @@ type runtimeStatusStore struct {
 	now                     func() time.Time
 	recordingReconciliation bool
 	reconciliationFailed    bool
+	recoveryInvalidated     bool
 }
 
 func (s *runtimeStatusStore) Replace(snapshot statusSnapshot) {
 	s.mu.Lock()
-	if s.recordingReconciliation || s.reconciliationFailed {
+	if s.recordingReconciliation || s.reconciliationFailed || s.recoveryInvalidated {
 		clearReconciliationEvidence(&snapshot)
 	}
 	if s.reconciliationFailed {
 		applyReconciliationFailure(&snapshot)
+	}
+	if s.recoveryInvalidated {
+		applyRecoveryInvalidation(&snapshot)
 	}
 	s.snapshot = snapshot
 	s.mu.Unlock()
@@ -814,12 +874,16 @@ func (s *runtimeStatusStore) Snapshot() statusSnapshot {
 	snapshot := s.snapshot
 	recording := s.recordingReconciliation
 	failed := s.reconciliationFailed
+	recoveryInvalidated := s.recoveryInvalidated
 	s.mu.RUnlock()
-	if recording {
+	if recording || failed || recoveryInvalidated {
 		clearReconciliationEvidence(&snapshot)
 	}
 	if failed {
 		applyReconciliationFailure(&snapshot)
+	}
+	if recoveryInvalidated {
+		applyRecoveryInvalidation(&snapshot)
 	}
 	now := time.Now
 	if s.now != nil {
@@ -839,7 +903,7 @@ func (s *runtimeStatusStore) Snapshot() statusSnapshot {
 func (s *runtimeStatusStore) beginReconciliationRecord() bool {
 	s.mu.Lock()
 	defer s.mu.Unlock()
-	if s.reconciliationFailed {
+	if s.reconciliationFailed || s.recoveryInvalidated {
 		return false
 	}
 	s.recordingReconciliation = true
@@ -849,7 +913,7 @@ func (s *runtimeStatusStore) beginReconciliationRecord() bool {
 
 func (s *runtimeStatusStore) finishReconciliationRecord() {
 	s.mu.Lock()
-	if !s.reconciliationFailed {
+	if !s.reconciliationFailed && !s.recoveryInvalidated {
 		s.recordingReconciliation = false
 	}
 	s.mu.Unlock()
@@ -876,6 +940,17 @@ func (s *runtimeStatusStore) MarkUnavailable(reason string, generatedAt time.Tim
 	if s.reconciliationFailed {
 		applyReconciliationFailure(&s.snapshot)
 	}
+	if s.recoveryInvalidated {
+		applyRecoveryInvalidation(&s.snapshot)
+	}
+	s.mu.Unlock()
+}
+
+func (s *runtimeStatusStore) invalidateRecovery(generatedAt time.Time) {
+	s.mu.Lock()
+	s.recoveryInvalidated = true
+	s.snapshot.GeneratedAt = generatedAt
+	applyRecoveryInvalidation(&s.snapshot)
 	s.mu.Unlock()
 }
 
@@ -886,6 +961,16 @@ func clearReconciliationEvidence(snapshot *statusSnapshot) {
 }
 
 func applyReconciliationFailure(snapshot *statusSnapshot) {
+	clearReconciliationEvidence(snapshot)
+	snapshot.Readiness = "unavailable"
+	snapshot.Progress = "waiting"
+	snapshot.RetryReason = "storage"
+	snapshot.BlockedReason = actionableBlockedReason("storage")
+	snapshot.ReconciliationCoverage = "incomplete"
+	snapshot.ContentAuditCoverage = "incomplete"
+}
+
+func applyRecoveryInvalidation(snapshot *statusSnapshot) {
 	clearReconciliationEvidence(snapshot)
 	snapshot.Readiness = "unavailable"
 	snapshot.Progress = "waiting"

@@ -1767,7 +1767,7 @@ func (r *Repository) DeleteCheckpoint(ctx context.Context, path, artifactRef str
 		return errors.New("checkpoint artifact reference is invalid")
 	}
 	return r.withTx(ctx, func(tx *sql.Tx) error {
-		result, err := tx.ExecContext(ctx, `DELETE FROM checkpoints WHERE path=? AND artifact_ref=?`, path, artifactRef)
+		result, err := tx.ExecContext(ctx, `DELETE FROM checkpoints WHERE path=? AND artifact_ref=? AND `+checkpointReleasePredicate(), path, artifactRef, path)
 		if err != nil {
 			return fmt.Errorf("delete checkpoint ownership reference: %w", err)
 		}
@@ -1776,6 +1776,14 @@ func (r *Repository) DeleteCheckpoint(ctx context.Context, path, artifactRef str
 		}
 		return nil
 	})
+}
+
+// checkpointReleasePredicate keeps ordinary checkpoint cleanup from
+// relinquishing ownership while publication replay still needs the staging
+// artifact. Any state other than completed (3), including unknown states, is
+// conservatively unfinished.
+func checkpointReleasePredicate() string {
+	return `NOT EXISTS(SELECT 1 FROM intents WHERE intents.path=? AND intents.state<>3)`
 }
 
 func (r *Repository) GetCheckpoint(ctx context.Context, path string) (Checkpoint, bool, error) {
@@ -1866,8 +1874,8 @@ func (r *Repository) DeleteAbandonedCheckpoint(ctx context.Context, checkpoint C
 	}
 	var deleted bool
 	err := r.withTx(ctx, func(tx *sql.Tx) error {
-		result, err := tx.ExecContext(ctx, `DELETE FROM checkpoints WHERE path=? AND artifact_ref=? AND last_progress_ns=? AND last_progress_ns<=?`,
-			checkpoint.Path, checkpoint.ArtifactRef, checkpoint.ProgressUnixNS, cutoffNS)
+		result, err := tx.ExecContext(ctx, `DELETE FROM checkpoints WHERE path=? AND artifact_ref=? AND last_progress_ns=? AND last_progress_ns<=? AND `+checkpointReleasePredicate(),
+			checkpoint.Path, checkpoint.ArtifactRef, checkpoint.ProgressUnixNS, cutoffNS, checkpoint.Path)
 		if err != nil {
 			return fmt.Errorf("remove abandoned checkpoint ownership: %w", err)
 		}

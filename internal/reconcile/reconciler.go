@@ -11,6 +11,7 @@ import (
 
 	"ncsync/internal/dav"
 	"ncsync/internal/diagnostics"
+	"ncsync/internal/publisher"
 	"ncsync/internal/resource"
 	"ncsync/internal/state"
 )
@@ -178,6 +179,30 @@ func (r *Reconciler) Run(ctx context.Context) error {
 		}
 	}
 
+	passCtx, cancelPass := context.WithCancelCause(ctx)
+	defer cancelPass(nil)
+	var dispatchMu sync.Mutex
+	var recoveryMu sync.Mutex
+	var recoveryCause error
+	signalRecovery := func(err error) {
+		if !errors.Is(err, publisher.ErrBlocked) && !errors.Is(err, publisher.ErrNeedsReplay) {
+			return
+		}
+		dispatchMu.Lock()
+		defer dispatchMu.Unlock()
+		recoveryMu.Lock()
+		if recoveryCause == nil {
+			recoveryCause = err
+		}
+		recoveryMu.Unlock()
+		cancelPass(err)
+	}
+	getRecoveryCause := func() error {
+		recoveryMu.Lock()
+		defer recoveryMu.Unlock()
+		return recoveryCause
+	}
+
 	jobs := make(chan state.Work, r.workers)
 	results := make(chan workResult, r.workers)
 	var workers sync.WaitGroup
@@ -186,7 +211,15 @@ func (r *Reconciler) Run(ctx context.Context) error {
 		go func() {
 			defer workers.Done()
 			for work := range jobs {
-				results <- workResult{work: work, err: r.handle(ctx, work)}
+				dispatchMu.Lock()
+				if passCtx.Err() != nil {
+					cause := context.Cause(passCtx)
+					dispatchMu.Unlock()
+					results <- workResult{work: work, err: cause}
+					continue
+				}
+				dispatchMu.Unlock()
+				results <- workResult{work: work, err: r.handle(passCtx, work, signalRecovery)}
 			}
 		}()
 	}
@@ -194,6 +227,7 @@ func (r *Reconciler) Run(ctx context.Context) error {
 	inFlight := make(map[string]struct{}, r.workers)
 	var failureCount int
 	var firstFailure error
+	recoveryFailures := make([]error, 0, r.workers)
 	recordFailure := func(err error) {
 		if err == nil {
 			return
@@ -202,42 +236,70 @@ func (r *Reconciler) Run(ctx context.Context) error {
 		if firstFailure == nil {
 			firstFailure = err
 		}
+		if len(recoveryFailures) < r.workers &&
+			(errors.Is(err, publisher.ErrBlocked) || errors.Is(err, publisher.ErrNeedsReplay)) {
+			recoveryFailures = append(recoveryFailures, err)
+		}
 	}
 	active := 0
 	classCursor := 0
 	classes := [...]int{state.WorkDirectoryScan, state.WorkContent, state.WorkDirectoryCheck, state.WorkFullScan}
-	for {
-		if err := ctx.Err(); err != nil {
-			close(jobs)
-			workers.Wait()
-			return errors.Join(err, summarizeFailures(failureCount, firstFailure))
-		}
+	var queryFailure error
+	for passCtx.Err() == nil {
 		if active < r.workers {
-			work, found, queryErr := r.nextDue(ctx, classes[:], &classCursor, inFlight)
+			work, found, queryErr := r.nextDue(passCtx, classes[:], &classCursor, inFlight)
 			if queryErr != nil {
-				close(jobs)
-				workers.Wait()
-				return errors.Join(fmt.Errorf("query due reconciliation work: %w", queryErr), summarizeFailures(failureCount, firstFailure))
+				queryFailure = fmt.Errorf("query due reconciliation work: %w", queryErr)
+				break
+			}
+			if passCtx.Err() != nil {
+				break
 			}
 			if found {
+				dispatchMu.Lock()
+				if passCtx.Err() != nil {
+					dispatchMu.Unlock()
+					break
+				}
 				inFlight[work.Path] = struct{}{}
 				active++
 				jobs <- work
+				dispatchMu.Unlock()
 				continue
 			}
 		}
 		if active == 0 {
 			break
 		}
+		select {
+		case <-passCtx.Done():
+		case result := <-results:
+			delete(inFlight, result.work.Path)
+			active--
+			if result.err != nil {
+				recordFailure(fmt.Errorf("work %q: %w", result.work.Path, result.err))
+			}
+			continue
+		}
+		break
+	}
+	close(jobs)
+	workers.Wait()
+	for range active {
 		result := <-results
-		delete(inFlight, result.work.Path)
-		active--
 		if result.err != nil {
 			recordFailure(fmt.Errorf("work %q: %w", result.work.Path, result.err))
 		}
 	}
-	close(jobs)
-	workers.Wait()
+	if cause := getRecoveryCause(); cause != nil {
+		return errors.Join(cause, errors.Join(recoveryFailures...), summarizeFailures(failureCount, firstFailure), queryFailure)
+	}
+	if err := ctx.Err(); err != nil {
+		return errors.Join(err, summarizeFailures(failureCount, firstFailure), queryFailure)
+	}
+	if queryFailure != nil {
+		return errors.Join(queryFailure, summarizeFailures(failureCount, firstFailure))
+	}
 	if hasWork, err := r.repository.HasWork(ctx); err != nil {
 		recordFailure(fmt.Errorf("check reconciliation completion: %w", err))
 	} else if hasWork {
@@ -277,7 +339,7 @@ func (r *Reconciler) nextDue(ctx context.Context, classes []int, cursor *int, in
 	return state.Work{}, false, nil
 }
 
-func (r *Reconciler) handle(ctx context.Context, work state.Work) error {
+func (r *Reconciler) handle(ctx context.Context, work state.Work, reportRecovery func(error)) error {
 	if r.monitor != nil {
 		worker := diagnostics.WorkerScanner
 		if work.State == state.WorkContent {
@@ -310,7 +372,21 @@ func (r *Reconciler) handle(ctx context.Context, work state.Work) error {
 		diagnostics.MarkProgress(ctx)
 		return nil
 	}
-	deferErr := r.repository.RetryWork(ctx, work.Path, work.State, r.now().Add(cooldown(work.Attempts)).UnixNano())
+	recoveryErr := errors.Is(err, publisher.ErrBlocked) || errors.Is(err, publisher.ErrNeedsReplay)
+	if recoveryErr {
+		reportRecovery(err)
+	} else if ctx.Err() != nil && (errors.Is(context.Cause(ctx), publisher.ErrBlocked) || errors.Is(context.Cause(ctx), publisher.ErrNeedsReplay)) {
+		// The pass has already been stopped for publisher recovery. A sibling
+		// canceled by that signal must not persist ordinary retry bookkeeping.
+		return err
+	}
+	retryCtx := ctx
+	cancelRetry := func() {}
+	if recoveryErr {
+		retryCtx, cancelRetry = context.WithTimeout(context.WithoutCancel(ctx), 10*time.Second)
+	}
+	defer cancelRetry()
+	deferErr := r.repository.RetryWork(retryCtx, work.Path, work.State, r.now().Add(cooldown(work.Attempts)).UnixNano())
 	return errors.Join(err, deferErr)
 }
 

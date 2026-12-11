@@ -341,7 +341,8 @@ func safeFields(attrs []slog.Attr) (string, map[string]string) {
 			}
 		case "class":
 			switch value {
-			case "none", "network", "authentication", "tls", "storage", "configuration", "policy", "internal":
+			case "none", "network", "authentication", "tls", "storage", "configuration", "policy", "internal",
+				"unavailable", "malformed", "transient", "timeout", "canceled":
 				fields[key] = value
 			default:
 				fields[key] = "other"

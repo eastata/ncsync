@@ -7,7 +7,11 @@ import (
 	"net/http"
 	"net/http/httptest"
 	"strings"
+	"sync/atomic"
 	"testing"
+	"time"
+
+	"ncsync/internal/resource"
 )
 
 func TestDiscoverUsesOCSAuthAndReturnsValidatedEndpoint(t *testing.T) {
@@ -39,6 +43,109 @@ func TestDiscoverUsesOCSAuthAndReturnsValidatedEndpoint(t *testing.T) {
 	if endpoint.String() != "ws://push.example.test/ws" {
 		t.Fatalf("endpoint = %q", endpoint)
 	}
+}
+
+func TestDiscoveryAdmissionBeforeTimeout(t *testing.T) {
+	var requests atomic.Int32
+	server := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, _ *http.Request) {
+		requests.Add(1)
+		_, _ = fmt.Fprint(w, `{"ocs":{"meta":{"status":"ok","statuscode":100},"data":{"capabilities":{"notify_push":{"endpoints":{"websocket":"ws://push.example.test/ws"}}}}}}`)
+	}))
+	defer server.Close()
+
+	plan, err := resource.Derive(resource.Requested{HTTPRequestLimit: 1}, resource.Host{CPUs: 1, DescriptorLimit: 64})
+	if err != nil {
+		t.Fatal(err)
+	}
+	admission := resource.NewAdmission(plan)
+	release, err := admission.AcquireRequest(context.Background())
+	if err != nil {
+		t.Fatal(err)
+	}
+	timeout := 25 * time.Millisecond
+	result := make(chan error, 1)
+	go func() {
+		endpoint, err := Discover(context.Background(), DiscoveryOptions{
+			BaseURL:    server.URL,
+			HTTPClient: server.Client(),
+			Admission:  admission,
+			Timeout:    timeout,
+		})
+		if err == nil && endpoint.String() != "ws://push.example.test/ws" {
+			err = fmt.Errorf("unexpected endpoint %q", endpoint)
+		}
+		result <- err
+	}()
+
+	// Keep the actual control permit occupied past the configured request
+	// timeout. No request timeout should run until admission succeeds.
+	timer := time.NewTimer(2 * timeout)
+	select {
+	case err := <-result:
+		timer.Stop()
+		release()
+		t.Fatalf("discovery finished while its request permit was held: %v", err)
+	case <-timer.C:
+	}
+	release()
+	select {
+	case err := <-result:
+		if err != nil {
+			t.Fatalf("discovery failed after delayed admission: %v", err)
+		}
+	case <-time.After(2 * time.Second):
+		t.Fatal("discovery did not finish after permit release")
+	}
+	if got := requests.Load(); got != 1 {
+		t.Fatalf("OCS requests = %d, want one request after permit release", got)
+	}
+
+	// A parent cancellation while queued must return without making an OCS
+	// request, and the released request permit must remain reusable.
+	release, err = admission.AcquireRequest(context.Background())
+	if err != nil {
+		t.Fatal(err)
+	}
+	ctx, cancel := context.WithCancel(context.Background())
+	started := make(chan struct{})
+	result = make(chan error, 1)
+	go func() {
+		close(started)
+		_, err := Discover(ctx, DiscoveryOptions{
+			BaseURL:    server.URL,
+			HTTPClient: server.Client(),
+			Admission:  admission,
+			Timeout:    timeout,
+		})
+		result <- err
+	}()
+	<-started
+	waitTimer := time.NewTimer(timeout)
+	select {
+	case err := <-result:
+		waitTimer.Stop()
+		release()
+		t.Fatalf("discovery returned before parent cancellation with permit held: %v", err)
+	case <-waitTimer.C:
+	}
+	cancel()
+	select {
+	case err := <-result:
+		if !errors.Is(err, context.Canceled) {
+			t.Fatalf("parent cancellation error = %v, want canceled", err)
+		}
+	case <-time.After(time.Second):
+		t.Fatal("discovery did not promptly cancel while waiting for admission")
+	}
+	release()
+	if got := requests.Load(); got != 1 {
+		t.Fatalf("parent cancellation made an OCS request: count = %d", got)
+	}
+	release, err = admission.AcquireRequest(context.Background())
+	if err != nil {
+		t.Fatalf("request permit was not reusable after cancellation: %v", err)
+	}
+	release()
 }
 
 func TestDiscoverClassifiesFailuresWithoutLeakingCredentialsOrBody(t *testing.T) {

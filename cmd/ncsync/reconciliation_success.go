@@ -47,6 +47,12 @@ func (r serveReconciliationSuccessRecorder) RecordReconciliationSuccess(ctx cont
 	return recorded, nil
 }
 
+func (r serveReconciliationSuccessRecorder) invalidateStorageReadiness() {
+	if r.status != nil {
+		r.status.invalidateRecovery(time.Now())
+	}
+}
+
 // runReconciliationSuccessPass records a successful pass only after the pass
 // returns cleanly and its context is still active. The repository owns the
 // atomic blocker check and durable commit.
@@ -99,6 +105,11 @@ func runServeReconciliationPass(
 	}
 	updateStatus(ctx, "working", "ready", "none")
 	err := runReconciliationSuccessPass(ctx, pass, recorder, now)
+	if isServeStorageFailure(err) {
+		if invalidator, ok := recorder.(interface{ invalidateStorageReadiness() }); ok {
+			invalidator.invalidateStorageReadiness()
+		}
+	}
 	updateStatus(context.WithoutCancel(ctx), "idle", "ready", runtimeErrorClass(err))
 	return err
 }

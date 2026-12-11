@@ -92,9 +92,11 @@ func runScheduler(ctx context.Context, opts schedulerOptions) error {
 		if current != lastReady {
 			lastReady = current
 			if current {
-				opts.Logger.Info("push listener ready")
+				opts.Logger.Info("push listener ready",
+					"component", "push", "event", "transition", "state", "ready")
 			} else {
-				opts.Logger.Info("push listener disconnected")
+				opts.Logger.Info("push listener disconnected",
+					"component", "push", "event", "transition", "state", "degraded")
 			}
 		}
 	}
@@ -234,11 +236,11 @@ func runScheduler(ctx context.Context, opts schedulerOptions) error {
 				err = opts.Run(ctx)
 			}
 		}
-		if ctx.Err() != nil {
-			return true, nil
-		}
 		if err != nil && opts.StorageFailure != nil && opts.StorageFailure(err) {
 			return true, storageRecoveryError(err)
+		}
+		if ctx.Err() != nil {
+			return true, nil
 		}
 		if err != nil {
 			if errors.Is(err, reconcile.ErrIncomplete) {
@@ -311,24 +313,28 @@ func runScheduler(ctx context.Context, opts schedulerOptions) error {
 			updateStatus()
 		case err, ok := <-initialResult:
 			initialResult = nil
-			if ok && err != nil {
-				opts.Logger.Info("push initial setup failed", "class", pushFailureClass(err))
+			if ok && err != nil && !errors.Is(err, context.Canceled) {
+				opts.Logger.Info("push initial setup failed",
+					"component", "push", "event", "failure", "class", pushFailureClass(err))
 			}
 		case <-probeC:
 			probeTimer = nil
 			probeC = nil
 			probeErr := probeDependencies()
-			if ctx.Err() != nil {
-				return nil
-			}
 			if probeErr != nil {
 				if opts.StorageFailure != nil && opts.StorageFailure(probeErr) {
 					return storageRecoveryError(probeErr)
 				}
+				if ctx.Err() != nil {
+					return nil
+				}
 				recordFailure(probeErr)
-			} else {
-				armProbeTimer()
+				continue
 			}
+			if ctx.Err() != nil {
+				return nil
+			}
+			armProbeTimer()
 		case <-timerC:
 			timer = nil
 			timerC = nil
@@ -342,6 +348,8 @@ func runScheduler(ctx context.Context, opts schedulerOptions) error {
 
 func pushFailureClass(err error) string {
 	switch {
+	case errors.Is(err, context.DeadlineExceeded):
+		return "timeout"
 	case errors.Is(err, push.ErrAuthentication):
 		return "authentication"
 	case errors.Is(err, push.ErrUnavailable):

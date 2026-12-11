@@ -45,7 +45,7 @@ availability, synchronization progress, and content-audit coverage separately.
 | Field | Meaning |
 | --- | --- |
 | `generated_at` | Timestamp for the status snapshot. Compare with observation time when displaying cached information. |
-| `readiness` | Local ability to proceed: `ready`, `degraded`, `unavailable`, or `unknown`. Not a remote-credential or recovery test. |
+| `readiness` | Local ability to proceed: `ready`, `degraded`, `unavailable`, or `unknown`. Not a remote-credential or recovery test. A session whose recovery invalidated readiness remains unavailable with incomplete reconciliation coverage until a trustworthy replacement session is established; see [recovery behavior]({{ '/usage/behavior/' | relative_url }}#recovering-a-blocked-publication). |
 | `progress` | Current phase, such as `starting`, `working`, `idle`, or `waiting`. Offline inspection uses `not_running`. |
 | `retry_reason` | Finite failure category; `none` when no such reason is reported. |
 | `blocked_reason` | Bounded next-check hint, such as `verify_secret_file_and_server_account_permissions` or `verify_storage_access_capacity_and_mount_state`. |
@@ -98,7 +98,8 @@ returning JSON.
 During the serve process's durable completion write, the live endpoint
 temporarily reports `null`: until the write outcome is known, the cached
 timestamp is not trusted. If the write returns any error, status becomes
-unavailable with incomplete coverage and remains so for that storage session.
+unavailable with incomplete reconciliation coverage and remains so for that
+storage session.
 The write may have committed despite its error, so the process neither retries
 it nor restores the discarded timestamp; a later pass or successful same-session
 read is not sufficient evidence. Trust resumes only in a replacement session
@@ -107,6 +108,8 @@ and durable-read checks succeed. The initial reliable status read in that
 replacement session can repopulate the age from durable state as the prior,
 candidate, or unknown value; a new successful reconciliation record is not
 required. Later reliable status refreshes can also update that evidence.
+This session-boundary rule is distinct from ordinary temporary unavailability,
+which remains recoverable. See [troubleshooting]({{ '/usage/troubleshooting/' | relative_url }}#files-do-not-appear-or-progress-says-waiting).
 
 Choose alert thresholds against the deployment's expected polling interval and
 normal pass duration, allowing for planned outages and recovery. For example,

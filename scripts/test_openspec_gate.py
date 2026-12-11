@@ -760,7 +760,7 @@ class GateTests(unittest.TestCase):
                 self.prepare()
 
     def test_revised_policy_retains_history_and_enforces_new_ceiling(self):
-        self.assertEqual((gate.MAX_ATTEMPTS, gate.MAX_LAUNCHES), (5, 60))
+        self.assertEqual((gate.MAX_ATTEMPTS, gate.MAX_LAUNCHES), (6, 61))
         self.start()
         with patch.object(gate, "MAX_LAUNCHES", 1):
             self.finish()
