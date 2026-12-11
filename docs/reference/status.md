@@ -40,7 +40,8 @@ proceed. They do not guarantee that Nextcloud is reachable.
 | `readiness` | Whether the local service can proceed. | `ready`: the local runtime can proceed. | `degraded` or `unavailable`: check reasons and logs. `unknown` can be normal during startup; investigate if it persists. |
 {: .status-table aria-label="Service availability fields" }
 
-## Normal synchronization and reconciliation
+## Normal synchronization and reconciliation (checks: ~1 min; full scan: ~24 h)
+{: #normal-synchronization-and-reconciliation }
 
 This finds remote changes and handles the resulting work to update the local
 mirror. The service checks for ordinary changes about once a minute and
@@ -57,11 +58,14 @@ can request extra checks. A scan observes changes over time, not at one instant.
 | `sync_unconfirmed_seconds` | Seconds since the last recorded successful reconciliation pass. Not an audit timer or server-lag measurement. | A recent success, allowing for normal pass duration. | An unexpectedly increasing age, or `null` that persists. `null` means unknown, **not** zero. |
 {: .status-table aria-label="Synchronization fields" }
 
-### Reconciliation age
+### Reconciliation age (sync checks: ~1 min)
+{: #reconciliation-age }
 
-`sync_unconfirmed_seconds` is historical; it does not prove that the server
-is reachable now. A successful pass must finish cleanly with no saved work or
-other durable blockers. Push notifications or audits alone do not update it.
+`sync_unconfirmed_seconds` is calculated when status is read. It is historical;
+it does not prove that the server is reachable now. Sync checks do not
+necessarily complete successfully every minute. A successful pass must finish
+cleanly with no saved work or other durable blockers. Push notifications or
+audits alone do not update it.
 
 The value can be `null` before the first recorded success, when older state has
 no record, when status is unavailable, or when the local clock or stored
@@ -75,7 +79,8 @@ Choose alert thresholds that allow for normal pass duration, planned outages,
 and recovery. If the age keeps increasing unexpectedly, compare `readiness`,
 `progress`, and `reconciliation_coverage`, then check recent logs.
 
-## Content audits
+## Content audits (checks: ~1 min; cycle target: ~30 days)
+{: #content-audits }
 
 The local and remote audits independently read eligible file contents and
 compare them with saved digests. Each has a roughly **30-day target** after its
@@ -89,7 +94,8 @@ allowed to finish, even across ordinary sync polls. A large remote file can
 also delay synchronization while it uses a shared connection. See
 [content checks]({{ '/usage/behavior/' | relative_url }}#content-checks).
 
-### Local content audit
+### Local content audit (cycle target: ~30 days)
+{: #local-content-audit }
 
 The local scrub reads eligible files in the mirror and compares them with
 their saved digests.
@@ -103,7 +109,8 @@ their saved digests.
 | `local_scrub_last_missed` | Items missed or found mismatched in the last finished cycle. | `0`, though this also appears before a cycle finishes. | A nonzero count means the last finished cycle missed items. |
 {: .status-table aria-label="Local content audit fields" }
 
-### Remote content audit
+### Remote content audit (cycle target: ~30 days)
+{: #remote-content-audit }
 
 The remote byte audit reads eligible files from Nextcloud and compares them
 with saved digests. It runs independently of the local audit.
@@ -174,7 +181,8 @@ Local deletion is off by default and has additional safeguards when enabled;
 see [deletion safeguards]({{ '/usage/behavior/' | relative_url }}#deletion-safeguards).
 Do not delete files or reset state just because a count is nonzero.
 
-## Worker activity
+## Worker activity (stall threshold: over 2 min)
+{: #worker-activity }
 
 `workers` gives more detail about live service activity. A worker may be idle
 between tasks. The list contains entries with `name`, `state`, and
