@@ -5,25 +5,22 @@ import (
 	"sync"
 )
 
-// auditGate lets durable reconciliation and transfers preempt independent audits.
-// Canceled audit batches retain their last committed item cursor and can resume
-// after useful work returns to an idle or backoff phase.
+// auditGate controls file-boundary admission for independent audits while
+// durable reconciliation and transfers are active. Pausing prevents admission
+// of another item without preempting an item that has already been admitted.
 type auditGate struct {
-	mu      sync.Mutex
-	paused  bool
-	batches map[int]context.CancelFunc
+	mu           sync.Mutex
+	paused       bool
+	reservations map[int]struct{}
 }
 
 func newAuditGate() *auditGate {
-	return &auditGate{paused: true, batches: make(map[int]context.CancelFunc)}
+	return &auditGate{paused: true, reservations: make(map[int]struct{})}
 }
 
 func (g *auditGate) Pause() {
 	g.mu.Lock()
 	g.paused = true
-	for _, cancel := range g.batches {
-		cancel()
-	}
 	g.mu.Unlock()
 }
 
@@ -35,12 +32,16 @@ func (g *auditGate) Resume() {
 
 func (g *auditGate) Begin(parent context.Context, kind int) (context.Context, func(), bool) {
 	g.mu.Lock()
-	if g.paused || g.batches[kind] != nil {
+	if g.paused {
+		g.mu.Unlock()
+		return nil, func() {}, false
+	}
+	if _, reserved := g.reservations[kind]; reserved {
 		g.mu.Unlock()
 		return nil, func() {}, false
 	}
 	ctx, cancel := context.WithCancel(parent)
-	g.batches[kind] = cancel
+	g.reservations[kind] = struct{}{}
 	g.mu.Unlock()
 
 	var once sync.Once
@@ -48,7 +49,7 @@ func (g *auditGate) Begin(parent context.Context, kind int) (context.Context, fu
 		once.Do(func() {
 			cancel()
 			g.mu.Lock()
-			delete(g.batches, kind)
+			delete(g.reservations, kind)
 			g.mu.Unlock()
 		})
 	}
