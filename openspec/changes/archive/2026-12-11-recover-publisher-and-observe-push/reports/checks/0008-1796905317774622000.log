@@ -1,7 +1,0 @@
-environment=host; invocation=go test -race ./internal/staging -run 'Test(StagingProtectedDiscard|StagingDiscardOrdering|StagingCleanupNamespaceFailure|ReclaimAbandonedCheckpointsWaitsForActiveArtifactRelease|ReclaimOrphansPreservesCheckpointUnknownNameAndCancellation|StagingFilesystemFailures)$' -count=1
-# ncsync/internal/staging [ncsync/internal/staging.test]
-internal/staging/discard_test.go:12:2: "golang.org/x/sys/unix" imported and not used
-FAIL	ncsync/internal/staging [build failed]
-FAIL
-Error: exit status 1
-exit status 1

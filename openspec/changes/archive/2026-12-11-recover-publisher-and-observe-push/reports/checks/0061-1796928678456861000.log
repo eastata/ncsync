@@ -1,9 +1,0 @@
-environment=host; invocation=go test -race ./internal/publisher -run 'Test(PublisherRecoveryRequired|PublisherNamespaceBarriers|PublicationBlockedUntilReplaySucceeds|ReclaimLargeRetirementArtifacts)$' -count=1
---- FAIL: TestPublisherNamespaceBarriers (0.12s)
-    --- FAIL: TestPublisherNamespaceBarriers/file-to-directory_retirement_trace (0.01s)
-        recovery_test.go:559: publication operation trace = [sync-dir:retired-new sync-dir:control/retired create-intent rename:mirror/file->retired-old sync-dir:mirror sync-dir:control/retired advance-intent rename:retired-new->mirror/file sync-dir:mirror sync-dir:control/retired complete-attempt complete-effect remove:retired-old sync-dir:control/retired sync-dir:control/retired delete-intent], want [sync-dir:retired-new sync-dir:control/retired create-intent rename:mirror/file->retired-old sync-dir:mirror sync-dir:control/retired advance-intent rename:retired-new->mirror/file sync-dir:mirror sync-dir:control/retired complete-attempt complete-effect remove:retired-old sync-dir:control/retired delete-intent]
-FAIL
-FAIL	ncsync/internal/publisher	0.416s
-FAIL
-Error: exit status 1
-exit status 1

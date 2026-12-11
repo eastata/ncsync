@@ -1,2 +1,0 @@
-environment=host; invocation=go test -race ./internal/transfer -run 'Test(TransferStreamIntegrity|TransferPublicationLifetime|TransferCheckpointEligibility|ResumeRequiresMatchingSourceVersionAndValidRange)$' -count=1
-ok  	ncsync/internal/transfer	1.298s

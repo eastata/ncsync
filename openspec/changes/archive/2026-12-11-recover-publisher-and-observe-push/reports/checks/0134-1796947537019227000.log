@@ -1,2 +1,0 @@
-environment=host; invocation=go test -race ./internal/publisher -run 'Test(PublisherRecoveryRequired|PublisherNamespaceBarriers|PublicationBlockedUntilReplaySucceeds|ReclaimLargeRetirementArtifacts)$' -count=1
-ok  	ncsync/internal/publisher	1.465s

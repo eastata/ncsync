@@ -1,9 +1,0 @@
-environment=host; invocation=go test -race ./cmd/ncsync -run 'Test(PublisherFailedOpenClose|PublisherSessionRecovery|PublisherOneShotStops|StorageSessionFailureVisibility|SchedulerReturnsStorageRecovery)$' -count=1
---- FAIL: TestPublisherFailedOpenClose (0.01s)
-    --- FAIL: TestPublisherFailedOpenClose/successful_cleanup_permits_replay_recovery (0.01s)
-        publisher_recovery_test.go:145: retry_after="1ms" outside the actual bounded initial retry interval: {Component:runtime Event:failure Message:publisher recovery required; the storage session will be reopened and durable publication replayed Fields:map[class:storage event:failure retry_after:1ms]}
-FAIL
-FAIL	ncsync/cmd/ncsync	0.682s
-FAIL
-Error: exit status 1
-exit status 1
