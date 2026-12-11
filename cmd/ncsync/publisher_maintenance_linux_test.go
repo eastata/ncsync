@@ -33,8 +33,7 @@ func TestPublisherMaintenanceRecovery(t *testing.T) {
 
 	// Keep the real reclaimer and its guarded storage, while making compaction
 	// fail immediately if the recovery gate is not honored.
-	tripwire := *original
-	tripwire.repository = nil
+	tripwire := &engine{reclaimer: original.reclaimer, monitor: original.monitor}
 	_, maintenanceErr := tripwire.runMaintenanceBatch(context.Background())
 	if !errors.Is(maintenanceErr, publisher.ErrBlocked) || !isServeStorageFailure(maintenanceErr) {
 		closeErr := original.close()
