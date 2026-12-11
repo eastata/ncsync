@@ -1,0 +1,32 @@
+{
+  "decision": "READY_FOR_REVIEW",
+  "next_phase": "review",
+  "inputs": [
+    "planning artifacts",
+    "audit scheduling implementation and tests",
+    "relevant permanent specifications"
+  ],
+  "actions": [
+    "planned file-boundary audit admission with existing per-tick budget",
+    "strictly validated planning artifacts"
+  ],
+  "outputs": [
+    "proposal.md",
+    "specs/resources/spec.md",
+    "design.md",
+    "tasks.md"
+  ],
+  "validations": [
+    {
+      "command": "openspec validate prevent-audit-starvation --strict --no-interactive",
+      "result": "PASS"
+    }
+  ],
+  "unresolved_issues": [],
+  "change": "prevent-audit-starvation",
+  "phase": "plan",
+  "session_id": "ses_d9b81557cffeQ0VFYePs4ymImx",
+  "agent": "openspec",
+  "model": "openai/gpt-6.1-sol-flex",
+  "plan_fingerprint": "6d0f64cd4d1e6158bb0a9e5a2f130d0572fc5deee84100109dd344801c85910c"
+}

@@ -1,0 +1,11 @@
+{
+  "decision": "REJECTED",
+  "reason": "HIGH: tasks.md T03 and design.md section 3 do not test the newly extended audit/publication overlap against real repository ownership: matching fake-reader tests and the existing Linux stream harness do not exercise a selected entry being replaced or removed before mismatch enqueue, nor prove fresh parent validation and retained cursor/error behavior. Add deterministic production-contract concurrency regressions with explicit assertions and an applicable Linux execution route, or justify an equivalent real-contract test. HIGH: T03 combines both-kind multi-poll real-auditor fixtures, paused-next-item scheduling, parent cancellation, classified storage recovery, and request-contention/permit-leak testing in one 24-step worker turn with no fixture contract or startup/implementation/verification allocation; split into independently testable bounded tasks with known compatible fixture interfaces and exact focused checks.",
+  "change": "prevent-audit-starvation",
+  "phase": "review",
+  "session_id": "ses_d9b571e8effe4F2a9blE2DRWtD",
+  "agent": "openspec",
+  "model": "openai/gpt-6.1-terra-flex",
+  "plan_fingerprint": "6d0f64cd4d1e6158bb0a9e5a2f130d0572fc5deee84100109dd344801c85910c",
+  "next_phase": "blocked"
+}

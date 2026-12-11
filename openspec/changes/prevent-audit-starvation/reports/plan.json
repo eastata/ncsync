@@ -1,0 +1,29 @@
+{
+  "decision": "READY_FOR_REVIEW",
+  "next_phase": "review",
+  "inputs": [
+    "planning artifacts",
+    "runtime, production engine fixture and state repair contracts"
+  ],
+  "actions": [
+    "planned bounded production composition regressions",
+    "planned real-repository fresh-listing repair regression",
+    "validated revised plan"
+  ],
+  "outputs": [
+    "planning artifacts"
+  ],
+  "validations": [
+    {
+      "command": "openspec validate prevent-audit-starvation --strict --no-interactive",
+      "result": "PASS"
+    }
+  ],
+  "unresolved_issues": [],
+  "change": "prevent-audit-starvation",
+  "phase": "plan",
+  "session_id": "ses_d9b55ba84ffehaJWmw5tEhvy9J",
+  "agent": "openspec",
+  "model": "openai/gpt-6.1-terra-flex",
+  "plan_fingerprint": "f31826613c1975abde456a6f59f6390fa0132973e485dadf396beb98f0af00d9"
+}
