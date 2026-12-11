@@ -621,6 +621,63 @@ def inspect_worker_turn(messages):
     return turn
 
 
+def recovery_launch(record, child_id, child):
+    """Bind a stopped pre-reservation child to its actual native launch and assignment."""
+    created = child.get("time", {}).get("created")
+    require(type(created) in (int, float) and 0 < created < record["prepared_at"],
+            "recovery requires a pre-reservation child")
+    launches = []
+    for message in session_messages(record["parent_id"]):
+        for part in message.get("content", []):
+            state = part.get("state") or {}
+            metadata = state.get("metadata") or {}
+            if (part.get("type") == "tool" and part.get("name") == "subagent"
+                    and metadata.get("sessionID") == child_id):
+                launches.append((message, part))
+    require(len(launches) == 1, "need one native launch for this child")
+    message, part = launches[0]
+    state = part["state"]
+    launch_input = state.get("input") or {}
+    prompt = launch_input.get("prompt")
+    require(launch_input.get("agent") == TASK_AGENT[0] and not launch_input.get("sessionID")
+            and nonempty(prompt) and len(prompt) <= MAX_PROMPT + 200
+            and nonempty(message.get("id")) and nonempty(part.get("id")),
+            "invalid native launch evidence")
+    launch_time = (part.get("time") or {}).get("ran")
+    require(type(launch_time) in (int, float) and launch_time <= created,
+            "invalid native launch timing")
+    try:
+        packet, end = json.JSONDecoder().raw_decode(prompt)
+        tail = prompt[end:].strip()
+        # Some native launches put the budget after the packet's closing brace.
+        suffix = json.loads("{" + tail[1:]) if tail.startswith(",") else {}
+        require((not tail or suffix == {"budget": record["budget"]})
+                and ("budget" not in packet or packet["budget"] == record["budget"]),
+                "native launch budget differs")
+    except (ValueError, KeyError, TypeError) as exc:
+        raise GateError("invalid native launch packet") from exc
+    require(isinstance(packet, dict), "invalid native launch packet")
+    reserved = record["packet"]
+    keys = ("assignment", "change", "task_id", "title", "scope", "checks",
+            "acceptance", "category", "environment")
+    require(all(packet.get(k) == reserved.get(k) for k in keys)
+            and all(nonempty(packet.get(k)) for k in
+                    ("objective", "non_goals", "interfaces", "invariants", "progress")),
+            "native launch task contract differs")
+    messages = session_messages(child_id)
+    users = [m for m in messages if m.get("type") == "user"]
+    require(len(users) == 1 and users[0].get("text") in
+            (prompt, "You are a subagent spawned by another session.\n" + prompt)
+            and not users[0].get("files") and not users[0].get("skills"),
+            "native child assignment differs or has follow-ups")
+    inspect_worker_turn(messages)
+    return {"parent_message_id": message["id"], "launch_tool_id": part["id"],
+            "child_created_at": created, "launch_ran_at": launch_time,
+            "prompt_hash": hashlib.sha256(prompt.encode()).hexdigest(),
+            "actual_packet": json.loads(normalize_paths(json.dumps(packet, ensure_ascii=False),
+                                                        str(ROOT), str(Path.home())))}
+
+
 def execution(name, operation, data):
     path = change_dir(name)
     with locked(path):
@@ -786,6 +843,29 @@ def execution_locked(path, operation, data):
                     and child_id not in {a.get("session_id") for a in journal["attempts"]},
                     "not a fresh child of reservation")
             record["session_id"] = child_id
+        elif operation == "recover-early":
+            require(record and not record.get("session_id") and not record.get("followup"),
+                    "no unattached fresh reservation")
+            require(nonempty(data.get("evidence")), "explain sequencing error and inspected source baseline")
+            child_id = data.get("session_id")
+            child = session_info(child_id, worker=True)
+            require(child.get("parentID") == record["parent_id"] and not child.get("fork")
+                    and child_id not in {a.get("session_id") for a in journal["attempts"]},
+                    "not an unused child of reservation parent")
+            require(record["tree_before"] == digest(journal["last_snapshot"]),
+                    "reservation baseline differs")
+            earlier = journal["attempts"][:-1]
+            created = child.get("time", {}).get("created")
+            require(type(created) in (int, float) and all(
+                        "review" in attempt and type(attempt.get("finished_at")) in (int, float)
+                        and attempt["finished_at"] <= created
+                        for attempt in earlier), "child predates earlier captured work")
+            candidate = {**record, "session_id": child_id}
+            stopped_child(candidate)
+            launch = recovery_launch(record, child_id, child)
+            record["session_id"] = child_id
+            record["early_recovery"] = {**launch, "evidence": data["evidence"],
+                                        "recovered_by": sid, "recovered_at": time.time() * 1000}
         elif operation == "finish":
             require(record, "no pending worker")
             child = stopped_child(record)
@@ -922,7 +1002,7 @@ def main():
     parser.add_argument("action", choices=("fingerprint", "tree", "execution", "record",
                                            "check-review", "check-apply", "check-archive"))
     parser.add_argument("change")
-    parser.add_argument("--op", choices=("start", "status", "usage", "prepare", "attach", "finish", "review",
+    parser.add_argument("--op", choices=("start", "status", "usage", "prepare", "attach", "recover-early", "finish", "review",
                                         "validate", "report", "pause", "resume", "reconcile"))
     parser.add_argument("--data", default="{}", help=(
         "JSON payload; reconcile requires affected_tasks and evidence. To resolve a captured scope "

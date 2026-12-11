@@ -114,6 +114,11 @@ explicitly reconciled, never discarded automatically.
 - **WHEN** a reservation has no known child
 - **THEN** recover identity from native launch evidence and attach it; do not infer that no child ran and relaunch.
 
+#### Scenario: Worker launched before reservation
+- **WHEN** a fresh worker was mistakenly launched before its reservation
+- **THEN** recovery requires its unique native parent launch and matching child assignment, verified stopped child and background work, and an inspected reservation baseline; record the actual packet and sequencing error without erasing the attempt, and capture and review changes through the ordinary scope and check gates.
+- **AND** missing or ambiguous evidence blocks recovery and another launch; unrelated recovery tooling edits require explicit attribution and current checks.
+
 #### Scenario: New supervisor
 - **WHEN** a session resumes
 - **THEN** it retains all attempts, reconciles pending work and checks source/environment before continuing.

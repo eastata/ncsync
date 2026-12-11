@@ -325,6 +325,131 @@ class GateTests(unittest.TestCase):
         with self.assertRaisesRegex(gate.GateError, "pending child"):
             self.prepare()
 
+    def early_child(self):
+        self.start()
+        self.session("ses_early", True)
+        self.sessions["ses_early"]["time"]["created"] = gate.time.time() * 1000 - 1000
+        prepared = self.prepare()
+        packet = dict(prepared["packet"])
+        packet.pop("check_command")
+        packet["progress"] = "Actual launch context, before reservation."
+        prompt = json.dumps(packet) + ', "budget": ' + json.dumps(prepared["budget"]) + "}"
+        self.messages["ses_primary"] = [{
+            "id": "msg_launch", "type": "assistant", "content": [{
+                "id": "call_launch", "type": "tool", "name": "subagent",
+                "time": {"ran": self.sessions["ses_early"]["time"]["created"] - 1},
+                "state": {"input": {"agent": "ops-task", "prompt": prompt},
+                          "metadata": {"sessionID": "ses_early"}}}]}]
+        self.messages["ses_early"] = [{"type": "user", "text":
+                                       "You are a subagent spawned by another session.\n" + prompt}]
+        self.stop("ses_early", prepared)
+        return prepared
+
+    def recover_early(self):
+        return self.execute("recover-early", session_id="ses_early",
+                            evidence="Inspected native launch and unchanged reservation baseline.")
+
+    def test_recover_early_records_actual_packet_and_keeps_ordinary_review(self):
+        prepared = self.early_child()
+        with self.assertRaisesRegex(gate.GateError, "fresh child"):
+            self.execute("attach", session_id="ses_early")
+        self.recover_early()
+        attempt = self.journal()["attempts"][-1]
+        self.assertEqual(attempt["packet"], prepared["packet"])
+        self.assertEqual(attempt["early_recovery"]["actual_packet"]["progress"],
+                         "Actual launch context, before reservation.")
+        self.assertEqual(attempt["early_recovery"]["launch_tool_id"], "call_launch")
+        self.assertEqual(len(self.journal()["attempts"]), 1)
+        result = self.execute("finish")
+        self.assertTrue(result["scope_ok"])
+        self.assertEqual(result["files_changed"], ["internal/demo/demo.go"])
+        with self.assertRaisesRegex(gate.GateError, "passing"):
+            self.review()
+        with self.run_true():
+            self.checks()
+        self.review()
+
+    def test_recover_early_rejects_running_jobs_and_missing_or_conflicting_evidence(self):
+        prepared = self.early_child()
+        baseline = self.journal()
+        child = self.sessions["ses_early"]
+        child["outcome"] = "running"
+        with self.assertRaisesRegex(gate.GateError, "not known stopped"):
+            self.recover_early()
+        child["outcome"] = "succeeded"
+        self.jobs["ses_early"] = [{"id": "job"}]
+        with self.assertRaisesRegex(gate.GateError, "background"):
+            self.recover_early()
+        self.jobs["ses_early"] = []
+        launch = self.messages["ses_primary"][0]["content"][0]
+        launch["state"]["metadata"]["sessionID"] = "ses_other"
+        with self.assertRaisesRegex(gate.GateError, "one native launch"):
+            self.recover_early()
+        launch["state"]["metadata"]["sessionID"] = "ses_early"
+        self.messages["ses_early"][-1]["text"] = "different assignment"
+        with self.assertRaisesRegex(gate.GateError, "assignment differs"):
+            self.recover_early()
+        self.assertEqual(self.journal(), baseline)
+        self.assertEqual(prepared["tree_before"], gate.digest(baseline["last_snapshot"]))
+
+    def test_recover_early_rejects_wrong_contract_duplicate_and_parent(self):
+        self.early_child()
+        launch = self.messages["ses_primary"][0]["content"][0]
+        original = launch["state"]["input"]["prompt"]
+        launch["state"]["input"]["prompt"] = original.replace('"task_id": "T01"', '"task_id": "T02"')
+        with self.assertRaisesRegex(gate.GateError, "contract differs"):
+            self.recover_early()
+        launch["state"]["input"]["prompt"] = original
+        self.messages["ses_primary"][0]["content"].append(dict(launch))
+        with self.assertRaisesRegex(gate.GateError, "one native launch"):
+            self.recover_early()
+        self.messages["ses_primary"][0]["content"].pop()
+        self.sessions["ses_early"]["parentID"] = "ses_other"
+        with self.assertRaisesRegex(gate.GateError, "unused child"):
+            self.recover_early()
+
+    def test_recover_early_requires_original_turn_and_consistent_baseline(self):
+        self.early_child()
+        baseline = self.journal()
+        self.messages["ses_early"].append({"type": "user", "text": "untracked follow-up"})
+        with self.assertRaisesRegex(gate.GateError, "follow-ups"):
+            self.recover_early()
+        self.messages["ses_early"].pop()
+        child = self.sessions["ses_early"]
+        idle = child["time"]["idle"]
+        child["time"]["idle"] = baseline["attempts"][-1]["prepared_at"] - 1
+        with self.assertRaisesRegex(gate.GateError, "not known stopped"):
+            self.recover_early()
+        child["time"]["idle"] = idle
+        child["model"]["id"] = "different"
+        with self.assertRaisesRegex(gate.GateError, "agent/model"):
+            self.recover_early()
+        self.assertEqual(self.journal(), baseline)
+
+    def test_recover_early_does_not_clear_pause_or_authorize_more_work(self):
+        self.early_child()
+        self.execute("pause", reason="User paused.")
+        self.recover_early()
+        with self.assertRaisesRegex(gate.GateError, "paused"):
+            self.checks()
+        self.execute("finish")
+        self.review(accepted=False)
+        with self.assertRaisesRegex(gate.GateError, "paused"):
+            self.prepare()
+        self.assertTrue(self.journal()["paused"])
+
+    def test_recover_early_rejects_child_older_than_captured_work(self):
+        self.early_child()
+        journal = self.journal()
+        journal["attempts"].insert(0, {
+            "task_id": "T01", "parent_id": "ses_primary", "prepared_at": 1,
+            "finished_at": self.sessions["ses_early"]["time"]["created"] + 1,
+            "review": {"accepted": True}})
+        gate.atomic_json(gate.evidence_path(self.path, "execution.json"), journal)
+        with self.assertRaisesRegex(gate.GateError, "predates earlier captured work"):
+            self.recover_early()
+        self.assertEqual(self.journal(), journal)
+
     def test_running_or_background_child_blocks_capture(self):
         self.start()
         prepared = self.prepare()

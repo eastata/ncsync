@@ -1,0 +1,63 @@
+environment=host-toolchain; invocation=scripts/check-docs.sh
+Configuration file: /repo/docs/_config.yml
+            Source: /repo/docs
+       Destination: /work/root
+ Incremental build: disabled. Enable with --incremental
+      Generating... 
+                    done in 0.163 seconds.
+ Auto-regeneration: disabled. Use --watch to enable.
+Configuration file: /repo/docs/_config.yml
+            Source: /repo/docs
+       Destination: /work/subpath/ncsync-test
+ Incremental build: disabled. Enable with --incremental
+      Generating... 
+                    done in 0.156 seconds.
+ Auto-regeneration: disabled. Use --watch to enable.
+Running 3 checks (Images, Links, Scripts) in ["/work/root"] on *.html files ...
+
+
+Checking 35 internal links
+Checking internal link hashes in 18 files
+Ran on 18 files!
+
+
+HTML-Proofer finished successfully.
+Finished in 0.07 seconds
+Running 3 checks (Images, Links, Scripts) in ["/work/subpath/ncsync-test"] on *.html files ...
+
+
+Checking 35 internal links
+Checking internal link hashes in 18 files
+Ran on 18 files!
+
+
+HTML-Proofer finished successfully.
+Finished in 0.07 seconds
+Running 3 checks (Images, Links, Scripts) in ["/work/fixture-root"] on *.html files ...
+
+
+Checking 2 internal links
+Checking internal link hashes in 1 file
+Ran on 2 files!
+
+
+HTML-Proofer finished successfully.
+Finished in 0.0 seconds
+Running 3 checks (Images, Links, Scripts) in ["/work/fixture-subpath/ncsync-test"] on *.html files ...
+
+
+Checking 2 internal links
+Checking internal link hashes in 1 file
+Ran on 2 files!
+
+
+HTML-Proofer finished successfully.
+Finished in 0.01 seconds
+HTML Proofer rejected broken root and subpath link/asset/fragment fixtures
+...............
+----------------------------------------------------------------------
+Ran 15 tests in 0.058s
+
+OK
+Offline documentation contracts passed (root): 18 pages, 7 redirects, 5 CSS assets, 47 contrast pairs, 8 README links
+Offline documentation contracts passed (/ncsync-test): 18 pages, 7 redirects, 5 CSS assets, 47 contrast pairs, 8 README links

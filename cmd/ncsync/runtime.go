@@ -61,22 +61,23 @@ type commandResult struct {
 }
 
 type engine struct {
-	generation config.Generation
-	guard      *volume.Guard
-	repository *state.Repository
-	admission  *resource.Admission
-	monitor    *diagnostics.Monitor
-	client     *dav.Client
-	listener   *push.Listener
-	reconciler *reconcile.Reconciler
-	auditor    *audit.Auditor
-	reclaimer  *maintenance.Reclaimer
-	stager     *staging.Manager
-	publisher  *publisher.Publisher
-	secretMu   sync.Mutex
-	secretHash [sha256.Size]byte
-	status     *runtimeStatusStore
-	auditGate  *auditGate
+	generation  config.Generation
+	guard       *volume.Guard
+	repository  *state.Repository
+	admission   *resource.Admission
+	monitor     *diagnostics.Monitor
+	auditBudget int
+	client      *dav.Client
+	listener    *push.Listener
+	reconciler  *reconcile.Reconciler
+	auditor     *audit.Auditor
+	reclaimer   *maintenance.Reclaimer
+	stager      *staging.Manager
+	publisher   *publisher.Publisher
+	secretMu    sync.Mutex
+	secretHash  [sha256.Size]byte
+	status      *runtimeStatusStore
+	auditGate   *auditGate
 }
 
 func runRuntimeCommand(parent context.Context, command string, generation config.Generation) (result commandResult, retErr error) {
@@ -278,13 +279,21 @@ func openEngine(ctx context.Context, generation config.Generation) (*engine, err
 	if err != nil {
 		return fail(fmt.Errorf("create persistent reconciler: %w", err))
 	}
-	auditBatch := int(min(int64(16), max(int64(1), plan.Workers*2)))
-	instance.auditor, err = audit.New(instance.repository, audit.GuardedLocalFiles{Guard: guard}, instance.client,
-		audit.Options{Admission: instance.admission, BatchSize: auditBatch, Monitor: instance.monitor})
+	instance.auditBudget = auditBatchBudget(plan.Workers)
+	instance.auditor, err = instance.newAuditor(instance.auditBudget)
 	if err != nil {
 		return fail(fmt.Errorf("create independent content auditor: %w", err))
 	}
 	return instance, nil
+}
+
+func auditBatchBudget(workers int64) int {
+	return int(min(int64(16), max(int64(1), workers*2)))
+}
+
+func (e *engine) newAuditor(batchSize int) (*audit.Auditor, error) {
+	return audit.New(e.repository, audit.GuardedLocalFiles{Guard: e.guard}, e.client,
+		audit.Options{Admission: e.admission, BatchSize: batchSize, Monitor: e.monitor})
 }
 
 func (e *engine) validateObservation(ctx context.Context, expected state.Entry) error {
@@ -390,6 +399,13 @@ func (e *engine) serve(ctx context.Context) (commandResult, error) {
 	if err := ctx.Err(); err != nil {
 		return commandResult{}, err
 	}
+	// Continuous serving admits one file at a time; sync-once retains the
+	// worker-sized bounded batch created by openEngine.
+	serveAuditor, err := e.newAuditor(1)
+	if err != nil {
+		return commandResult{}, fmt.Errorf("create single-entry continuous auditor: %w", err)
+	}
+	e.auditor = serveAuditor
 	serveCtx, stopRuntime := context.WithCancel(ctx)
 	defer stopRuntime()
 	secretRefresh := func(context.Context) (string, string, error) {
@@ -426,6 +442,8 @@ func (e *engine) serve(ctx context.Context) (commandResult, error) {
 	if err != nil {
 		return commandResult{}, fmt.Errorf("start local status endpoint: %w", err)
 	}
+	// serve owns these workers: cancellation stops their loops, and this join
+	// completes before the session can close its repository and guarded volume.
 	var auditWorkers sync.WaitGroup
 	for _, kind := range []int{state.AuditLocal, state.AuditRemote} {
 		auditWorkers.Add(1)
@@ -527,28 +545,53 @@ func markStatusUnavailable(status *runtimeStatusStore, reason string) {
 func (e *engine) runAuditLoop(ctx context.Context, kind int, storageFailure func(error)) {
 	ticker := time.NewTicker(defaultPollInterval)
 	defer ticker.Stop()
+	e.runAuditLoopWithTicks(ctx, kind, storageFailure, ticker.C)
+}
+
+// runAuditLoopWithTicks owns no scheduler; production owns the minute ticker,
+// while tests supply deterministic ticks. The serve caller owns cancellation
+// and joining this worker.
+func (e *engine) runAuditLoopWithTicks(ctx context.Context, kind int, storageFailure func(error), ticks <-chan time.Time) {
 	for {
 		select {
 		case <-ctx.Done():
 			return
-		case <-ticker.C:
-		}
-		batchCtx, finish, allowed := e.auditGate.Begin(ctx, kind)
-		if !allowed {
-			continue
-		}
-		_, err := e.auditor.RunBatch(batchCtx, kind)
-		finish()
-		if err != nil && isServeStorageFailure(err) {
-			storageFailure(err)
-			return
-		}
-		if err != nil && ctx.Err() == nil && batchCtx.Err() == nil {
-			name := "local"
-			if kind == state.AuditRemote {
-				name = "remote"
+		case _, ok := <-ticks:
+			if !ok {
+				return
 			}
-			slog.Warn("independent content audit batch failed", "audit", name, "class", runtimeErrorClass(err))
+		}
+		budget := max(1, e.auditBudget)
+		for i := 0; i < budget; i++ {
+			if ctx.Err() != nil {
+				return
+			}
+			batchCtx, finish, allowed := e.auditGate.Begin(ctx, kind)
+			if !allowed {
+				break
+			}
+			result, err := e.auditor.RunBatch(batchCtx, kind)
+			finish()
+			if err != nil && isServeStorageFailure(err) {
+				storageFailure(err)
+				return
+			}
+			if err != nil {
+				if ctx.Err() == nil && batchCtx.Err() == nil {
+					name := "local"
+					if kind == state.AuditRemote {
+						name = "remote"
+					}
+					slog.Warn("independent content audit batch failed", "audit", name, "class", runtimeErrorClass(err))
+				}
+				break
+			}
+			if ctx.Err() != nil || result.Examined == 0 || result.CycleComplete {
+				if ctx.Err() != nil {
+					return
+				}
+				break
+			}
 		}
 	}
 }

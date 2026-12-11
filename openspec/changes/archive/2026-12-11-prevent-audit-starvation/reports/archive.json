@@ -1,0 +1,16 @@
+{
+  "change": "prevent-audit-starvation",
+  "decision": "ARCHIVED",
+  "checks_performed": [
+    "python3 scripts/openspec-gate.py check-archive prevent-audit-starvation: PASS before archive.",
+    "Inspected approved proposal, design, resources delta, tasks, phase reports, execution journal, task acceptance evidence, and captured validation logs.",
+    "Confirmed the apply report records all T01-T12 accepted and task-focused/final validations passing on source tree e836cdaaaf184420f83035175a1c4761c7f0a772bb17c44aa5f32e41f492b72f.",
+    "openspec instructions archive --change prevent-audit-starvation: completed; no lifecycle.before or lifecycle.completed actions were supplied.",
+    "openspec archive prevent-audit-starvation --yes: succeeded and merged the resources spec delta.",
+    "Verified the archived change directory, no active changes, the synchronized resources requirements, and the reconciled architecture component map."
+  ],
+  "limitations": [
+    "The opt-in real >4-GiB stream test is not claimed as acceptance evidence.",
+    "A strict validation invocation against the date-prefixed archived ID was unsupported by the CLI; archive success and permanent spec synchronization were verified directly."
+  ]
+}

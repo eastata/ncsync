@@ -29,6 +29,17 @@ It resumes, never resets budgets or clears a user pause. `status` shows progress
 Recover/attach any pending child from actual launch evidence and capture it only
 after known stopped; unknown identity/termination blocks another launch.
 
+If a fresh worker was mistakenly launched before its reservation, do not use
+normal attach or edit the journal. After it stops, inspect the native launch,
+assignment and source baseline, then use `recover-early` with `session_id` and
+`evidence` explaining the sequencing error and baseline. The helper verifies the
+parent launch and child assignment, records the actual packet alongside the
+reservation, and retains the attempt and all ordinary capture/review checks.
+Unknown or ambiguous evidence still blocks. Capture via `finish`; inspect any
+out-of-scope changes and reconcile separately before review. Tooling edits made
+during recovery also change the source tree and need explicit attribution and
+current checks; they are not worker changes merely because capture includes them.
+
 ## Size before launch
 
 One task means one coherent behavior, known interfaces, small relevant file set,

@@ -102,8 +102,17 @@ It is separate from two independent byte-checking cycles:
   bytes with stored digests.
 
 Detected missing/damaged local content or remote byte drift queues repair
-through the normal validated transfer path. Audits yield to useful
-synchronization work and resume from durable per-item cursors.
+through the normal validated transfer path. During `serve`, reconciliation
+pauses admission of another audit file; it does not cancel a file already
+admitted. That file can finish across routine polls, and audits continue on
+later ticks within their existing per-tick budget. In particular, an admitted
+remote audit may hold the only request/connection slot while reading a file,
+delaying reconciliation until that file completes. There is no guaranteed time
+bound for that delay. Shutdown and storage-session recovery still cancel and
+join audit workers.
+
+Audits resume from durable per-item cursors and yield to useful synchronization
+work at file boundaries.
 
 Encrypted/inaccessible content, missing digests, or failed reads can leave
 coverage incomplete. A successful reconciliation or `sync-once` does not mean

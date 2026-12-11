@@ -70,7 +70,9 @@ The value is always present in JSON: it is an integer or `null`.
 
 The age is historical, not a measure of remote replication lag, a prediction
 that files are stale, proof that the remote side is currently reachable, or a
-snapshot of remote state. A complete pass must finish cleanly and pass the
+snapshot of remote state. It is not an audit timer: the age may rise when no
+reconciliation pass completes, or remain low while passes continue completing.
+A complete pass must finish cleanly and pass the
 durable blocker gate before its success time is committed. **All durable work
 blocks qualification**, including
 future-due and excluded work, as do absence or deletion holds, unfinished
@@ -111,12 +113,12 @@ required. Later reliable status refreshes can also update that evidence.
 This session-boundary rule is distinct from ordinary temporary unavailability,
 which remains recoverable. See [troubleshooting]({{ '/usage/troubleshooting/' | relative_url }}#files-do-not-appear-or-progress-says-waiting).
 
-Choose alert thresholds against the deployment's expected polling interval and
-normal pass duration, allowing for planned outages and recovery. For example,
-an increasing age during an outage is expected; compare it with readiness,
-progress, `reconciliation_coverage`, and recent logs. Do not use this field as
-an audit-age threshold or as a replacement for the independent content-audit
-fields.
+Alert thresholds are operator policy: choose them against the deployment's
+expected polling interval and normal pass duration, allowing for planned
+outages and recovery. For example, an increasing age during an outage is
+expected; compare it with readiness, progress, `reconciliation_coverage`, and
+recent logs. Do not use this field as an audit-age threshold or as a replacement
+for the independent content-audit fields.
 
 ## Content audits
 
@@ -137,9 +139,11 @@ The following fields exist with **both** prefixes, `local_scrub` and
 
 Encrypted or inaccessible files, unusable digests, and failed reads/requests
 can prevent complete coverage. Audits yield to useful synchronization work;
-an idle-looking interval is not automatically a fault. Read
-[How synchronization works]({{ '/usage/behavior/' | relative_url }}#content-checks)
-for what each audit verifies.
+an idle-looking interval is not automatically a fault. Audit coverage describes
+the independent audit cycles, not reconciliation age or their scheduling
+delay. Read [How synchronization works]({{ '/usage/behavior/' | relative_url }}#content-checks)
+for what each audit verifies and how file-boundary admission can affect
+reconciliation.
 
 ## Worker activity
 

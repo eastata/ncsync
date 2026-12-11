@@ -1,0 +1,8 @@
+environment=host; invocation=go test -race ./cmd/ncsync -run '^TestAuditSchedulingRemote$' -count=1
+--- FAIL: TestAuditSchedulingRemote (5.00s)
+    audit_scheduling_remote_test.go:39: timed out waiting for remote body open
+FAIL
+FAIL	ncsync/cmd/ncsync	5.288s
+FAIL
+Error: exit status 1
+exit status 1

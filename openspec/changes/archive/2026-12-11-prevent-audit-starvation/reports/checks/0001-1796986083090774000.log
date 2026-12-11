@@ -1,0 +1,2 @@
+environment=host; invocation=go test -race ./cmd/ncsync -run '^TestAuditGate$' -count=1
+ok  	ncsync/cmd/ncsync	1.282s
