@@ -1,0 +1,41 @@
+{
+  "decision": "BLOCKED",
+  "reason": "T07 reached the bounded five-attempt ceiling and remains blocked. Its latest captured focused Linux race check fails because the test queries repository work after runContinuousSessions has checked-closed the engine. The helper prevents further attempts; implementation must stop and the decomposition/context must be revised and reviewed before another worker launch.",
+  "inputs": [
+    "Current APPROVED recover-publisher-and-observe-push change and execution journal",
+    "Current source tree and verified Docker/Linux test environment: Engine 27.5.1 linux/aarch64; golang:1.27.4 linux/arm64 image"
+  ],
+  "actions": [
+    "Accepted T01\u2013T06 and independent host tasks T15\u2013T17 after focused review/checks",
+    "Started T07 and captured its partial Linux fixture work",
+    "Reviewed T07 barrier and lifecycle assertions; retained three focused test failures as evidence",
+    "Stopped at the bounded task attempt ceiling; no further implementation launched"
+  ],
+  "outputs": [
+    "Partial application: nine tasks accepted; T07 blocked; T08\u2013T14 and T18 remain pending",
+    "T07 fixture source remains in scope; no changes discarded"
+  ],
+  "validations": [
+    {
+      "command": "go test -race ./cmd/ncsync -run 'TestPublisherRecoveryFixture$' -count=1",
+      "result": "FAIL; captured at reports/checks/0053-1796911652015478000.log on current T07 source after barrier waiter correction; repository work was queried after engine close"
+    },
+    {
+      "command": "go vet ./... and make lint",
+      "result": "PASS on earlier host tree; not rerun on current T07 source"
+    }
+  ],
+  "lifecycle_evidence": [],
+  "unresolved_issues": [
+    "T07 is blocked by the five-attempt ceiling; revise decomposition/context and obtain planning/review before continuing.",
+    "The latest T07 Linux fixture source has not passed its focused race check; move durable-work inspection before session close or capture it while engine remains open, then rerun under a revised approved task.",
+    "T08\u2013T14 Linux storage tasks and T18 documentation reconciliation/final validation are not complete."
+  ],
+  "change": "recover-publisher-and-observe-push",
+  "phase": "apply",
+  "session_id": "ses_da02c842bffe4luNvji99AobL4",
+  "agent": "openspec",
+  "model": "openai/gpt-6-luna-flex",
+  "plan_fingerprint": "ea45320a6a4930390c782d6d388bd4e486548fabf0f4fd829f536d4c468f11ab",
+  "next_phase": "blocked"
+}

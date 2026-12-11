@@ -1,0 +1,35 @@
+{
+  "decision": "READY_FOR_REVIEW",
+  "next_phase": "review",
+  "inputs": [
+    "planning artifacts",
+    "rejected review and current transfer implementation/assertions",
+    "execution status and retained T04 attempt history"
+  ],
+  "actions": [
+    "planned bounded T04 test-only acceptance repair before remaining implementation",
+    "included existing stream-integrity regression and explicit publication-success then close-error coverage",
+    "preserved checkboxes, execution journal, attempts and unrelated implementation",
+    "validated planning artifacts"
+  ],
+  "outputs": [
+    "revised design.md and tasks.md"
+  ],
+  "validations": [
+    {
+      "command": "openspec status --change recover-publisher-and-observe-push --json",
+      "result": "PASS"
+    },
+    {
+      "command": "openspec validate recover-publisher-and-observe-push --strict --no-interactive",
+      "result": "PASS"
+    }
+  ],
+  "unresolved_issues": [],
+  "change": "recover-publisher-and-observe-push",
+  "phase": "plan",
+  "session_id": "ses_d9f19f05affeJ5z5v727YL6Op3",
+  "agent": "openspec",
+  "model": "openai/gpt-6.1-sol-flex",
+  "plan_fingerprint": "c3a560d746f8778ecdcac726b16b3576d10b243d7c88e540ee7af680b488b5e6"
+}

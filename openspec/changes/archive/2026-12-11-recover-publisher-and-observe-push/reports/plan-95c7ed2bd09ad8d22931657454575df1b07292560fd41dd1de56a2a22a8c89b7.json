@@ -1,0 +1,36 @@
+{
+  "decision": "READY_FOR_REVIEW",
+  "next_phase": "review",
+  "inputs": [
+    "planning artifacts",
+    "rejected review R1",
+    "production resource admission, DAV response lifetime and reconciliation contracts"
+  ],
+  "actions": [
+    "revised T07/T09 and design for three production workers and two asserted effective data permits",
+    "distinguished actual active GETs, dispatched admission-waiting work and untouched durable queued jobs",
+    "preserved production admission and all unchecked tasks",
+    "validated revised planning artifacts"
+  ],
+  "outputs": [
+    "design.md",
+    "tasks.md"
+  ],
+  "validations": [
+    {
+      "command": "openspec status --change recover-publisher-and-observe-push --json",
+      "result": "PASS"
+    },
+    {
+      "command": "openspec validate recover-publisher-and-observe-push --strict --no-interactive",
+      "result": "PASS"
+    }
+  ],
+  "unresolved_issues": [],
+  "change": "recover-publisher-and-observe-push",
+  "phase": "plan",
+  "session_id": "ses_da032b0bbffeCWKyrR1R685PEX",
+  "agent": "openspec",
+  "model": "openai/gpt-6.1-sol-flex",
+  "plan_fingerprint": "ea45320a6a4930390c782d6d388bd4e486548fabf0f4fd829f536d4c468f11ab"
+}

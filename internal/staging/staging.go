@@ -323,7 +323,7 @@ func (m *Manager) ReclaimOrphans(ctx context.Context, cursor int64, cutoff time.
 	}
 	if removedInodes > 0 {
 		if err := m.storage.SyncDirectory(stagingDirectory); err != nil {
-			return position, false, removedBytes, removedInodes, fmt.Errorf("sync reclaimed staging namespace: %w", err)
+			return cursor, false, removedBytes, removedInodes, fmt.Errorf("sync reclaimed staging namespace: %w", err)
 		}
 	}
 	return position, false, removedBytes, removedInodes, nil
@@ -893,17 +893,20 @@ func (m *Manager) DiscardOwned(ctx context.Context, path string) error {
 	if !ok {
 		return fs.ErrNotExist
 	}
-	if !validArtifactName(checkpoint.ArtifactRef) {
+	if checkpoint.Path != path || !validArtifactName(checkpoint.ArtifactRef) {
 		return ErrArtifact
+	}
+	if m.activeArtifacts[checkpoint.ArtifactRef] > 0 {
+		return ErrArtifact
+	}
+	if err := m.checkpoints.DeleteCheckpoint(ctx, path, checkpoint.ArtifactRef); err != nil {
+		return fmt.Errorf("clear discarded staging checkpoint: %w", err)
 	}
 	if err := m.storage.Remove(checkpoint.ArtifactRef); err != nil && !errors.Is(err, fs.ErrNotExist) {
 		return fmt.Errorf("remove checkpoint-owned staging artifact: %w", err)
 	}
 	if err := m.storage.SyncDirectory(stagingDirectory); err != nil {
 		return fmt.Errorf("sync discarded staging artifact: %w", err)
-	}
-	if err := m.checkpoints.DeleteCheckpoint(ctx, path, checkpoint.ArtifactRef); err != nil {
-		return fmt.Errorf("clear discarded staging checkpoint: %w", err)
 	}
 	return nil
 }
@@ -920,7 +923,7 @@ func equalDigest(left, right []byte) bool {
 }
 
 // Discard removes only the artifact named by the current durable owner record.
-// The reference is deleted after unlink and directory sync; failures preserve it.
+// It releases that reference before unlink so failures leave a reclaimable orphan.
 func (a *Artifact) Discard(ctx context.Context) error {
 	a.mu.Lock()
 	if a.closed {
@@ -934,16 +937,21 @@ func (a *Artifact) Discard(ctx context.Context) error {
 		a.mu.Unlock()
 		return fmt.Errorf("verify staging ownership before discard: %w", err)
 	}
-	if !ok || checkpoint.ArtifactRef != a.name || !validArtifactName(checkpoint.ArtifactRef) {
+	if !ok || checkpoint.Path != a.owner.Path || checkpoint.ArtifactRef != a.name || !validArtifactName(checkpoint.ArtifactRef) {
 		a.mu.Unlock()
 		return ErrArtifact
 	}
-	a.closed = true
+	activeCount := a.manager.activeArtifacts[a.name]
+	if a.active && activeCount != 1 || !a.active && activeCount != 0 {
+		a.mu.Unlock()
+		return ErrArtifact
+	}
 	var closeErr error
 	if a.file != nil {
 		closeErr = a.file.Close()
 		a.file = nil
 	}
+	a.closed = true
 	reservation := a.reservation
 	a.reservation = nil
 	if a.active {
@@ -957,14 +965,14 @@ func (a *Artifact) Discard(ctx context.Context) error {
 	if closeErr != nil {
 		return fmt.Errorf("close staged artifact before discard: %w", closeErr)
 	}
-	if err := a.manager.storage.Remove(a.name); err != nil {
+	if err := a.manager.checkpoints.DeleteCheckpoint(ctx, a.owner.Path, a.name); err != nil {
+		return fmt.Errorf("clear staged artifact ownership before removal: %w", err)
+	}
+	if err := a.manager.storage.Remove(a.name); err != nil && !errors.Is(err, fs.ErrNotExist) {
 		return fmt.Errorf("remove owned staging artifact: %w", err)
 	}
 	if err := a.manager.storage.SyncDirectory(stagingDirectory); err != nil {
 		return fmt.Errorf("sync private staging removal: %w", err)
-	}
-	if err := a.manager.checkpoints.DeleteCheckpoint(ctx, a.owner.Path, a.name); err != nil {
-		return fmt.Errorf("clear staged artifact ownership after removal: %w", err)
 	}
 	return nil
 }

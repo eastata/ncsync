@@ -68,8 +68,8 @@ and tests and request specific missing facts rather than ingesting full history.
 The helper SHALL atomically record queued/running/needs-work/blocked/done tasks,
 one pending reservation at most, actual child identity, source identity, changes,
 checks and concise handoff evidence. It SHALL reserve before launch, attach the
-native child ID and retain attempts on resume. There SHALL be at most five turns
-per task and 60 per change, including follow-ups. Fresh workers SHALL remain
+native child ID and retain attempts on resume. There SHALL be at most six turns
+per task and 61 per change, including follow-ups. Fresh workers SHALL remain
 normal for independent tasks; a bounded same-child follow-up MAY be used for a
 small correction when cheaper than rebuilding context. Models SHALL NOT change
 silently or use an unverified unavailable ID.

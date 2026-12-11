@@ -1,0 +1,3 @@
+environment=host; invocation=go test -race ./internal/resource ./internal/push -run 'Test(AdmissionControlDataContention|PushConnectPermitDeadline|DiscoveryAdmissionBeforeTimeout|PushBandwidthParentContext)$' -count=1
+ok  	ncsync/internal/resource	1.126s
+ok  	ncsync/internal/push	1.625s

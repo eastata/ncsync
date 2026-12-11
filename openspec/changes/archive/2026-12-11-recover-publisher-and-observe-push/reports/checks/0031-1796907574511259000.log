@@ -1,0 +1,2 @@
+environment=host; invocation=go test -race ./internal/diagnostics -run 'Test(PushLoggingFields|PushComponentSuppression|LoggerBoundsOutputAndRedactsURLs)$' -count=1
+ok  	ncsync/internal/diagnostics	1.666s

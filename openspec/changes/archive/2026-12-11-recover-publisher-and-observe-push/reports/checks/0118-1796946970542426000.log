@@ -1,0 +1,7 @@
+environment=host; invocation=go test -race ./internal/publisher ./internal/state ./internal/staging ./internal/diagnostics ./internal/push ./internal/resource
+ok  	ncsync/internal/publisher	(cached)
+ok  	ncsync/internal/state	(cached)
+ok  	ncsync/internal/staging	(cached)
+ok  	ncsync/internal/diagnostics	(cached)
+ok  	ncsync/internal/push	(cached)
+ok  	ncsync/internal/resource	(cached)

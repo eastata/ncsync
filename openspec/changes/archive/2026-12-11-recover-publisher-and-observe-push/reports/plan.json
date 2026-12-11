@@ -1,0 +1,44 @@
+{
+  "decision": "READY_FOR_REVIEW",
+  "next_phase": "review",
+  "inputs": [
+    "planning artifacts",
+    "production recovery paths",
+    "selected test assertions",
+    "review history and execution evidence"
+  ],
+  "actions": [
+    "audited ten recovery boundaries",
+    "reopened T01 T04 T05 T06 T17 planning acceptance without resetting attempts",
+    "separated session status fencing from complete outcome retention",
+    "cross-checked finding ownership and proof limits",
+    "validated planning structure"
+  ],
+  "outputs": [
+    "proposal.md",
+    "design.md",
+    "tasks.md",
+    "specs/operations/spec.md",
+    "specs/storage/spec.md",
+    "recovery-audit.md"
+  ],
+  "validations": [
+    {
+      "command": "openspec validate recover-publisher-and-observe-push --strict --no-interactive",
+      "result": "PASS"
+    }
+  ],
+  "unresolved_issues": [],
+  "evidence_limits": [
+    "Structural validation is not semantic review approval or application correctness.",
+    "No application tests or implementation changes during planning.",
+    "Historical acceptance and captured checks do not establish revised contracts or final-tree completion.",
+    "Execution reconciliation and any worker launch require subsequent review and explicit apply."
+  ],
+  "change": "recover-publisher-and-observe-push",
+  "phase": "plan",
+  "session_id": "ses_d9ed6a589ffeLCb54l6O1fS4d2",
+  "agent": "openspec",
+  "model": "openai/gpt-6.1-sol-flex",
+  "plan_fingerprint": "5ab016f15b0ece8ab42c4f6bd3925091cf9cbc2c887bb8021fb422a2e51b9c4f"
+}

@@ -33,6 +33,8 @@ enumeration traverses the remote tree without that shortcut.
 
 Optional Nextcloud Client Push sends hints to request an ordinary pass. Hints
 can merge or disappear during outages; push does not replace polling.
+Authentication after a push reconnect also queues only an ordinary-sync hint:
+it does not restart or interrupt a transfer already in progress.
 
 Listings are checked for expected paths, depth, and scope. Malformed,
 truncated, duplicate, aliased, or out-of-scope responses cannot establish a
@@ -65,6 +67,29 @@ Only the journaled publisher changes mirror contents. Saved publication work
 is replayed during recovery before normal synchronization resumes. A failed
 download does not publish a partial replacement; saved work is retried and
 previously published content is preserved.
+
+### Recovering a blocked publication
+
+When a publication error requires replay, that engine stops accepting further
+publication work. `serve` stops dispatching the current pass, cancels and joins
+its workers, checked-closes the storage session, then reopens it and replays
+durable unfinished publication intents before synchronization resumes. It does
+not repeatedly transfer against the same blocked engine.
+
+If failure happened before a durable publication intent was created, the
+replacement session may safely download the file again. If an unfinished
+intent exists, recovery replays its retained staged bytes instead. A closed
+staging artifact or checkpoint may remain; its presence is not evidence that a
+transfer is active or complete. Staging-file modification time is not transfer
+creation or completion time: writes and resume-tail truncation can change it,
+and publication applies the remote modification time to the mirror destination
+before recording completion. See [status recovery semantics]({{ '/reference/status/' | relative_url }}#reconciliation-age)
+and [troubleshooting]({{ '/usage/troubleshooting/' | relative_url }}#files-do-not-appear-or-progress-says-waiting).
+
+Existing component/level warning suppression can make logs quiet. A quiet log
+does not establish a binary mismatch, a nil read, or that a retry did not
+occur; use status and the recovery behavior above rather than inferring those
+facts from missing warnings.
 
 ## Content checks
 

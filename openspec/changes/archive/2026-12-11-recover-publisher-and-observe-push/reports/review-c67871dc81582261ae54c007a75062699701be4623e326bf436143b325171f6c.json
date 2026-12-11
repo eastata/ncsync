@@ -1,0 +1,11 @@
+{
+  "decision": "REJECTED",
+  "reason": "HIGH: design.md decisions 1-2 and tasks.md T05/T06/T25 leave two existing correctness gaps outside all remaining implementation scopes. First, internal/reconcile/reconciler.go captures recoveryCause before RetryWork, then retains only firstFailure from drained results; if an ordinary item failed first and the recovery item RetryWork fails, its retry-write error is lost, contrary to design decision 1. The existing T05 tests cover earlier failure and retry-write failure separately, not together. Reconcile T05, repair recovery-result aggregation, and add a deterministic combined regression asserting both original errors and ErrBlocked. Second, cmd/ncsync/runtime.go openEngine joins failed-open cleanup close errors with replay errors without marking close failure, while runContinuousSessions retries any joined ErrBlocked at lines 119-134; thus failed close during startup replay does not prevent replacement. T06 tests only a close failure after serve, and T25 checks successful failed-open cleanup/reacquisition, not cleanup close failure. Replan a bounded production fix and regression distinguishing failed-open cleanup close failure, preserving both causes and proving no further open, while retaining attempt history and requirements.",
+  "change": "recover-publisher-and-observe-push",
+  "phase": "review",
+  "session_id": "ses_d9f163034ffeQYUORSKodMbVZQ",
+  "agent": "openspec",
+  "model": "openai/gpt-6.1-terra-flex",
+  "plan_fingerprint": "c3a560d746f8778ecdcac726b16b3576d10b243d7c88e540ee7af680b488b5e6",
+  "next_phase": "blocked"
+}

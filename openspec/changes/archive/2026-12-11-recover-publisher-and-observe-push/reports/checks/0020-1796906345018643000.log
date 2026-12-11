@@ -1,0 +1,9 @@
+environment=host; invocation=go test -race ./internal/reconcile -run 'TestReconcilePublisherRecovery$' -count=1
+--- FAIL: TestReconcilePublisherRecovery (0.00s)
+    --- FAIL: TestReconcilePublisherRecovery/cancels_and_drains_active_workers_while_retaining_earlier_errors (0.00s)
+        publication_recovery_test.go:175: work was dispatched after publisher recovery canceled the pass
+FAIL
+FAIL	ncsync/internal/reconcile	0.306s
+FAIL
+Error: exit status 1
+exit status 1

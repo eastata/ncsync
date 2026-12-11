@@ -1,0 +1,4 @@
+environment=host; invocation=go test -race ./internal/transfer ./internal/reconcile ./cmd/ncsync
+ok  	ncsync/internal/transfer	(cached)
+ok  	ncsync/internal/reconcile	(cached)
+ok  	ncsync/cmd/ncsync	1.842s

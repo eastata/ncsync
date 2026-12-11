@@ -1,0 +1,14 @@
+environment=host; invocation=make lint
+go run github.com/golangci/golangci-lint/v2/cmd/golangci-lint@v2.15.0 run ./...
+cmd/ncsync/publisher_handoff_test.go:131:9: Error return value is not checked (errcheck)
+			case <-schedulerDone:
+			     ^
+cmd/ncsync/publisher_handoff_test.go:319:9: Error return value is not checked (errcheck)
+			case <-done:
+			     ^
+2 issues:
+* errcheck: 2
+exit status 1
+Error: exit status 1
+exit status 1
+make: *** [lint] Error 1

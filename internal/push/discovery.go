@@ -64,7 +64,8 @@ func (e *transientError) RetryAfter() time.Duration { return e.retryDelay }
 func Discover(ctx context.Context, opts DiscoveryOptions) (endpoint *url.URL, resultErr error) {
 	defer func() {
 		if resultErr != nil {
-			slog.Debug("Nextcloud push endpoint discovery failed", "class", discoveryErrorClass(resultErr))
+			slog.Debug("Nextcloud push endpoint discovery failed",
+				"component", "push", "event", "failure", "class", discoveryErrorClass(resultErr))
 		}
 	}()
 
@@ -334,6 +335,8 @@ func effectivePort(u *url.URL) string {
 
 func discoveryErrorClass(err error) string {
 	switch {
+	case errors.Is(err, context.DeadlineExceeded):
+		return "timeout"
 	case errors.Is(err, ErrUnavailable):
 		return "unavailable"
 	case errors.Is(err, ErrAuthentication):
@@ -342,8 +345,6 @@ func discoveryErrorClass(err error) string {
 		return "malformed"
 	case errors.Is(err, ErrTransient):
 		return "transient"
-	case errors.Is(err, context.DeadlineExceeded):
-		return "timeout"
 	case errors.Is(err, context.Canceled):
 		return "canceled"
 	default:

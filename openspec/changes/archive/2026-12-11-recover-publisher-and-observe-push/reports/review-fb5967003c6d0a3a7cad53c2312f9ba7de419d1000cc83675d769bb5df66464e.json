@@ -1,0 +1,39 @@
+{
+  "decision": "APPROVED",
+  "next_phase": "apply",
+  "inputs": [
+    "proposal, design, tasks and storage/operations delta specifications",
+    "all permanent product specifications explicitly referenced by design.md",
+    "relevant publisher, repository, staging, transfer, reconciler, runtime, maintenance, push, diagnostics, DAV and resource implementation and tests",
+    "current READY_FOR_REVIEW report and previous rejected reviews"
+  ],
+  "actions": [
+    "self-reviewed plan and feasibility; this is not independent review",
+    "verified bounded 18-task decomposition, shared fixture contracts, dependencies and useful 24-step budgets",
+    "verified three-worker production admission provides two data permits and distinguishes active, dispatched and queued jobs",
+    "reviewed transactional intent/checkpoint protection, staging lifetime, cancellation/draining, checked-close and replay boundaries",
+    "verified explicit Linux maintenance wiring, package-local namespace-fault routes and seeded-state evidence limits",
+    "inspected existing regression assertions and focused filters; new named regressions remain implementation targets, not passing evidence",
+    "verified focused/final execution categories, Linux prerequisites, portable artifacts and final pinned-container documentation reconciliation"
+  ],
+  "outputs": [
+    "review"
+  ],
+  "validations": [
+    {
+      "command": "python3 scripts/openspec-gate.py check-review recover-publisher-and-observe-push",
+      "result": "PASS"
+    },
+    {
+      "command": "openspec validate recover-publisher-and-observe-push --strict --no-interactive",
+      "result": "PASS"
+    }
+  ],
+  "unresolved_issues": [],
+  "change": "recover-publisher-and-observe-push",
+  "phase": "review",
+  "session_id": "ses_da0306b69ffe4iZFCmltsp4do7",
+  "agent": "openspec",
+  "model": "openai/gpt-6.1-sol-flex",
+  "plan_fingerprint": "ea45320a6a4930390c782d6d388bd4e486548fabf0f4fd829f536d4c468f11ab"
+}

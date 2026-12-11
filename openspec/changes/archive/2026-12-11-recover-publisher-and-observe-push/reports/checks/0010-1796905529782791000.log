@@ -1,0 +1,2 @@
+environment=host; invocation=go test -race ./internal/staging -run 'Test(StagingProtectedDiscard|StagingDiscardOrdering|StagingCleanupNamespaceFailure|ReclaimAbandonedCheckpointsWaitsForActiveArtifactRelease|ReclaimOrphansPreservesCheckpointUnknownNameAndCancellation|StagingFilesystemFailures)$' -count=1
+ok  	ncsync/internal/staging	1.285s

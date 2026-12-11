@@ -7,6 +7,7 @@ import (
 
 	"ncsync/internal/dav"
 	"ncsync/internal/diagnostics"
+	"ncsync/internal/publisher"
 	"ncsync/internal/staging"
 	"ncsync/internal/volume"
 )
@@ -17,14 +18,16 @@ const (
 )
 
 type localFailureMatches struct {
-	session      bool
-	recovery     bool
-	identity     bool
-	capacity     bool
-	fileTooLarge bool
-	quota        bool
-	permission   bool
-	io           bool
+	session         bool
+	recovery        bool
+	publisher       bool
+	failedOpenClose bool
+	identity        bool
+	capacity        bool
+	fileTooLarge    bool
+	quota           bool
+	permission      bool
+	io              bool
 }
 
 // matchLocalFailures walks each error branch independently. Remote DAV wrappers
@@ -51,6 +54,11 @@ func matchLocalFailures(err error) localFailureMatches {
 		switch {
 		case sameError(current, errStorageSessionRecovery):
 			matches.recovery = true
+		case sameError(current, errFailedEngineOpenClose):
+			matches.failedOpenClose = true
+		case sameError(current, publisher.ErrBlocked), sameError(current, publisher.ErrNeedsReplay):
+			matches.recovery = true
+			matches.publisher = true
 		case sameError(current, volume.ErrIdentity), sameError(current, volume.ErrLocked):
 			matches.identity = true
 			matches.session = true
@@ -119,6 +127,9 @@ func isErrno(err error, target syscall.Errno) bool {
 // runtimeFailureDetail pairs finite local advice with redacted bounded context.
 func runtimeFailureDetail(err error) string {
 	matches := matchLocalFailures(err)
+	if matches.publisher {
+		return "publisher recovery required; durable publication will be replayed"
+	}
 	advice := "verify server reachability, dependency health, and service logs"
 	switch {
 	case matches.identity:

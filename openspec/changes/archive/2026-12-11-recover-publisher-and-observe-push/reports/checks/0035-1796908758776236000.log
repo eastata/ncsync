@@ -1,0 +1,10 @@
+environment=host; invocation=go test -race ./internal/push ./cmd/ncsync -run 'Test(PushProductionLoggingCycles|PushDeadlineClassification|SchedulerPushHints)$' -count=1
+--- FAIL: TestPushProductionLoggingCycles (0.02s)
+    --- FAIL: TestPushProductionLoggingCycles/discovery_and_failed_authentication_do_not_recover (0.01s)
+        listener_logging_test.go:323: missing expected push lifecycle records unavailable=true discoveryFailure=true authenticationFailure=false reconnect=true records=[]map[string]interface {}{map[string]interface {}{"component":"push", "event":"transition", "fields":map[string]interface {}{"class":"unavailable", "event":"transition", "retry_after":"1ms"}, "level":"info", "message":"push capability unavailable; retrying discovery", "time":"2026-12-10T13:19:17.3979Z"}, map[string]interface {}{"component":"push", "event":"failure", "fields":map[string]interface {}{"class":"transient", "event":"failure", "retry_after":"1ms"}, "level":"warn", "message":"push discovery failed", "time":"2026-12-10T13:19:17.399647Z"}, map[string]interface {}{"component":"push", "event":"transition", "fields":map[string]interface {}{"event":"transition", "retry_after":"1ms"}, "level":"info", "message":"reconnecting push listener", "time":"2026-12-10T13:19:17.401843Z"}}
+FAIL
+FAIL	ncsync/internal/push	0.319s
+ok  	ncsync/cmd/ncsync	1.278s
+FAIL
+Error: exit status 1
+exit status 1

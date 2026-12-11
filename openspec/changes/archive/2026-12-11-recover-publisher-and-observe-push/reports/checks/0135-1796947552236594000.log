@@ -1,0 +1,2 @@
+environment=host; invocation=go test -race ./internal/state -run 'TestPublicationCheckpointRelease$' -count=1
+ok  	ncsync/internal/state	1.346s

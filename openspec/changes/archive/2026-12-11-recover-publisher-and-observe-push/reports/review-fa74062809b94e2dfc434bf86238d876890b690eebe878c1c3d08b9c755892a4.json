@@ -1,0 +1,11 @@
+{
+  "decision": "REJECTED",
+  "reason": "HIGH: design.md decision 1 and tasks.md T29 fix scheduler and serve error handoffs but omit cmd/ncsync/reconciliation_success.go runServeReconciliationPass, which unconditionally refreshes idle/ready with context.WithoutCancel after the pass. Maintenance first marks status unavailable and cancels serveCtx; a recovering pass then can overwrite that status with ready before the scheduler returns. runtimeStatusStore.MarkUnavailable does not latch against Replace. T29 tests a direct Run callback rather than the production pass/status handoff, and T23 checks only after serve returns; no active task permits repair or proves readiness remains unavailable during the race. Replan a bounded production/status fix with deterministic in-flight and delayed-refresh assertions, while preserving error causes and intentional-stop policy. HIGH: tasks.md retains T01 as accepted and design.md claims injected before/after-intent and completion-boundary faults plus event ordering, but selected TestPublisherNamespaceBarriers records no CreateIntent/AdvanceIntent/rename/sync/CompleteIntent trace and only injects staging/destination directory sync failures; no selected publisher test injects failure immediately after intent commit before install or in the completion transaction. T24-T26 seed boundary states but do not test those returned failures or the required operation ordering. Reconcile T01 and dependent evidence and assign bounded tests for the promised failure boundaries and trace, preserving attempt limits and existing assertions.",
+  "change": "recover-publisher-and-observe-push",
+  "phase": "review",
+  "session_id": "ses_d9ee70a09ffeqsW9Jys5Yt6x0O",
+  "agent": "openspec",
+  "model": "openai/gpt-6.1-terra-flex",
+  "plan_fingerprint": "c7ee3734302bfdf8a5c1c6a85b7989ebbae09b7c778361024256689d6da16bc4",
+  "next_phase": "blocked"
+}

@@ -1,0 +1,3 @@
+environment=host; invocation=go test -race ./internal/push ./cmd/ncsync -run 'Test(PushProductionLoggingCycles|PushDeadlineClassification|SchedulerPushHints)$' -count=1
+ok  	ncsync/internal/push	1.243s
+ok  	ncsync/cmd/ncsync	1.170s

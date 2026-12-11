@@ -1,0 +1,34 @@
+{
+  "decision": "READY_FOR_REVIEW",
+  "next_phase": "review",
+  "inputs": [
+    "planning artifacts",
+    "T07 captured Linux failure and partial fixture",
+    "execution journal and relevant runtime and permanent requirements"
+  ],
+  "actions": [
+    "revised fixture repair and separated multi-file DAV prerequisite",
+    "preserved accepted work and bounded attempt history",
+    "validated planning artifacts"
+  ],
+  "outputs": [
+    "revised design and task contracts"
+  ],
+  "validations": [
+    {
+      "command": "openspec status --change recover-publisher-and-observe-push --json",
+      "result": "PASS"
+    },
+    {
+      "command": "openspec validate recover-publisher-and-observe-push --strict --no-interactive",
+      "result": "PASS"
+    }
+  ],
+  "unresolved_issues": [],
+  "change": "recover-publisher-and-observe-push",
+  "phase": "plan",
+  "session_id": "ses_d9f35af53ffejvPGMI90nJEnu4",
+  "agent": "openspec",
+  "model": "openai/gpt-6.1-terra-flex",
+  "plan_fingerprint": "efe9952b86595886d3436a1f9d3c248a9cf6e847e73be7ce74ba79c727382849"
+}

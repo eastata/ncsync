@@ -1,0 +1,14 @@
+environment=host; invocation=make lint
+go run github.com/golangci/golangci-lint/v2/cmd/golangci-lint@v2.15.0 run ./...
+internal/reconcile/reconciler.go:244:3: QF1006: could lift into loop condition (staticcheck)
+		if passCtx.Err() != nil {
+		^
+internal/reconcile/reconciler.go:274:4: SA4011: ineffective break statement. Did you mean to break out of the outer loop? (staticcheck)
+			break
+			^
+2 issues:
+* staticcheck: 2
+exit status 1
+Error: exit status 1
+exit status 1
+make: *** [lint] Error 1

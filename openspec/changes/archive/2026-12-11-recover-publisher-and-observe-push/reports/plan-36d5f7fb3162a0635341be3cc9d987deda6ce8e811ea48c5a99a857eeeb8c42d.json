@@ -1,0 +1,37 @@
+{
+  "decision": "READY_FOR_REVIEW",
+  "next_phase": "review",
+  "inputs": [
+    "existing proposal, design, task contracts and storage/operations deltas",
+    "rejected review R1/R2",
+    "declared permanent specifications and relevant implementation/tests"
+  ],
+  "actions": [
+    "split rejected integration packets into bounded T07-T14 tasks with named test-only fixture contracts",
+    "separated host recovery contracts from mandatory Linux maintenance wiring",
+    "assigned returned namespace-sync faults to exact publisher/staging package-local checks",
+    "verified 18 ordered unchecked task contracts and Linux command coverage",
+    "validated planning artifacts"
+  ],
+  "outputs": [
+    "design.md",
+    "tasks.md"
+  ],
+  "validations": [
+    {
+      "command": "openspec status --change recover-publisher-and-observe-push --json",
+      "result": "PASS"
+    },
+    {
+      "command": "openspec validate recover-publisher-and-observe-push --strict --no-interactive",
+      "result": "PASS"
+    }
+  ],
+  "unresolved_issues": [],
+  "change": "recover-publisher-and-observe-push",
+  "phase": "plan",
+  "session_id": "ses_da03bee56ffeHf9CgbdjC9Gbjq",
+  "agent": "openspec",
+  "model": "openai/gpt-6.1-sol-flex",
+  "plan_fingerprint": "4646f3d60f49e7c723e2ac77618917c3753f915375a3dbb5d5075f83063a9952"
+}

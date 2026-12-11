@@ -1,0 +1,2 @@
+environment=host; invocation=go test -race ./cmd/ncsync -run 'Test(PublisherMaintenanceCancellationHandoff|PublisherProbeCancellationHandoff|SchedulerReturnsStorageRecovery|SchedulerRetriesWithoutPush|PublisherSessionRecovery|PublisherRecoveryStatusFence)$' -count=1
+ok  	ncsync/cmd/ncsync	1.360s

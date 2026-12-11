@@ -1,0 +1,2 @@
+environment=host; invocation=go test -race ./internal/reconcile -run 'TestReconcilePublisherRecovery$' -count=1
+ok  	ncsync/internal/reconcile	1.284s

@@ -315,8 +315,24 @@ func TestTransferStreamIntegrity(t *testing.T) {
 					t.Errorf("Process error %v does not preserve injected failure %v", err, wantErr)
 				}
 			}
-			if publisher.calls != 0 || !body.closed {
+			if tc.closeErr != nil {
+				wantDigest := sha256.Sum256([]byte("hello"))
+				if publisher.calls != 1 || publisher.entry.RemoteSize != 5 ||
+					!bytes.Equal(publisher.entry.Digest, wantDigest[:]) {
+					t.Errorf("artifact close failure published %d times with entry size=%d digest=%x; want one complete verified hello entry",
+						publisher.calls, publisher.entry.RemoteSize, publisher.entry.Digest)
+				}
+				if stager.discards != 0 {
+					t.Errorf("published artifact was discarded %d times after close failure", stager.discards)
+				}
+			} else if publisher.calls != 0 {
+				t.Errorf("prepublication failure published %d times", publisher.calls)
+			}
+			if !body.closed {
 				t.Fatalf("failure published=%d response-closed=%t", publisher.calls, body.closed)
+			}
+			if stager.artifact.closeCalls != 1 {
+				t.Errorf("artifact close calls = %d, want exactly once", stager.artifact.closeCalls)
 			}
 			if tc.syncErr != nil && stager.artifact.syncCalls != 1 {
 				t.Fatalf("failed checkpoint was retried %d times", stager.artifact.syncCalls)

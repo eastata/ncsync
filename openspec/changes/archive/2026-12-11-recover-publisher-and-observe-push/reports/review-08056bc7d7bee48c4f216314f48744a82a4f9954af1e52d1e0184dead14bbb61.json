@@ -1,0 +1,36 @@
+{
+  "decision": "REJECTED",
+  "reason": "HIGH R1 \u2014 tasks.md T07 (lines 102-117) and T08 (lines 119-132) are oversized integration packets for the stated single 24-step turn / 13 implementation-step budget. T07 combines a new actual openEngine/serve fixture, live pre-intent recovery, concurrent body cancellation and checked-close ordering, plus separately seeded repeated Replay failures and payload accounting. Existing storage_linux_test.go and reconciliation_linux_test.go fixtures do not already exercise the full continuous engine lifecycle. T08 separately combines transactional cleanup retention, prepared/installed/completed replay, open-handle publication and a subprocess interruption harness. Split these independently testable scenarios into bounded tasks with named shared fixture interfaces, exact assertions/filters and realistic startup/build/verification allowances; retain the indivisible cancellation/ownership invariants and remain below 20 tasks. HIGH R2 \u2014 tasks.md T06 and T08 / design.md Tests and evidence boundaries do not establish an executable route for all promised failure assertions under their scope and no-new-seams constraints. T06 promises recovery-required maintenance cancellation and stopping compaction as host-unit evidence, but engine.reclaimer and engine.repository are concrete guarded components, maintenance.New requires a real guard, and non-Linux guard methods return ErrUnsupported. Injecting a sentinel into runOneShot or a fake continuousSession cannot prove runMaintenanceBatch skips Compact or the real background callback cancels the session. T08 also promises failed namespace-barrier assertions from cmd-level real-guard tests while the existing deterministic SyncDirectory fault fakes are package-private in publisher/staging; the referenced shared private intent/fault fixture interface is not defined. Assign concrete maintenance wiring assertions to an explicit Linux test task and map deterministic returned-barrier failures to package-local fake tests (or specify another supported existing route), with exact scope/dependencies/filters and honest seeded-state versus live-fault evidence boundaries. Do not weaken the recovery or durability requirements.",
+  "inputs": [
+    "proposal, design, tasks and both delta specifications",
+    "all permanent product dependencies declared in design.md",
+    "relevant publisher, state, staging, transfer, reconciliation, runtime, push, diagnostics, resource, maintenance implementation and tests"
+  ],
+  "actions": [
+    "self-reviewed plan, ownership/cancellation invariants, implementation feasibility and validation routes"
+  ],
+  "outputs": [
+    "review"
+  ],
+  "validations": [
+    {
+      "command": "python3 scripts/openspec-gate.py check-review recover-publisher-and-observe-push",
+      "result": "PASS"
+    },
+    {
+      "command": "openspec validate recover-publisher-and-observe-push --strict --no-interactive",
+      "result": "PASS"
+    }
+  ],
+  "unresolved_issues": [
+    "R1: oversized Linux integration tasks require decomposition",
+    "R2: maintenance and namespace-barrier assertions need explicit supported execution routes"
+  ],
+  "change": "recover-publisher-and-observe-push",
+  "phase": "review",
+  "session_id": "ses_da03dcdc7ffeZdh7tWUsTocY56",
+  "agent": "openspec",
+  "model": "openai/gpt-6.1-sol-flex",
+  "plan_fingerprint": "4eecf78c9b232bc6300ff2412b58ed4ee9c5dc034523bfac9b7dd8a6e49492cb",
+  "next_phase": "blocked"
+}

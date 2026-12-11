@@ -340,23 +340,26 @@ func (p *Publisher) DeleteOwned(ctx context.Context, path string) (retErr error)
 func (p *Publisher) Replay(ctx context.Context) error {
 	p.mu.Lock()
 	defer p.mu.Unlock()
-	p.blocked = nil
 	p.replayed = false
+	if err := ctx.Err(); err != nil {
+		return p.latchReplayError(fmt.Errorf("replay publication journal: %w", err))
+	}
 	for _, status := range []int{statePrepared, stateRetired, statePublished} {
 		cursor := state.IntentCursor{}
 		for {
+			if err := ctx.Err(); err != nil {
+				return p.latchReplayError(fmt.Errorf("replay publication journal: %w", err))
+			}
 			intents, err := p.repo.IntentsPage(ctx, status, cursor, intentPageSize)
 			if err != nil {
-				p.blocked = err
-				return fmt.Errorf("list publication recovery work: %w", err)
+				return p.latchReplayError(fmt.Errorf("list publication recovery work: %w", err))
 			}
 			if len(intents) == 0 {
 				break
 			}
 			for _, intent := range intents {
 				if err := p.applyIntent(ctx, intent); err != nil {
-					p.blocked = err
-					return fmt.Errorf("replay publication intent %q: %w", intent.ID, err)
+					return p.latchReplayError(fmt.Errorf("replay publication intent %q: %w", intent.ID, err))
 				}
 				cursor = state.IntentCursor{CreatedUnixNS: intent.CreatedUnixNS, ID: intent.ID, Valid: true}
 			}
@@ -365,6 +368,10 @@ func (p *Publisher) Replay(ctx context.Context) error {
 			}
 		}
 	}
+	if err := ctx.Err(); err != nil {
+		return p.latchReplayError(fmt.Errorf("replay publication journal: %w", err))
+	}
+	p.blocked = nil
 	p.replayed = true
 	return nil
 }
@@ -407,8 +414,7 @@ func (p *Publisher) ReclaimPublished(ctx context.Context, after state.IntentCurs
 			continue
 		}
 		if err := p.applyIntent(ctx, intent); err != nil {
-			p.blocked = err
-			return after, false, fmt.Errorf("reclaim completed publication artifact: %w", err)
+			return after, false, p.latchMutationError(fmt.Errorf("reclaim completed publication artifact: %w", err))
 		}
 		bytesUsed += bytes
 		inodesUsed += inodes
@@ -483,8 +489,23 @@ func (p *Publisher) checkReady() error {
 
 func (p *Publisher) pauseOnError(err *error) {
 	if *err != nil {
-		p.blocked = *err
+		*err = p.latchMutationError(*err)
 	}
+}
+
+func (p *Publisher) latchMutationError(err error) error {
+	if p.blocked == nil {
+		p.blocked = err
+	}
+	return errors.Join(ErrBlocked, p.blocked)
+}
+
+func (p *Publisher) latchReplayError(err error) error {
+	if p.blocked == nil {
+		p.blocked = err
+		return errors.Join(ErrBlocked, p.blocked)
+	}
+	return errors.Join(ErrBlocked, p.blocked, err)
 }
 
 type objectIdentity struct {
