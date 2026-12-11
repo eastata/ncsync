@@ -1,8 +1,0 @@
-environment=host; invocation=make workflow-test
-PYTHONDONTWRITEBYTECODE=1 python3 -m unittest scripts/test_openspec_gate.py scripts/test_workflow_paths.py
-.................................................................
-----------------------------------------------------------------------
-Ran 65 tests in 1.722s
-
-OK
-PYTHONDONTWRITEBYTECODE=1 python3 scripts/workflow_paths.py

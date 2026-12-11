@@ -1,4 +1,0 @@
-environment=host; invocation=go test -race ./cmd/ncsync ./internal/audit ./internal/resource
-ok  	ncsync/cmd/ncsync	(cached)
-ok  	ncsync/internal/audit	(cached)
-ok  	ncsync/internal/resource	(cached)
