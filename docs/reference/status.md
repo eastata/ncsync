@@ -5,168 +5,198 @@ permalink: /reference/status/
 section: reference
 ---
 
+<style>
+/* Keep long JSON field names readable in this page's four-column tables. */
+main table.status-table td:first-child code {
+  white-space: normal;
+  overflow-wrap: anywhere;
+}
+</style>
+
 # Status JSON
 
-Use `ncsync status` to read local operational state. See
-[Check progress]({{ '/usage/operations/' | relative_url }}#check-progress)
-for Docker and stopped-service commands.
+Use `ncsync status` to see what the service knows about synchronization and
+content checks. For the Docker command and stopped-service instructions, see
+[Check progress]({{ '/usage/operations/' | relative_url }}#check-progress).
+This page describes release **v0.1.2**.
 
-The response is bounded JSON, not a point-in-time view of Nextcloud. Exit `0`
-means the status query succeeded. It does not mean every file is current.
+A successful command means the status was read, not that every file is current.
+Status is not a live snapshot of Nextcloud. Check synchronization and the two
+content audits separately; they do different jobs.
 
-## Example
+The tables describe a **running service**. “Requires attention” does not always
+mean an emergency: startup, large files, and temporary outages can take time.
+Compare successive readings. On a narrow screen, scroll each table sideways to
+see all columns.
 
-This **illustrative subset** shows a live service with no pending
-synchronization work, while its independent byte checks are still pending:
+## Service availability
 
-```json
-{
-  "readiness": "ready",
-  "progress": "idle",
-  "retry_reason": "none",
-  "blocked_reason": "none",
-  "reconciliation_coverage": "current",
-  "sync_unconfirmed_seconds": 300,
-  "content_audit_coverage": "pending",
-  "local_scrub_coverage": "pending",
-  "remote_byte_audit_coverage": "pending",
-  "unresolved_durable_work": false,
-  "deletion_confirmations": 0,
-  "excluded_scopes": 0
-}
-```
-{: .no-copy }
+These fields describe the status reading and whether the local service can
+proceed. They do not guarantee that Nextcloud is reachable.
 
-Do not turn this into a single unconditional “healthy” indicator. Report process
-availability, synchronization progress, and content-audit coverage separately.
+| Field | Description | Healthy | Requires attention |
+| --- | --- | --- | --- |
+| `generated_at` | When the response was generated. Some underlying state may have been collected earlier. | A recent response. | An old response may be cached; check your monitoring system. |
+| `readiness` | Whether the local service can proceed. | `ready`: the local runtime can proceed. | `degraded` or `unavailable`: check reasons and logs. `unknown` can be normal during startup; investigate if it persists. |
+{: .status-table aria-label="Service availability fields" }
 
-## Runtime and synchronization
+## Normal synchronization and reconciliation
 
-| Field | Meaning |
-| --- | --- |
-| `generated_at` | Timestamp for the status snapshot. Compare with observation time when displaying cached information. |
-| `readiness` | Local ability to proceed: `ready`, `degraded`, `unavailable`, or `unknown`. Not a remote-credential or recovery test. A session whose recovery invalidated readiness remains unavailable with incomplete reconciliation coverage until a trustworthy replacement session is established; see [recovery behavior]({{ '/usage/behavior/' | relative_url }}#recovering-a-blocked-publication). |
-| `progress` | Current phase, such as `starting`, `working`, `idle`, or `waiting`. Offline inspection uses `not_running`. |
-| `retry_reason` | Finite failure category; `none` when no such reason is reported. |
-| `blocked_reason` | Bounded next-check hint, such as `verify_secret_file_and_server_account_permissions` or `verify_storage_access_capacity_and_mount_state`. |
-| `reconciliation_coverage` | `current` only when readiness is ready and there is no saved work, pending absence candidate, or excluded scope; otherwise `incomplete`. |
-| `sync_unconfirmed_seconds` | Nullable whole seconds since the last durably recorded successful reconciliation pass. `null` means the age is unknown, not zero. |
-| `unresolved_durable_work` | Whether saved synchronization work remains. |
-| `deletion_confirmations` | Count of files waiting for absence/deletion checks. Not deleted files, approvals, observation count, or hours remaining. |
-| `excluded_scopes` | Count of excluded work, including encrypted content that cannot be inspected. A nonzero count leaves synchronization coverage incomplete. |
+This finds remote changes and handles the resulting work to update the local
+mirror. The service checks for ordinary changes about once a minute and
+schedules a full-tree scan about every 24 hours. Optional push notifications
+can request extra checks. A scan observes changes over time, not at one instant.
 
-Blocked hints and failure categories do not contain arbitrary paths or server
-error text. Use recent logs and [Troubleshooting]({{ '/usage/troubleshooting/' | relative_url }})
-to narrow the cause. Do not reset state or delete content based on a count.
+| Field | Description | Healthy | Requires attention |
+| --- | --- | --- | --- |
+| `progress` | Phase of normal sync. An audit may run even when sync is idle. | `working` or `idle`. `starting` is normal during startup. | `waiting`: check reasons and logs, especially if it persists. `not_running`: check whether the service is supposed to be running. |
+| `retry_reason` | Broad category of a reported problem. | `none`: no problem is reported. | Other values, such as `authentication`, `storage_identity`, `storage_io`, `storage`, `canceled`, or `dependency_or_internal`: check the hint and logs. |
+| `blocked_reason` | A suggested next check, not a full diagnosis. | `none`: no blocker hint is reported. | Another value points to what to check, such as credentials, storage, or server reachability. Use logs for details. |
+| `reconciliation_coverage` | Whether the service is ready and knows of no saved sync work, deletion candidates, or excluded scopes. It does not mean every file has been byte-checked. | `current`: no such work or exclusions are reported. | `incomplete`: check readiness, saved work, deletion checks, and excluded scopes. It can be normal while work is underway. |
+| `unresolved_durable_work` | Whether saved synchronization work remains. | `false`: no saved work is reported. | `true`: work remains. Normal during syncing; investigate if it persists without progress. |
+| `sync_unconfirmed_seconds` | Seconds since the last recorded successful reconciliation pass. Not an audit timer or server-lag measurement. | A recent success, allowing for normal pass duration. | An unexpectedly increasing age, or `null` that persists. `null` means unknown, **not** zero. |
+{: .status-table aria-label="Synchronization fields" }
 
 ### Reconciliation age
 
-**Time without confirmed sync (age since last complete reconciliation)**,
-`sync_unconfirmed_seconds`, is calculated at response time from the durable
-completion timestamp. The live endpoint retains the timestamp as evidence and
-recomputes the age for every read; serving a response does not query the
-database or contact the server. Offline status reads the same durable evidence.
-The value is always present in JSON: it is an integer or `null`.
+`sync_unconfirmed_seconds` is historical; it does not prove that the server
+is reachable now. A successful pass must finish cleanly with no saved work or
+other durable blockers. Push notifications or audits alone do not update it.
 
-The age is historical, not a measure of remote replication lag, a prediction
-that files are stale, proof that the remote side is currently reachable, or a
-snapshot of remote state. It is not an audit timer: the age may rise when no
-reconciliation pass completes, or remain low while passes continue completing.
-A complete pass must finish cleanly and pass the
-durable blocker gate before its success time is committed. **All durable work
-blocks qualification**, including
-future-due and excluded work, as do absence or deletion holds, unfinished
-publication intents, and audit repairs. `reconciliation_coverage`,
-`unresolved_durable_work`, `deletion_confirmations`, and `excluded_scopes`
-remain separate current indicators. A later queued-work hint does not erase or
-replace the historical completion time. For example, a completion at 12:00 is
-300 seconds old at 12:05 and 3,600 seconds old at 13:00. Normal polling and
-push-triggered synchronization can both lead to a successful pass; neither an
-audit cycle nor a push event by itself updates this value. Local scrub and
-remote byte-audit coverage remain separate indicators.
+The value can be `null` before the first recorded success, when older state has
+no record, when status is unavailable, or when the local clock or stored
+timestamp is invalid. It can also briefly be `null` while a success is being
+saved. Clock changes can make the age jump. If a storage error prevents trusting
+the record, readiness can remain unavailable until a replacement storage
+session is established; see
+[recovery behavior]({{ '/usage/behavior/' | relative_url }}#recovering-a-blocked-publication).
 
-The value is `null` before any successful completion has been recorded
-(including when reading older state with no such history), when stored evidence
-is invalid, when status is unavailable, or when the local response clock is
-invalid or earlier than the recorded timestamp. A known completion at the
-current instant is `0`; positive fractional seconds round up to the next whole
-second. The timestamp and response use the local wall clock, so clock jumps can
-make the age jump, or temporarily become `null` if the clock moves behind the
-completion time. `null` must not be converted to zero or interpreted as a fresh
-success. When live status is unavailable it reports `null`; if offline
-inspection cannot read the repository, the status command can fail instead of
-returning JSON.
-
-During the serve process's durable completion write, the live endpoint
-temporarily reports `null`: until the write outcome is known, the cached
-timestamp is not trusted. If the write returns any error, status becomes
-unavailable with incomplete reconciliation coverage and remains so for that
-storage session.
-The write may have committed despite its error, so the process neither retries
-it nor restores the discarded timestamp; a later pass or successful same-session
-read is not sufficient evidence. Trust resumes only in a replacement session
-after the old session has been checked closed and identity, schema, recovery,
-and durable-read checks succeed. The initial reliable status read in that
-replacement session can repopulate the age from durable state as the prior,
-candidate, or unknown value; a new successful reconciliation record is not
-required. Later reliable status refreshes can also update that evidence.
-This session-boundary rule is distinct from ordinary temporary unavailability,
-which remains recoverable. See [troubleshooting]({{ '/usage/troubleshooting/' | relative_url }}#files-do-not-appear-or-progress-says-waiting).
-
-Alert thresholds are operator policy: choose them against the deployment's
-expected polling interval and normal pass duration, allowing for planned
-outages and recovery. For example, an increasing age during an outage is
-expected; compare it with readiness, progress, `reconciliation_coverage`, and
-recent logs. Do not use this field as an audit-age threshold or as a replacement
-for the independent content-audit fields.
+Choose alert thresholds that allow for normal pass duration, planned outages,
+and recovery. If the age keeps increasing unexpectedly, compare `readiness`,
+`progress`, and `reconciliation_coverage`, then check recent logs.
 
 ## Content audits
 
-`local_scrub_coverage` and `remote_byte_audit_coverage` track independent cycles.
-Both can be `pending`, `in_progress`, `incomplete`, `stale`, or `current`.
-`content_audit_coverage` combines them; it is current only when both are current
-and local readiness is ready.
+The local and remote audits independently read eligible file contents and
+compare them with saved digests. Each has a roughly **30-day target** after its
+last successful cycle. The service checks for audit work about once a minute
+and gives normal synchronization priority when admitting more audit work.
+Cycles can take longer because of file sizes or other activity; the interval
+is not a completion guarantee.
 
-The following fields exist with **both** prefixes, `local_scrub` and
-`remote_byte_audit`:
+An audit can pause between files. A file already being checked is normally
+allowed to finish, even across ordinary sync polls. A large remote file can
+also delay synchronization while it uses a shared connection. See
+[content checks]({{ '/usage/behavior/' | relative_url }}#content-checks).
 
-| Suffix | Meaning |
-| --- | --- |
-| `_last_complete_unix_nano` | Last complete-cycle time as Unix nanoseconds; zero means no recorded completion. |
-| `_cycle_entries` | Entries processed in the current cycle. |
-| `_cycle_missed` | Entries missed in the current cycle. |
-| `_last_missed` | Missed entries recorded for the last completed cycle. |
+### Local content audit
 
-Encrypted or inaccessible files, unusable digests, and failed reads/requests
-can prevent complete coverage. Audits yield to useful synchronization work;
-an idle-looking interval is not automatically a fault. Audit coverage describes
-the independent audit cycles, not reconciliation age or their scheduling
-delay. Read [How synchronization works]({{ '/usage/behavior/' | relative_url }}#content-checks)
-for what each audit verifies and how file-boundary admission can affect
-reconciliation.
+The local scrub reads eligible files in the mirror and compares them with
+their saved digests.
+
+| Field | Description | Healthy | Requires attention |
+| --- | --- | --- | --- |
+| `local_scrub_coverage` | State of the local audit. | `current`. `pending` or `in_progress` can be normal; see [coverage values](#audit-coverage-values). | `incomplete` or `stale`; also investigate `pending` or `in_progress` if it persists unexpectedly. |
+| `local_scrub_last_complete_unix_nano` | Time of the last successful local cycle, in Unix nanoseconds. | A completion within the target interval. | `0` means none recorded, which is normal before the first cycle. An old or future time warrants checking coverage and the clock. |
+| `local_scrub_cycle_entries` | Entries processed in the current local cycle; not a percentage. | A changing count during work, or `0` between cycles. | No change for unexpectedly long periods may warrant checking activity and logs. Large files take time. |
+| `local_scrub_cycle_missed` | Items missed or found mismatched in the current cycle. | `0`: none reported this cycle. | A nonzero count means some items need further checking or repair. |
+| `local_scrub_last_missed` | Items missed or found mismatched in the last finished cycle. | `0`, though this also appears before a cycle finishes. | A nonzero count means the last finished cycle missed items. |
+{: .status-table aria-label="Local content audit fields" }
+
+### Remote content audit
+
+The remote byte audit reads eligible files from Nextcloud and compares them
+with saved digests. It runs independently of the local audit.
+
+| Field | Description | Healthy | Requires attention |
+| --- | --- | --- | --- |
+| `remote_byte_audit_coverage` | State of the remote audit. | `current`. `pending` or `in_progress` can be normal; see [coverage values](#audit-coverage-values). | `incomplete` or `stale`; also investigate `pending` or `in_progress` if it persists unexpectedly. |
+| `remote_byte_audit_last_complete_unix_nano` | Time of the last successful remote cycle, in Unix nanoseconds. | A completion within the target interval. | `0` means none recorded, which is normal before the first cycle. An old or future time warrants checking coverage and the clock. |
+| `remote_byte_audit_cycle_entries` | Entries processed in the current remote cycle; not a percentage. | A changing count during work, or `0` between cycles. | No change for unexpectedly long periods may warrant checking activity and logs. Large files take time. |
+| `remote_byte_audit_cycle_missed` | Items missed or found mismatched in the current cycle. | `0`: none reported this cycle. | A nonzero count means some items need further checking or repair. |
+| `remote_byte_audit_last_missed` | Items missed or found mismatched in the last finished cycle. | `0`, though this also appears before a cycle finishes. | A nonzero count means the last finished cycle missed items. |
+{: .status-table aria-label="Remote content audit fields" }
+
+For both audits, entry counts are **not** bytes or percentages: they can
+include entries that do not require a file-content read. A count can stay
+unchanged while a large file is being read; it advances after the entry is
+processed. Counts reset when a cycle finishes. A cycle with missed items does
+not advance the last successful completion time, so the last missed count and
+last successful completion can refer to different cycles.
+
+Unix nanoseconds count billionths of a second since January 1, 1970 UTC. A
+date converter that accepts Unix nanoseconds can make the completion time
+easier to read.
+
+### Audit coverage values
+
+Both `local_scrub_coverage` and `remote_byte_audit_coverage` can report:
+
+- `current`: a successful cycle was recorded within the last 30 days, with
+  no known missed items.
+- `pending`: no successful cycle has been recorded yet. Normal before the
+  first cycle.
+- `in_progress`: a cycle is underway, with no missed items reported in the
+  current or last finished cycle. It can take time.
+- `stale`: the last successful cycle is more than 30 days old and no cycle is
+  currently reported in progress. It may be waiting for audit work to run.
+- `incomplete`: the current or last finished cycle has missed items, or an audit
+  timestamp is in the future. This can remain `incomplete` while another cycle
+  is running.
+
+Missed items can result from inaccessible or encrypted content, missing
+digests, failed reads, or content mismatches. Mismatches queue repair through
+normal sync. If missed counts or `incomplete` persist, check logs and
+[troubleshooting]({{ '/usage/troubleshooting/' | relative_url }}).
+Even a successful audit cannot prove the source is historically correct.
+
+### Combined content-audit status
+
+This summarizes both audits and local readiness.
+
+| Field | Description | Healthy | Requires attention |
+| --- | --- | --- | --- |
+| `content_audit_coverage` | Combined state of both content audits. | `current`: both audits are current and readiness is `ready`. | `pending`: both audits are pending; normal initially. `incomplete`: check individual audits and readiness. An audit in progress can make this incomplete without indicating a fault. |
+{: .status-table aria-label="Combined content audit field" }
+
+## Deletion and excluded-area safeguards
+
+These fields identify work that may need checks or areas that cannot be fully
+synced.
+
+| Field | Description | Healthy | Requires attention |
+| --- | --- | --- | --- |
+| `deletion_confirmations` | Possible remote deletions awaiting safety checks. Not a count of deleted files, approvals, or hours remaining. | `0`: no candidates are awaiting checks. | A nonzero count means checks are pending; this can be normal while safeguards run. Investigate if it persists unexpectedly. |
+| `excluded_scopes` | Excluded areas of work, such as encrypted or inaccessible content. | `0`: no exclusions are reported. | A nonzero count means some work is excluded and reconciliation coverage is incomplete. |
+{: .status-table aria-label="Deletion and excluded-area fields" }
+
+Local deletion is off by default and has additional safeguards when enabled;
+see [deletion safeguards]({{ '/usage/behavior/' | relative_url }}#deletion-safeguards).
+Do not delete files or reset state just because a count is nonzero.
 
 ## Worker activity
 
-Live `workers` entries describe the controller, scanner, transfer, publisher,
-auditor, and maintenance activity, with useful-progress timing.
+`workers` gives more detail about live service activity. A worker may be idle
+between tasks. The list contains entries with `name`, `state`, and
+`last_progress` fields:
 
-- `waiting_external` can mean a known network, rate-limit, storage, or backoff
-  wait—not a stuck worker.
-- `stalled` means a worker marked running has recorded no useful progress for
-  over two minutes. Compare with overall progress and logs before restarting.
+| Field | Description | Healthy | Requires attention |
+| --- | --- | --- | --- |
+| `workers` | List of worker activity signals. | A live service reports worker entries. | `null` in offline status is normal; if the service should be running, check its availability. |
+| `name` | Work type: `controller`, `scanner`, `transfer`, `publisher`, `auditor`, or `maintenance`. | The name identifies the worker; it is not a health value. | No action based on the name alone. |
+| `state` | Current worker state. | `running`, `not_started`, or `stopped` can be normal. `waiting_external` can be a normal network, storage, resource, or retry wait. | `stalled`: a running worker has recorded no useful progress for over two minutes. Compare later readings and logs; it is not proof of a fault. Investigate prolonged unexpected waits. |
+| `last_progress` | Time of the last recorded useful progress or worker state update. A zero timestamp means none has been recorded. | A time appropriate to the worker's activity. An idle worker need not update it. | An unexpectedly old time for active work warrants checking state and logs. |
+{: .status-table aria-label="Worker entry fields" }
 
-For exact worker fields and current status generation, see
-[diagnostics source](https://github.com/eastata/ncsync/tree/main/internal/diagnostics)
-and [runtime source](https://github.com/eastata/ncsync/blob/main/cmd/ncsync/runtime.go).
+## Offline status and monitoring
 
-## Integration and compatibility
+When live status cannot be read, the command may inspect saved state instead.
+In that case `progress` is `not_running` and `workers` is `null`. Offline
+`readiness: "ready"` means saved local state was readable; it does not verify a
+running service, network connection, or password. If saved state cannot be
+read, the command can fail instead of returning JSON.
 
-Use the CLI to read status; the local socket is private implementation detail.
-Internal Go structures are not a published SDK. No separately versioned status
-API or compatibility guarantee is documented here: pin and test your chosen
-image, tolerate additional JSON fields, and handle unknown values without
-showing a false all-clear.
-
-Offline status inspects saved state without synchronizing. `readiness: "ready"`
-in that response means stored local state could be inspected, not that a live
-service, network connection, or valid remote password was verified.
+Use the CLI rather than the private local socket. For monitoring integrations,
+pin and test the release you use, tolerate additional fields and unknown
+values, and do not treat unknown or `null` values as an all-clear. There is no
+separately versioned status API or documented compatibility guarantee.
