@@ -722,7 +722,11 @@ func TestPublisherRecoveryFixtureMultiFile(t *testing.T) {
 	readAndCheck(files[1])
 
 	releaseResponse := publisherFixtureGET(t, client, fixture.server.URL, davRoot, files[2])
-	defer releaseResponse.Body.Close()
+	defer func() {
+		if err := releaseResponse.Body.Close(); err != nil {
+			t.Errorf("close released response body: %v", err)
+		}
+	}()
 	awaitPublisherFixtureSignal(t, barriers, "payload-get:"+releasePath, "release barrier")
 	releaseRead := make(chan struct {
 		body []byte
@@ -753,7 +757,11 @@ func TestPublisherRecoveryFixtureMultiFile(t *testing.T) {
 	cancelCtx, cancelRequest := context.WithCancel(context.Background())
 	defer cancelRequest()
 	cancelResponse := publisherFixtureGETWithContext(t, cancelCtx, client, fixture.server.URL, davRoot, files[3])
-	defer cancelResponse.Body.Close()
+	defer func() {
+		if err := cancelResponse.Body.Close(); err != nil {
+			t.Errorf("close canceled response body: %v", err)
+		}
+	}()
 	awaitPublisherFixtureSignal(t, barriers, "payload-get:"+cancelPath, "cancellation barrier")
 	cancelRead := make(chan error, 1)
 	go func() {
