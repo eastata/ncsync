@@ -177,6 +177,22 @@ func (f *publisherRecoveryFixture) serveHTTP(w http.ResponseWriter, r *http.Requ
 		_, _ = fmt.Fprint(w, `</d:multistatus>`)
 		return
 	}
+	if r.Method == "PROPFIND" && strings.HasPrefix(r.URL.Path, davRoot+"/") {
+		file, found := f.fileAtPath(strings.TrimPrefix(r.URL.Path, davRoot+"/"))
+		if !found {
+			http.Error(w, "not found", http.StatusNotFound)
+			return
+		}
+		if !f.authorized(r) {
+			w.Header().Set("WWW-Authenticate", `Basic realm="fixture"`)
+			http.Error(w, "unauthorized", http.StatusUnauthorized)
+			return
+		}
+		w.Header().Set("Content-Type", "application/xml; charset=utf-8")
+		w.WriteHeader(http.StatusMultiStatus)
+		_, _ = fmt.Fprintf(w, `<d:multistatus xmlns:d="DAV:">%s</d:multistatus>`, publisherFixtureFileXML(r.URL.Path, file))
+		return
+	}
 	if r.Method == http.MethodGet {
 		file, found := f.fileAtPath(strings.TrimPrefix(r.URL.Path, davRoot+"/"))
 		if !strings.HasPrefix(r.URL.Path, davRoot+"/") || !found {

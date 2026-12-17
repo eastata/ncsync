@@ -876,6 +876,25 @@ func (r *Repository) AdvanceAuditProgress(ctx context.Context, kind int, cursor 
 	})
 }
 
+// ResolveAuditMisses records that retries have verified items which the last
+// finished pass could not. When none remain, that pass counts as complete as of
+// the time it finished, not the time of the retry.
+func (r *Repository) ResolveAuditMisses(ctx context.Context, kind int, passFinishedNS, remaining int64) error {
+	if kind != AuditLocal && kind != AuditRemote || passFinishedNS <= 0 || remaining < 0 {
+		return errors.New("content audit resolution is invalid")
+	}
+	return r.withTx(ctx, func(tx *sql.Tx) error {
+		result, err := tx.ExecContext(ctx, `UPDATE audit_progress SET last_missed=?,last_complete_ns=CASE WHEN ?=0 THEN cycle_started_ns ELSE last_complete_ns END WHERE kind=? AND cursor_valid=0 AND cycle_started_ns=? AND last_missed>?`, remaining, remaining, kind, passFinishedNS, remaining)
+		if err != nil {
+			return fmt.Errorf("resolve content-audit misses: %w", err)
+		}
+		if count, err := result.RowsAffected(); err != nil || count != 1 {
+			return errors.Join(errors.New("content-audit pass changed before its misses were resolved"), err)
+		}
+		return nil
+	})
+}
+
 // QueueAuditRepair leaves transfer ownership, source validation, staging and
 // publication to the normal content-work path.
 func (r *Repository) QueueAuditRepair(ctx context.Context, path string, dueNS int64) error {

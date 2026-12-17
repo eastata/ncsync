@@ -9,6 +9,7 @@ import (
 	"io"
 	"io/fs"
 	"os"
+	"slices"
 	"sort"
 	"syscall"
 	"testing"
@@ -25,6 +26,8 @@ type auditRepository struct {
 	advanced []string
 	missed   int64
 	repairs  []string
+	work     map[string]state.Work
+	absent   map[string]bool
 }
 
 func (r *auditRepository) EntriesPage(_ context.Context, after *string, limit int) ([]state.Entry, error) {
@@ -77,11 +80,55 @@ func (r *auditRepository) QueueAuditRepair(_ context.Context, path string, _ int
 	return nil
 }
 
+func (r *auditRepository) ResolveAuditMisses(_ context.Context, _ int, finished, remaining int64) error {
+	if r.progress.CursorValid || r.progress.CycleStarted != finished || r.progress.LastMissed <= remaining {
+		return errors.New("fixture pass changed")
+	}
+	r.progress.LastMissed = remaining
+	if remaining == 0 {
+		r.progress.LastComplete = finished
+	}
+	return nil
+}
+
+func (r *auditRepository) GetEntry(_ context.Context, path string) (state.Entry, bool, error) {
+	for _, entry := range r.entries {
+		if entry.Path == path {
+			return entry, true, nil
+		}
+	}
+	return state.Entry{}, false, nil
+}
+
+func (r *auditRepository) GetWork(_ context.Context, path string) (state.Work, bool, error) {
+	work, ok := r.work[path]
+	return work, ok, nil
+}
+
+func (r *auditRepository) GetAbsenceCandidate(_ context.Context, path string) (state.AbsenceCandidate, bool, error) {
+	return state.AbsenceCandidate{Path: path}, r.absent[path], nil
+}
+
+func (r *auditRepository) HasAuditRepair(_ context.Context, path string) (bool, error) {
+	return slices.Contains(r.repairs, path), nil
+}
+
+// ListTo reports every file as present and unchanged unless a test says otherwise.
+func (r *auditRemote) ListTo(_ context.Context, path string, _ int, visit func(dav.Entry) error) error {
+	if err, ok := r.listErrors[path]; ok {
+		return err
+	}
+	return visit(dav.Entry{Path: path, HTTPETag: r.etags[path]})
+}
+
 type auditRemote struct {
 	body      []byte
 	paths     []string
 	responses map[string]*dav.AuditResponse
 	err       error
+
+	etags      map[string]string
+	listErrors map[string]error
 }
 
 func (r *auditRemote) OpenAudit(_ context.Context, path string) (*dav.AuditResponse, error) {
@@ -247,6 +294,21 @@ func (r *failingAuditRepository) AdvanceAuditProgress(context.Context, int, stri
 }
 func (r *failingAuditRepository) QueueAuditRepair(context.Context, string, int64) error {
 	return r.err
+}
+func (r *failingAuditRepository) ResolveAuditMisses(context.Context, int, int64, int64) error {
+	return r.err
+}
+func (r *failingAuditRepository) GetEntry(context.Context, string) (state.Entry, bool, error) {
+	return state.Entry{}, false, r.err
+}
+func (r *failingAuditRepository) GetWork(context.Context, string) (state.Work, bool, error) {
+	return state.Work{}, false, r.err
+}
+func (r *failingAuditRepository) GetAbsenceCandidate(context.Context, string) (state.AbsenceCandidate, bool, error) {
+	return state.AbsenceCandidate{}, false, r.err
+}
+func (r *failingAuditRepository) HasAuditRepair(context.Context, string) (bool, error) {
+	return false, r.err
 }
 
 func TestAuditLargeFileEligibility(t *testing.T) {

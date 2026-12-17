@@ -17,11 +17,14 @@ func TestAuditOverlapFreshListing(t *testing.T) {
 	defer cancel()
 
 	if result.batch.Kind != state.AuditRemote || result.batch.Examined != 1 ||
-		result.batch.Missed != 1 || result.batch.RepairsQueued != 1 || result.batch.CycleComplete {
-		t.Fatalf("overlapping audit result = %+v, want one missed repair and incomplete cycle", result.batch)
+		result.batch.Missed != 0 || result.batch.RepairsQueued != 0 || result.batch.CycleComplete {
+		t.Fatalf("overlapping audit result = %+v, want the replaced file set aside: no miss, no repair", result.batch)
 	}
-	if !result.repairAfter {
-		t.Fatal("completed mismatching audit did not retain its repair marker")
+	// The audit re-checks an entry before queueing a repair, but a replacement can
+	// still land between that check and the queueing. Queue the repair directly to
+	// keep covering what a fresh listing does with a marker for a replaced owner.
+	if err := result.repository.QueueAuditRepair(ctx, result.path, time.Now().UnixNano()); err != nil {
+		t.Fatalf("queue repair for replaced owner: %v", err)
 	}
 	if hasRepair, err := result.repository.HasAuditRepair(ctx, result.path); err != nil || !hasRepair {
 		t.Fatalf("repair marker after completed audit = (%v, %v), want retained", hasRepair, err)

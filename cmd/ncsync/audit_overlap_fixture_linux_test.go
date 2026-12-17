@@ -137,6 +137,7 @@ func readAuditOverlapGuardedFile(t *testing.T, guard *volume.Guard, path string)
 }
 
 type auditOverlapRemote struct {
+	auditFollowUp
 	path    string
 	content []byte
 	opened  chan string

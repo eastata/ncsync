@@ -152,6 +152,7 @@ func equalAuditPaths(got, want []string) bool {
 }
 
 type auditLoopTestRepository struct {
+	noPendingAuditWork
 	entries       []state.Entry
 	progress      map[int]state.AuditProgress
 	progressCalls int
@@ -208,13 +209,18 @@ func (r *auditLoopTestRepository) AdvanceAuditProgress(
 	return nil
 }
 
+func (r *auditLoopTestRepository) GetEntry(_ context.Context, path string) (state.Entry, bool, error) {
+	entry, found := findAuditEntry(r.entries, path)
+	return entry, found, nil
+}
+
 func (*auditLoopTestRepository) QueueAuditRepair(context.Context, string, int64) error { return nil }
 
 type auditLoopTestLocalFiles struct{}
 
 func (auditLoopTestLocalFiles) OpenMirrorFile(string) (audit.LocalFile, error) { return nil, nil }
 
-type auditLoopTestRemote struct{}
+type auditLoopTestRemote struct{ auditFollowUp }
 
 func (auditLoopTestRemote) OpenAudit(context.Context, string) (*dav.AuditResponse, error) {
 	return nil, nil

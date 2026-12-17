@@ -105,6 +105,7 @@ func assertRemoteStillOpen(t *testing.T, remote *auditSchedulingControlledRemote
 }
 
 type auditSchedulingControlledRemote struct {
+	auditFollowUp
 	mu     sync.Mutex
 	bodies map[string]*auditSchedulingControlledBody
 	opens  []string

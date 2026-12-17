@@ -106,7 +106,8 @@ their saved digests.
 | `local_scrub_last_complete_unix_nano` | Time of the last successful local cycle, in Unix nanoseconds. | A completion within the target interval. | `0` means none recorded, which is normal before the first cycle. An old or future time warrants checking coverage and the clock. |
 | `local_scrub_cycle_entries` | Entries processed in the current local cycle; not a percentage. | A changing count during work, or `0` between cycles. | No change for unexpectedly long periods may warrant checking activity and logs. Large files take time. |
 | `local_scrub_cycle_missed` | Items missed or found mismatched in the current cycle. | `0`: none reported this cycle. | A nonzero count means some items need further checking or repair. |
-| `local_scrub_last_missed` | Items missed or found mismatched in the last finished cycle. | `0`, though this also appears before a cycle finishes. | A nonzero count means the last finished cycle missed items. |
+| `local_scrub_last_missed` | Items from the last finished cycle that are still unverified. It falls as retries verify them. | `0`, though this also appears before a cycle finishes. | A nonzero count means those items could not be verified yet. They are retried about hourly, and the log names each path and reason. |
+| `local_scrub_last_pass_unix_nano` | When the last full cycle finished, verified or not, in Unix nanoseconds. | A time within the target interval. | `0` means no cycle has finished yet. A recent time with a nonzero `local_scrub_last_missed` means the cycle ran and some items remain unverified. |
 {: .status-table aria-label="Local content audit fields" }
 
 ### Remote content audit (cycle target: ~30 days)
@@ -121,15 +122,20 @@ with saved digests. It runs independently of the local audit.
 | `remote_byte_audit_last_complete_unix_nano` | Time of the last successful remote cycle, in Unix nanoseconds. | A completion within the target interval. | `0` means none recorded, which is normal before the first cycle. An old or future time warrants checking coverage and the clock. |
 | `remote_byte_audit_cycle_entries` | Entries processed in the current remote cycle; not a percentage. | A changing count during work, or `0` between cycles. | No change for unexpectedly long periods may warrant checking activity and logs. Large files take time. |
 | `remote_byte_audit_cycle_missed` | Items missed or found mismatched in the current cycle. | `0`: none reported this cycle. | A nonzero count means some items need further checking or repair. |
-| `remote_byte_audit_last_missed` | Items missed or found mismatched in the last finished cycle. | `0`, though this also appears before a cycle finishes. | A nonzero count means the last finished cycle missed items. |
+| `remote_byte_audit_last_missed` | Items from the last finished cycle that are still unverified. It falls as retries verify them. | `0`, though this also appears before a cycle finishes. | A nonzero count means those items could not be verified yet. They are retried about hourly, and the log names each path and reason. |
+| `remote_byte_audit_last_pass_unix_nano` | When the last full cycle finished, verified or not, in Unix nanoseconds. | A time within the target interval. | `0` means no cycle has finished yet. A recent time with a nonzero `remote_byte_audit_last_missed` means the cycle ran and some items remain unverified. |
 {: .status-table aria-label="Remote content audit fields" }
 
 For both audits, entry counts are **not** bytes or percentages: they can
 include entries that do not require a file-content read. A count can stay
 unchanged while a large file is being read; it advances after the entry is
 processed. Counts reset when a cycle finishes. A cycle with missed items does
-not advance the last successful completion time, so the last missed count and
-last successful completion can refer to different cycles.
+not advance the last successful completion time until its unverified items are
+verified, so the last missed count and last successful completion can refer to
+different cycles. Files edited, renamed or deleted during a cycle are set aside
+rather than counted as missed. After a cycle with unverified items, only those
+items are read again, about hourly. That list is kept in memory, so after a
+restart, or if more than 256 items failed, the whole cycle repeats.
 
 Unix nanoseconds count billionths of a second since January 1, 1970 UTC. A
 date converter that accepts Unix nanoseconds can make the completion time

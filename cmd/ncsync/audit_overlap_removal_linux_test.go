@@ -7,7 +7,6 @@ import (
 	"context"
 	"errors"
 	"io/fs"
-	"strings"
 	"testing"
 	"time"
 
@@ -229,22 +228,23 @@ func TestAuditOverlapRemoval(t *testing.T) {
 	case <-ctx.Done():
 		t.Fatalf("timed out waiting for remote audit body close: %v", ctx.Err())
 	}
-	if run.err == nil || !strings.Contains(run.err.Error(),
-		"audit repair no longer refers to an owned accessible file") {
-		t.Fatalf("stale mismatching audit error = %v, want owned-accessible-file repair rejection", run.err)
+	if run.err != nil {
+		t.Fatalf("stale audit of a removed file failed: %v", run.err)
 	}
-	if run.result.Kind != state.AuditRemote || run.result.Examined != 0 ||
+	if run.result.Kind != state.AuditRemote || run.result.Examined != 1 ||
 		run.result.Missed != 0 || run.result.RepairsQueued != 0 || run.result.CycleComplete {
-		t.Fatalf("stale audit result = %+v, want no item advancement or repair", run.result)
+		t.Fatalf("stale audit result = %+v, want the removed file set aside: one item, no miss, no repair", run.result)
 	}
 
 	progressAfter, err := fixture.repo.GetAuditProgress(ctx, state.AuditRemote)
 	if err != nil {
 		t.Fatalf("read remote audit progress after stale audit: %v", err)
 	}
-	if progressAfter != progressBeforeRelease {
-		t.Fatalf("stale audit changed cursor or coverage: before release %+v, after %+v",
-			progressBeforeRelease, progressAfter)
+	wantProgress := progressBeforeRelease
+	wantProgress.Cursor, wantProgress.CycleSeen = path, progressBeforeRelease.CycleSeen+1
+	if progressAfter != wantProgress {
+		t.Fatalf("stale audit progress = %+v, want only the removed item passed over: %+v",
+			progressAfter, wantProgress)
 	}
 	repairAfter, err := fixture.repo.HasAuditRepair(ctx, path)
 	if err != nil || repairAfter != repairBeforeRelease {
