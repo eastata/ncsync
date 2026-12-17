@@ -9,7 +9,9 @@ import (
 	"fmt"
 	"io"
 	"io/fs"
+	"log/slog"
 	"os"
+	"sync"
 	"time"
 
 	"golang.org/x/sys/unix"
@@ -33,6 +35,11 @@ type Repository interface {
 	GetAuditProgress(context.Context, int) (state.AuditProgress, error)
 	AdvanceAuditProgress(context.Context, int, string, int64, int64, bool, int64) error
 	QueueAuditRepair(context.Context, string, int64) error
+	ResolveAuditMisses(context.Context, int, int64, int64) error
+	GetEntry(context.Context, string) (state.Entry, bool, error)
+	GetWork(context.Context, string) (state.Work, bool, error)
+	GetAbsenceCandidate(context.Context, string) (state.AbsenceCandidate, bool, error)
+	HasAuditRepair(context.Context, string) (bool, error)
 }
 
 // LocalFile is opened through the verified volume boundary.
@@ -48,6 +55,7 @@ type LocalFiles interface {
 
 type Remote interface {
 	OpenAudit(context.Context, string) (*dav.AuditResponse, error)
+	ListTo(context.Context, string, int, func(dav.Entry) error) error
 }
 
 type Options struct {
@@ -57,6 +65,7 @@ type Options struct {
 	Now        func() time.Time
 	TargetAge  time.Duration
 	RetryDelay time.Duration
+	Logger     *slog.Logger
 }
 
 type Auditor struct {
@@ -69,6 +78,10 @@ type Auditor struct {
 	now        func() time.Time
 	targetAge  time.Duration
 	retryDelay time.Duration
+	logger     *slog.Logger
+
+	mu         sync.Mutex
+	unverified map[int]map[string]time.Time // kind, path, earliest retry
 }
 
 type BatchResult struct {
@@ -98,7 +111,12 @@ func New(repository Repository, local LocalFiles, remote Remote, options Options
 	if options.RetryDelay <= 0 {
 		options.RetryDelay = failedRetryDelay
 	}
-	return &Auditor{repository: repository, local: local, remote: remote, admission: options.Admission,
+	if options.Logger == nil {
+		options.Logger = slog.Default()
+	}
+	return &Auditor{logger: options.Logger,
+		unverified: map[int]map[string]time.Time{state.AuditLocal: {}, state.AuditRemote: {}},
+		repository: repository, local: local, remote: remote, admission: options.Admission,
 		monitor: options.Monitor, batchSize: options.BatchSize, now: options.Now, targetAge: options.TargetAge, retryDelay: options.RetryDelay}, nil
 }
 
@@ -121,8 +139,11 @@ func (a *Auditor) RunBatch(ctx context.Context, kind int) (BatchResult, error) {
 	}
 	now := a.now()
 	nowNS := now.UnixNano()
-	if !progress.CursorValid && !auditDue(progress, now, a.targetAge, a.retryDelay) {
-		return result, nil
+	if !progress.CursorValid {
+		if !a.passDue(kind, progress, now) {
+			return a.retryUnverified(ctx, kind, progress, now)
+		}
+		a.forgetAll(kind)
 	}
 	var after *string
 	if progress.CursorValid {
@@ -154,42 +175,19 @@ func (a *Auditor) RunBatch(ctx context.Context, kind int) (BatchResult, error) {
 			}
 			continue
 		}
-		if entry.Encrypted || len(entry.Digest) != sha256.Size {
-			if err := a.advanceItem(ctx, kind, entry.Path, true); err != nil {
-				return result, err
-			}
-			result.Missed++
-			result.Examined++
-			if a.monitor != nil {
-				diagnostics.MarkProgress(ctx)
-			}
-			continue
-		}
-		releaseMemory, err := a.admission.Acquire(ctx, resource.Memory, bufferBytes)
+		failed, repair, err := a.check(ctx, kind, entry, nowNS)
 		if err != nil {
-			return result, fmt.Errorf("admit content audit buffer: %w", err)
-		}
-		mismatch, itemMissed, inspectErr := a.inspect(ctx, kind, entry)
-		releaseMemory()
-		if inspectErr != nil {
-			return result, inspectErr
-		}
-		if err := ctx.Err(); err != nil {
 			return result, err
 		}
-		if mismatch {
-			if err := a.repository.QueueAuditRepair(ctx, entry.Path, nowNS); err != nil {
-				return result, fmt.Errorf("queue normal validated repair for %q: %w", entry.Path, err)
-			}
-		}
-		if err := a.advanceItem(ctx, kind, entry.Path, itemMissed || mismatch); err != nil {
+		if err := a.advanceItem(ctx, kind, entry.Path, failed); err != nil {
 			return result, err
 		}
 		result.Examined++
-		if itemMissed || mismatch {
+		if failed {
+			a.remember(kind, entry.Path)
 			result.Missed++
 		}
-		if mismatch {
+		if repair {
 			result.RepairsQueued++
 		}
 		if a.monitor != nil {
@@ -223,79 +221,96 @@ func auditDue(progress state.AuditProgress, now time.Time, target, retry time.Du
 	return !now.Before(time.Unix(0, progress.LastComplete).Add(target))
 }
 
-func (a *Auditor) inspect(ctx context.Context, kind int, entry state.Entry) (mismatch, missed bool, retErr error) {
+func (a *Auditor) inspect(ctx context.Context, kind int, entry state.Entry) (finding, error) {
 	if kind == state.AuditLocal {
 		return a.inspectLocal(ctx, entry)
 	}
 	return a.inspectRemote(ctx, entry)
 }
 
-func (a *Auditor) inspectLocal(ctx context.Context, entry state.Entry) (mismatch, missed bool, retErr error) {
+func unreadable(step string, err error) finding {
+	if err == nil {
+		return finding{missed: true, reason: step}
+	}
+	return finding{missed: true, reason: step + ": " + diagnostics.SafeDetail(err.Error())}
+}
+
+func (a *Auditor) inspectLocal(ctx context.Context, entry state.Entry) (found finding, retErr error) {
 	releaseDescriptor, err := a.admission.Acquire(ctx, resource.Descriptor, 1)
 	if err != nil {
-		return false, false, fmt.Errorf("admit local scrub descriptor: %w", err)
+		return finding{}, fmt.Errorf("admit local scrub descriptor: %w", err)
 	}
 	file, err := a.local.OpenMirrorFile(entry.Path)
 	if err != nil {
 		releaseDescriptor()
 		if errors.Is(err, fs.ErrNotExist) {
-			return true, false, nil
+			return finding{mismatch: true, gone: true, reason: "local file is missing"}, nil
 		}
-		return false, true, nil
+		return unreadable("open local file", err), nil
 	}
 	defer func() {
 		if err := file.Close(); err != nil {
-			missed = true
+			failure := unreadable("close local file", err)
+			found.missed, found.reason = true, failure.reason
 		}
 		releaseDescriptor()
 	}()
 	before, err := file.Stat()
 	if err != nil || !before.Mode().IsRegular() || before.Size() < 0 {
-		return false, true, nil
+		return unreadable("not a readable regular file", err), nil
 	}
 	digest, size, err := hashReader(ctx, file, a.admission)
 	if err != nil {
 		if ctx.Err() != nil {
-			return false, false, ctx.Err()
+			return finding{}, ctx.Err()
 		}
-		return false, true, nil
+		return unreadable("read local file", err), nil
 	}
 	if ctx.Err() != nil {
-		return false, false, ctx.Err()
+		return finding{}, ctx.Err()
 	}
 	after, err := file.Stat()
 	if err != nil || before.Size() != after.Size() || !before.ModTime().Equal(after.ModTime()) || size != before.Size() {
-		return false, true, nil
+		return unreadable("local file changed while being read", err), nil
 	}
-	return subtle.ConstantTimeCompare(digest, entry.Digest) != 1, false, nil
+	if subtle.ConstantTimeCompare(digest, entry.Digest) != 1 {
+		return finding{mismatch: true, reason: "local bytes differ from the recorded digest"}, nil
+	}
+	return finding{}, nil
 }
 
-func (a *Auditor) inspectRemote(ctx context.Context, entry state.Entry) (bool, bool, error) {
+func (a *Auditor) inspectRemote(ctx context.Context, entry state.Entry) (finding, error) {
 	response, err := a.remote.OpenAudit(ctx, entry.Path)
 	if err != nil {
 		if ctx.Err() != nil {
-			return false, false, ctx.Err()
+			return finding{}, ctx.Err()
 		}
-		return false, true, nil
+		return unreadable("download", err), nil
 	}
 	if response == nil || response.Body == nil || response.StatusCode != 200 {
 		if response != nil && response.Body != nil {
 			_ = response.Body.Close()
 		}
-		return false, true, nil
+		return unreadable("download returned no usable response", nil), nil
 	}
 	digest, size, readErr := hashReader(ctx, response.Body, a.admission)
 	closeErr := response.Body.Close()
 	if ctx.Err() != nil {
-		return false, false, ctx.Err()
+		return finding{}, ctx.Err()
 	}
-	if readErr != nil || closeErr != nil || (response.ContentLength >= 0 && size != response.ContentLength) {
-		return false, true, nil
+	if readErr != nil || closeErr != nil {
+		return unreadable("read download", errors.Join(readErr, closeErr)), nil
+	}
+	if response.ContentLength >= 0 && size != response.ContentLength {
+		return unreadable(fmt.Sprintf("download has %d bytes, response declared %d", size, response.ContentLength), nil), nil
 	}
 	if entry.RemoteSizeKnown && size != entry.RemoteSize {
-		return true, true, nil
+		return finding{mismatch: true, missed: true, reason: fmt.Sprintf("server sent %d bytes, listing recorded %d", size, entry.RemoteSize)}, nil
 	}
-	return subtle.ConstantTimeCompare(digest, entry.Digest) != 1, false, nil
+	if subtle.ConstantTimeCompare(digest, entry.Digest) != 1 {
+		return finding{mismatch: true, reason: "server bytes differ from the recorded digest"}, nil
+	}
+	return finding{}, nil
 }
 
 func hashReader(ctx context.Context, reader io.Reader, admission *resource.Admission) ([]byte, int64, error) {

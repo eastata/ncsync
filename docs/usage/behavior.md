@@ -114,6 +114,18 @@ join audit workers.
 Audits resume from durable per-item cursors and yield to useful synchronization
 work at file boundaries.
 
+Files that change while a pass runs are normal. If an audit fails on a file
+that was edited, renamed or deleted after the audit read its entry, the file is
+set aside: it is not counted as missed and no repair is queued. The validated
+download that delivers new content verifies it, and the next pass checks it
+again. The remote audit confirms a change by asking the server about that one
+file. A failure the server does not explain still counts. Each failed or
+set-aside file is logged with its path and reason.
+
+After a pass with unverified items, only those items are read again, about
+hourly, instead of the whole mirror. The list is kept in memory, so after a
+restart, or if more than 256 items failed, the whole pass repeats.
+
 Encrypted/inaccessible content, missing digests, or failed reads can leave
 coverage incomplete. A successful reconciliation or `sync-once` does not mean
 either audit checked every byte. Even a matching digest cannot prove the

@@ -36,8 +36,8 @@ type auditOverlapReplacementRun struct {
 func TestAuditOverlapReplacement(t *testing.T) {
 	result := runAuditOverlapReplacement(t)
 	if result.batch.Kind != state.AuditRemote || result.batch.Examined != 1 ||
-		result.batch.Missed != 1 || result.batch.RepairsQueued != 1 || result.batch.CycleComplete {
-		t.Fatalf("overlapping audit result = %+v, want one missed repair and incomplete cycle", result.batch)
+		result.batch.Missed != 0 || result.batch.RepairsQueued != 0 || result.batch.CycleComplete {
+		t.Fatalf("overlapping audit result = %+v, want the replaced file set aside: no miss, no repair", result.batch)
 	}
 	if !result.entryAfter.Owned || result.entryAfter.RemoteID != result.replacementEntry.RemoteID ||
 		result.entryAfter.Validator != result.replacementEntry.Validator ||
@@ -49,28 +49,25 @@ func TestAuditOverlapReplacement(t *testing.T) {
 	if got := readAuditOverlapGuardedFile(t, result.guard, result.path); !bytes.Equal(got, result.replacementBytes) {
 		t.Fatalf("guarded mirror after stale audit = %q, want replacement bytes %q", got, result.replacementBytes)
 	}
-	if result.repairBefore || !result.repairAfter {
-		t.Fatalf("audit repair transition = (%v, %v), want (false, true)", result.repairBefore, result.repairAfter)
-	}
-	if result.workAfter.State != state.WorkDirectoryScan {
-		t.Fatalf("root work after audit repair = %+v, want fresh parent directory scan", result.workAfter)
+	if result.repairBefore || result.repairAfter {
+		t.Fatalf("audit repair transition = (%v, %v), want (false, false)", result.repairBefore, result.repairAfter)
 	}
 	if !result.workBeforeFound || result.workBefore.State != state.WorkDirectoryCheck ||
-		result.workAfter.State == result.workBefore.State {
-		t.Fatalf("parent work transition = (%+v, found=%v) -> (%+v), want directory check upgraded to fresh scan",
+		result.workAfter != result.workBefore {
+		t.Fatalf("parent work transition = (%+v, found=%v) -> (%+v), want the directory check left alone",
 			result.workBefore, result.workBeforeFound, result.workAfter)
 	}
 	if !result.progressAfter.CursorValid || result.progressAfter.Cursor != result.path ||
 		result.progressAfter.CycleSeen != result.progressBefore.CycleSeen+1 ||
-		result.progressAfter.CycleMissed != result.progressBefore.CycleMissed+1 ||
+		result.progressAfter.CycleMissed != result.progressBefore.CycleMissed ||
 		result.progressAfter.LastComplete != result.progressBefore.LastComplete ||
 		result.progressAfter.LastMissed != result.progressBefore.LastMissed {
-		t.Fatalf("remote audit progress after one missed selection = %+v, baseline %+v",
+		t.Fatalf("remote audit progress after one set-aside selection = %+v, baseline %+v",
 			result.progressAfter, result.progressBefore)
 	}
 	if result.progressAfter.CycleStarted == 0 || result.progressAfter.CycleSeen != 1 ||
-		result.progressAfter.CycleMissed != 1 {
-		t.Fatalf("remote audit cycle after overlapping selection = %+v, want one seen/missed item", result.progressAfter)
+		result.progressAfter.CycleMissed != 0 {
+		t.Fatalf("remote audit cycle after overlapping selection = %+v, want one seen and none missed", result.progressAfter)
 	}
 }
 

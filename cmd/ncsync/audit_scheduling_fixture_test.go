@@ -107,6 +107,7 @@ func (f *auditSchedulingFixture) close() {
 }
 
 type auditSchedulingRepository struct {
+	noPendingAuditWork
 	mu       sync.Mutex
 	entries  []state.Entry
 	progress map[int]state.AuditProgress
@@ -201,6 +202,13 @@ func (r *auditSchedulingRepository) AdvanceAuditProgress(
 	r.mu.Unlock()
 	r.advanced <- advance
 	return nil
+}
+
+func (r *auditSchedulingRepository) GetEntry(_ context.Context, path string) (state.Entry, bool, error) {
+	r.mu.Lock()
+	defer r.mu.Unlock()
+	entry, found := findAuditEntry(r.entries, path)
+	return entry, found, nil
 }
 
 func (r *auditSchedulingRepository) QueueAuditRepair(_ context.Context, path string, _ int64) error {
@@ -339,7 +347,7 @@ func (i auditSchedulingFileInfo) ModTime() time.Time { return i.modTime }
 func (auditSchedulingFileInfo) IsDir() bool          { return false }
 func (auditSchedulingFileInfo) Sys() any             { return nil }
 
-type auditSchedulingRemote struct{}
+type auditSchedulingRemote struct{ auditFollowUp }
 
 func (auditSchedulingRemote) OpenAudit(context.Context, string) (*dav.AuditResponse, error) {
 	return nil, errors.New("remote audit is outside this fixture")

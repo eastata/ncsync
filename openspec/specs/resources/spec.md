@@ -158,6 +158,58 @@ byte coverage.
 - **WHEN** a local or remote audit read returns EOF joined with an I/O error, including through wrappers and alongside all expected matching bytes
 - **THEN** only exact EOF is successful termination; the I/O cause remains identifiable and the item and completed cycle retain missed coverage without refreshing the last complete audit timestamp.
 
+### Requirement: Audits tolerate a changing mirror
+A full audit pass SHALL be able to complete while files are being created,
+edited, renamed and deleted in the ordinary way. A failed byte check SHALL NOT
+count as a missed item, and SHALL NOT queue a repair, when the file has changed
+or gone since the audit read its index entry. That is shown by a durable entry
+that was replaced or removed, a pending removal, or, for the remote audit, a
+fresh server query reporting the file missing (with the sync root still
+reachable) or reporting a different validator, or a content download already
+pending for it. New content is verified by the validated download that delivers
+it. A failure that cannot be explained this way SHALL count, including when the
+server query itself fails. Local scrub SHALL set aside only a replaced or
+removed entry, or a missing file whose removal is in progress, because server
+changes do not alter local bytes.
+
+After a finished pass with unverified items, the audit SHALL read again only
+those items, after the existing retry delay, while it holds all of them in
+memory. When none remain, the pass SHALL count as complete as of when it
+finished, not when the last retry succeeded. Durable state SHALL keep only the
+count of unverified items. After a restart, or when more than 256 items failed,
+the whole pass SHALL repeat after the retry delay, so coverage is never claimed
+without verification. A full pass SHALL still start when the last finished pass
+is older than the 30-day target.
+
+Every failed or set-aside file SHALL be logged with its path and reason at a
+level the logger does not collapse with repeated warnings. Status SHALL report
+when the last pass finished separately from the count of items still
+unverified, and SHALL NOT include paths.
+
+#### Scenario: File deleted or renamed during a pass
+- **WHEN** an indexed file is deleted or renamed on the server before reconciliation removes its entry, with or without deletion propagation enabled
+- **THEN** the pass completes without counting it, no repair is queued, and the log names the file as set aside.
+
+#### Scenario: File edited before reconciliation notices
+- **WHEN** server bytes differ from the recorded digest and the server reports a different validator, or content for the file is already pending download
+- **THEN** the file is set aside rather than counted as byte drift, and the validated download verifies the new content.
+
+#### Scenario: Bytes drift without a validator change
+- **WHEN** server or local bytes differ from the recorded digest and nothing shows the file changed
+- **THEN** the item counts as missed and normal repair is queued.
+
+#### Scenario: The server cannot confirm a change
+- **WHEN** a byte check fails and the follow-up server query fails, or reports the file missing while the sync root is unreachable
+- **THEN** the failure counts and no change is assumed.
+
+#### Scenario: Only unverified items are retried
+- **WHEN** a finished pass left items unverified, the retry delay has elapsed and the audit still holds all of them
+- **THEN** only those items are read again, each success reduces the unverified count, and the pass counts as complete as of when it finished once none remain.
+
+#### Scenario: Restart with unverified items
+- **WHEN** the service restarts or more than 256 items were unverified
+- **THEN** the whole pass repeats after the retry delay and coverage is not claimed in the meantime.
+
 ### Requirement: Continuous audits survive routine polls
 In continuous operation, routine reconciliation SHALL NOT restart an admitted
 file audit. Successful items SHALL retain durable progress. Shutdown and

@@ -735,6 +735,7 @@ func (e *engine) statusSnapshot(ctx context.Context, progress, readiness, reason
 		RetryReason:   reason, ReconciliationCoverage: coverage, ContentAuditCoverage: contentCoverage,
 		LocalScrubCoverage: localCoverage, LocalScrubLastCompleteNS: localAudit.LastComplete, LocalScrubCycleEntries: localAudit.CycleSeen,
 		LocalScrubCycleMissed: localAudit.CycleMissed, LocalScrubLastMissed: localAudit.LastMissed,
+		LocalScrubLastPassNS: auditLastPass(localAudit), RemoteByteAuditLastPassNS: auditLastPass(remoteAudit),
 		RemoteByteAuditCoverage: remoteCoverage, RemoteByteAuditLastCompleteNS: remoteAudit.LastComplete,
 		RemoteByteAuditCycleEntries: remoteAudit.CycleSeen, RemoteByteAuditCycleMissed: remoteAudit.CycleMissed,
 		RemoteByteAuditLastMissed: remoteAudit.LastMissed,
@@ -752,6 +753,15 @@ func (e *engine) auditProgress(ctx context.Context) (state.AuditProgress, state.
 		return state.AuditProgress{}, state.AuditProgress{}, err
 	}
 	return local, remote, nil
+}
+
+// auditLastPass is when the latest full pass finished, verified or not. During a
+// later pass the cycle start still holds that time. Zero means none has.
+func auditLastPass(progress state.AuditProgress) int64 {
+	if progress.LastComplete == 0 && progress.LastMissed == 0 {
+		return 0
+	}
+	return progress.CycleStarted
 }
 
 func auditCoverage(progress state.AuditProgress, now time.Time) string {
@@ -872,6 +882,8 @@ type statusSnapshot struct {
 	LocalScrubCycleEntries        int64                      `json:"local_scrub_cycle_entries"`
 	LocalScrubCycleMissed         int64                      `json:"local_scrub_cycle_missed"`
 	LocalScrubLastMissed          int64                      `json:"local_scrub_last_missed"`
+	LocalScrubLastPassNS          int64                      `json:"local_scrub_last_pass_unix_nano"`
+	RemoteByteAuditLastPassNS     int64                      `json:"remote_byte_audit_last_pass_unix_nano"`
 	RemoteByteAuditCoverage       string                     `json:"remote_byte_audit_coverage"`
 	RemoteByteAuditLastCompleteNS int64                      `json:"remote_byte_audit_last_complete_unix_nano"`
 	RemoteByteAuditCycleEntries   int64                      `json:"remote_byte_audit_cycle_entries"`
@@ -1111,6 +1123,7 @@ func readRuntimeStatus(ctx context.Context, generation config.Generation) (resul
 		ReconciliationCoverage: coverage, ContentAuditCoverage: combinedAuditCoverage(localCoverage, remoteCoverage),
 		LocalScrubCoverage: localCoverage, LocalScrubLastCompleteNS: localAudit.LastComplete,
 		LocalScrubCycleEntries: localAudit.CycleSeen, LocalScrubCycleMissed: localAudit.CycleMissed, LocalScrubLastMissed: localAudit.LastMissed,
+		LocalScrubLastPassNS: auditLastPass(localAudit), RemoteByteAuditLastPassNS: auditLastPass(remoteAudit),
 		RemoteByteAuditCoverage: remoteCoverage, RemoteByteAuditLastCompleteNS: remoteAudit.LastComplete,
 		RemoteByteAuditCycleEntries: remoteAudit.CycleSeen, RemoteByteAuditCycleMissed: remoteAudit.CycleMissed,
 		RemoteByteAuditLastMissed: remoteAudit.LastMissed,
