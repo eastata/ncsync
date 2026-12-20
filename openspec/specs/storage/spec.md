@@ -194,6 +194,10 @@ Publication handoff SHALL retain live staging protection until the publisher ret
 - **WHEN** state advancement or installation returns an error after the file intent was committed
 - **THEN** the first failure latches publication, retains the original cause and exact intent/checkpoint identity with its complete staged or installed recovery payload, and later mutations are refused until successful replay.
 
+#### Scenario: Directory removal or replacement is refused before any intent
+- **WHEN** a request to remove or replace a directory is refused because the directory still holds descendants, before any intent is created or filesystem change is made
+- **THEN** publication does not latch and needs no replay, the refusal is reported as retryable, and later publications and removals proceed.
+
 #### Scenario: Completion reports failure around its atomic effect
 - **WHEN** completion returns a failure before its transaction takes effect or after an uncertain but visible atomic commit
 - **THEN** publication remains recovery-required and preserves the original cause and legal recovery state: an unfinished outcome retains checkpoint ownership, while a committed outcome may have consumed it and retains complete installed bytes and a completed intent for idempotent cleanup; neither missing staged pathname nor consumed checkpoint alone authorizes destructive repair.

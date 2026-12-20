@@ -36,9 +36,18 @@ observations as proof of absence. Encrypted content SHALL NOT be decrypted by
 ncsync; already mirrored content in inaccessible scopes SHALL be retained and
 coverage SHALL remain incomplete.
 
+An unresolved observation SHALL hold back only removals that depend on it: items
+in or beneath that scope, and items beneath directories above it whose listing
+cannot be certified. It SHALL NOT hold back removals elsewhere, and excluded
+scopes SHALL NOT prevent a directory's own listing from being certified.
+
 #### Scenario: Remote scope is inaccessible
 - **WHEN** a listing fails or contains inaccessible encrypted content
 - **THEN** that observation does not authorize deletion and affected coverage is incomplete.
+
+#### Scenario: Unrelated scope is excluded
+- **WHEN** an encrypted folder exists elsewhere on the server and an owned file in another folder is removed
+- **THEN** the removal is confirmed and applied under the normal safeguards while the encrypted scope stays retained and reported as incomplete coverage.
 
 ### Requirement: Polling remains authoritative for eventual discovery
 Optional Client Push notifications SHALL accelerate discovery without replacing
@@ -55,9 +64,58 @@ observations at least ten minutes apart and a 24-hour grace period. Suspected
 bulk loss SHALL extend the hold to 72 hours and require a fresh full enumeration
 at expiry. Restart or wall-clock uncertainty SHALL reset elapsed-time proof.
 
+Absence evidence for an owned item SHALL come from complete observation of the
+directory that contains it and SHALL persist while that directory's identity is
+unchanged, however often its ancestors are observed. A directory missing from a
+complete listing, or listed as a non-directory, SHALL be absence evidence for
+everything beneath it. Evidence derived from an ancestor's listing SHALL be
+discarded when the directory reappears, and all evidence beneath a directory
+SHALL be discarded when it is recreated with a new identity. A confirmed removal
+SHALL be held back only by unresolved work for the item, beneath it, or for
+directories above it, and SHALL NOT be held back by unrelated work.
+
 #### Scenario: Deletion hold is still active
 - **WHEN** an owned item is absent but its deletion hold has not expired
 - **THEN** previously mirrored content is retained and the hold remains durable.
+
+#### Scenario: Removed file in an unchanged subdirectory
+- **WHEN** an owned file is removed from a subdirectory that is not otherwise changed and its ancestors are listed repeatedly
+- **THEN** the evidence from the subdirectory's own listings accumulates and, once every safeguard is met, the local copy is removed.
+
+#### Scenario: Directory reappears
+- **WHEN** a directory that was missing from its parent's listing is listed again
+- **THEN** evidence about its descendants that came only from the parent's listing is discarded and its own listing must establish fresh evidence.
+
+### Requirement: Eventual convergence
+When deletion is enabled and server-side changes stop, the mirror SHALL converge
+to a copy of the observable remote tree: every remote file and directory exists
+locally with current content, and every owned path that no longer exists remotely
+is removed after the confirmed-deletion safeguards. This SHALL hold for any
+sequence of legitimate remote changes in any order and at any depth, including
+changes made while a reconciliation pass is running: creating, modifying,
+deleting, recursively deleting, moving, renaming and recreating files and
+directories, and replacing a file by a directory or a directory by a file. The
+service SHALL retain content it does not own, a directory that existed locally
+before it was used, and content inside inaccessible scopes. Reconciliation SHALL
+NOT retry indefinitely work for a path that a complete listing shows no longer
+exists, and a refusal to remove or replace a directory that still holds content
+SHALL neither pause publication nor prevent other confirmed removals.
+
+#### Scenario: Directory replaced by a file
+- **WHEN** a directory holding owned files is replaced on the server by a file with the same name
+- **THEN** the old owned files are removed after the safeguards and the replacing file is then published.
+
+#### Scenario: File removed before it is downloaded
+- **WHEN** a file is listed and then deleted before its transfer completes
+- **THEN** its pending work is discarded once a complete listing no longer contains it and no coverage check waits on it.
+
+#### Scenario: Directory holds foreign content
+- **WHEN** a directory is removed on the server but still holds local content that ncsync did not publish
+- **THEN** the directory and that content remain, the confirmed removal stays pending and coverage is reported incomplete, and other removals proceed.
+
+#### Scenario: Directory existed before ncsync used it
+- **WHEN** the server removes a directory that already existed locally before ncsync adopted it
+- **THEN** the files ncsync published inside it are removed and the directory itself is retained.
 
 ### Requirement: Avoid redundant payload transfers (R5)
 With stable source metadata and healthy local content, unchanged reconciliation
@@ -115,3 +173,19 @@ An absence candidate is persisted evidence, not authorization to delete until
 the policy hold is satisfied. Local-only and unknown descendants are not
 recursively removed. See [integrations](../integrations/spec.md) for source
 observations and reduced content assurance.
+
+Eventual convergence and scoped confirmed deletion are implemented by
+`internal/state/repository.go` (evidence scope and persistence, discarding work
+for absent paths, directory-observation coverage checks and `HasBlockingWork`),
+`internal/reconcile/reconciler.go` (per-candidate deletion decisions) and
+`internal/publisher/publisher.go` (`ErrNotEmpty`). They are validated against an
+in-memory server model, not a live Nextcloud, by
+`cmd/ncsync/convergence_scenarios_linux_test.go` and
+`cmd/ncsync/convergence_random_linux_test.go`, with unit coverage in
+`internal/state/nested_absence_test.go`, `internal/state/vanished_work_test.go`,
+`internal/reconcile/deletion_scope_test.go` and
+`internal/publisher/not_empty_test.go`. Known limits: a directory the server
+persistently refuses to list keeps removals above it unconfirmed and can delay
+fresh full scans; a folder that existed locally before use is retained after the
+server removes it; and evidence restarts when a directory changes during its own
+check, so convergence needs a quiet period at least as long as the hold.
