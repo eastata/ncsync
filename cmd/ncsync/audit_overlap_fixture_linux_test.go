@@ -26,6 +26,7 @@ const auditOverlapDeadline = 20 * time.Second
 // auditOverlapLinuxFixture owns real guarded storage and the production staging
 // and publication path used by Linux audit-overlap regressions.
 type auditOverlapLinuxFixture struct {
+	root      string // allocation root; the published mirror is root/mirror
 	guard     *volume.Guard
 	repo      *state.Repository
 	stager    *staging.Manager
@@ -35,7 +36,7 @@ type auditOverlapLinuxFixture struct {
 
 func newAuditOverlapLinuxFixture(t *testing.T) *auditOverlapLinuxFixture {
 	t.Helper()
-	generation, _ := storageFixture(t)
+	generation, root := storageFixture(t)
 	guard, err := volume.Open(generation)
 	if err != nil {
 		t.Fatal(err)
@@ -73,7 +74,7 @@ func newAuditOverlapLinuxFixture(t *testing.T) *auditOverlapLinuxFixture {
 		t.Fatalf("replay initial audit-overlap publications: %v", err)
 	}
 	return &auditOverlapLinuxFixture{
-		guard: guard, repo: repo, stager: stager, publisher: published,
+		root: root, guard: guard, repo: repo, stager: stager, publisher: published,
 		admission: admission,
 	}
 }

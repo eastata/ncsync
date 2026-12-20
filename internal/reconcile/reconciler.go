@@ -43,6 +43,7 @@ type Repository interface {
 	RetryWork(context.Context, string, int, int64) error
 	DeferWork(context.Context, string, int, int64) error
 	HasWorkState(context.Context, int) (bool, error)
+	HasBlockingWork(context.Context, string) (bool, error)
 	ExcludeWork(context.Context, string, int) error
 	ConfigureAbsencePolicy(context.Context, bool, int64) error
 	ResetAbsenceAges(context.Context, int64) error
@@ -300,13 +301,19 @@ func (r *Reconciler) Run(ctx context.Context) error {
 	if queryFailure != nil {
 		return errors.Join(queryFailure, summarizeFailures(failureCount, firstFailure))
 	}
-	if hasWork, err := r.repository.HasWork(ctx); err != nil {
+	hasWork, err := r.repository.HasWork(ctx)
+	if err != nil {
 		recordFailure(fmt.Errorf("check reconciliation completion: %w", err))
-	} else if hasWork {
-		return errors.Join(summarizeFailures(failureCount, firstFailure), ErrIncomplete)
 	}
-	if err := r.applyConfirmedDeletions(ctx); err != nil {
-		return errors.Join(summarizeFailures(failureCount, firstFailure), err)
+	// Confirmed deletions are decided per candidate against the work that can
+	// affect that candidate, so unrelated unresolved work, such as an encrypted
+	// scope that is never processed, cannot keep a removed file forever.
+	deleteErr := r.applyConfirmedDeletions(ctx)
+	if deleteErr != nil && !errors.Is(deleteErr, ErrIncomplete) {
+		return errors.Join(summarizeFailures(failureCount, firstFailure), deleteErr)
+	}
+	if hasWork || deleteErr != nil {
+		return errors.Join(summarizeFailures(failureCount, firstFailure), ErrIncomplete)
 	}
 	return summarizeFailures(failureCount, firstFailure)
 }
@@ -542,11 +549,20 @@ func (r *Reconciler) handleClockDiscontinuity(ctx context.Context) error {
 	return nil
 }
 
+// applyConfirmedDeletions removes owned paths whose absence has been confirmed:
+// repeated independent observations, the hold, and a fresh enumeration that
+// started after the hold. Each removal is decided on its own. Only unresolved
+// work that can change what that candidate's observations mean holds it back,
+// never unrelated work elsewhere, and a directory the publisher refuses to
+// remove because it still holds content is skipped so the remaining candidates
+// are not starved. Held-back removals make the result ErrIncomplete.
 func (r *Reconciler) applyConfirmedDeletions(ctx context.Context) error {
 	if !r.deleteRemote {
 		return nil
 	}
-	var excludedPending bool
+	// incomplete records any confirmed removal that was not applied: inside an
+	// excluded scope, behind unresolved coverage, or refused by the publisher.
+	var incomplete bool
 	before := (*string)(nil)
 	for {
 		candidates, err := r.repository.AbsenceCandidatesPage(ctx, before, observationBatchSize)
@@ -554,7 +570,7 @@ func (r *Reconciler) applyConfirmedDeletions(ctx context.Context) error {
 			return fmt.Errorf("query confirmed absence candidates: %w", err)
 		}
 		if len(candidates) == 0 {
-			if excludedPending {
+			if incomplete {
 				return ErrIncomplete
 			}
 			return nil
@@ -586,7 +602,7 @@ func (r *Reconciler) applyConfirmedDeletions(ctx context.Context) error {
 				if err := r.repository.PutWork(ctx, state.Work{Path: workPath, Kind: workKind, State: workState, DueNS: r.now().Add(maximumCooldown).UnixNano()}); err != nil {
 					return fmt.Errorf("retain incomplete coverage for excluded path %q: %w", scope, err)
 				}
-				excludedPending = true
+				incomplete = true
 				continue
 			}
 			if !r.elapsedFor(candidate, candidateGrace(candidate)) || candidate.Observations < 2 || candidate.LastSeenNS-candidate.FirstSeenNS < int64(10*time.Minute) || r.now().UnixNano() < candidate.DeleteAfterNS {
@@ -609,9 +625,23 @@ func (r *Reconciler) applyConfirmedDeletions(ctx context.Context) error {
 			if r.publisher == nil {
 				continue
 			}
+			blocked, err := r.repository.HasBlockingWork(ctx, candidate.Path)
+			if err != nil {
+				return fmt.Errorf("check unresolved coverage for %q: %w", candidate.Path, err)
+			}
+			if blocked {
+				incomplete = true
+				continue
+			}
 			endWait := diagnostics.Waiting(ctx)
 			deleteErr := r.publisher.DeleteOwned(ctx, candidate.Path)
 			endWait()
+			if errors.Is(deleteErr, publisher.ErrNotEmpty) {
+				// The directory still holds content that is not yet retired or
+				// is not ours to remove. Other candidates must not be starved.
+				incomplete = true
+				continue
+			}
 			if deleteErr != nil {
 				return fmt.Errorf("publish confirmed removal of %q: %w", candidate.Path, deleteErr)
 			}
@@ -620,7 +650,7 @@ func (r *Reconciler) applyConfirmedDeletions(ctx context.Context) error {
 		last := candidates[len(candidates)-1].Path
 		before = &last
 		if len(candidates) < observationBatchSize {
-			if excludedPending {
+			if incomplete {
 				return ErrIncomplete
 			}
 			return nil

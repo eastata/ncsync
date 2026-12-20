@@ -40,7 +40,18 @@ const (
 var (
 	ErrNeedsReplay = errors.New("publisher requires initial journal replay before mutation")
 	ErrBlocked     = errors.New("publisher is paused until journal replay succeeds")
+	// ErrNotEmpty reports that deleting or replacing a directory was refused
+	// because it still holds descendants. The refusal precedes every journal
+	// write and filesystem change, so nothing is uncertain: it neither pauses
+	// the publisher nor requires replay, and the caller may simply try again
+	// once the descendants have been retired.
+	ErrNotEmpty = errors.New("directory still holds descendants")
 )
+
+type notEmptyError struct{ message string }
+
+func (e notEmptyError) Error() string      { return e.message }
+func (notEmptyError) Is(target error) bool { return target == ErrNotEmpty }
 
 type file interface {
 	Read([]byte) (int, error)
@@ -172,7 +183,7 @@ func (p *Publisher) PublishFile(ctx context.Context, entry state.Entry, artifact
 			return err
 		}
 		if !empty {
-			return errors.New("unknown or unretired descendants block file replacement")
+			return notEmptyError{"unknown or unretired descendants block file replacement"}
 		}
 	}
 	if adopt {
@@ -312,7 +323,7 @@ func (p *Publisher) DeleteOwned(ctx context.Context, path string) (retErr error)
 			return err
 		}
 		if !empty {
-			return errors.New("unknown or unretired descendants block directory deletion")
+			return notEmptyError{"unknown or unretired descendants block directory deletion"}
 		}
 	}
 	intent, err := p.newIntent(path, intentDelete, old, true, "", 0, 0, nil)
@@ -488,7 +499,7 @@ func (p *Publisher) checkReady() error {
 }
 
 func (p *Publisher) pauseOnError(err *error) {
-	if *err != nil {
+	if *err != nil && !errors.Is(*err, ErrNotEmpty) {
 		*err = p.latchMutationError(*err)
 	}
 }

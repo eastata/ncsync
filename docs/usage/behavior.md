@@ -147,24 +147,60 @@ failed observations cannot authorize deletion.
 Removal of local copies after remote deletion is **off by default**. To opt in,
 use [`policy.delete_remote`]({{ '/reference/configuration/' | relative_url }}#local-deletion-policy).
 Despite the setting's name, ncsync never deletes source files from Nextcloud.
+With the setting off, files removed on the server are kept locally on purpose.
+
+With the setting on, the goal is that once changes on the server stop, the
+local mirror becomes a copy of the server. That holds for every kind of
+server-side change, in any order and at any depth: deleting a file or a whole
+folder tree, moving or renaming a file or folder, recreating a folder, and
+replacing a folder with a file or a file with a folder. Each local copy that
+ncsync published and that no longer exists on the server is removed once the
+safeguards below are met. Removal takes the length of the hold, not a few
+minutes.
 
 For an owned local file to be removed:
 
 1. Two independent complete observations must find it absent, at least
-   **10 minutes apart**.
+   **10 minutes apart**. For a file in a subfolder, these are complete listings
+   of that subfolder; listing its parent folders again does not discard them
+   while the subfolder is unchanged.
 2. A **24-hour hold** must elapse, extended to **72 hours** for suspected bulk
    loss.
 3. A fresh full scan **started after the hold deadline** must complete and
    still find it absent. This applies to both ordinary and bulk holds.
 
 An incomplete or inaccessible listing cannot confirm absence. If content
-reappears, the absence evidence is cleared. Local-only unknown descendants
-are not recursively removed.
+reappears, the absence evidence is cleared. So is evidence about a folder that
+was missing from its parent's listing, or that was recreated as a new folder,
+once the folder is listed again.
+
+Only unresolved work that can affect a file holds back its removal: work for
+that file, below it, or for a folder above it. Unrelated work does not. For
+example, an encrypted folder elsewhere on the server, a file still being
+downloaded elsewhere, or a file that disappeared before it could be downloaded
+never keeps other removed files. When a folder is replaced by a file, the files
+ncsync published inside the old folder are removed first, after the same
+safeguards, and the replacing file is published once the folder is empty.
+
+What is never removed:
+
+- Content ncsync did not publish. Local-only unknown descendants are not
+  recursively removed. A folder that still holds such content stays, and its
+  confirmed removal remains pending, so `deletion_confirmations` stays above
+  `0` and reconciliation coverage stays incomplete. Other removals continue.
+- A folder that already existed locally before ncsync used it. Its presence
+  does not establish ownership. Files ncsync published inside it are removed,
+  but the empty folder remains.
+- Content inside encrypted or inaccessible scopes, which is retained while the
+  scope is excluded. If the server deletes such a scope, what ncsync published
+  there is removed like any other deleted content.
 
 Restarting resets elapsed-time/observation proof and schedules a fresh full
 scan. Significant wall-clock uncertainty also resets proof. Repeated
 short-lived `sync-once` processes can therefore prevent holds from maturing.
-Time passing alone never authorizes removal.
+Time passing alone never authorizes removal. A folder that the server keeps
+refusing to list also keeps removals above it unconfirmed, and can delay fresh
+full scans, until the server can list it again.
 
 `deletion_confirmations` counts pending absence candidates, not observations,
 approvals, deletions, or remaining hours. There is no exact deletion ETA.
