@@ -1092,6 +1092,17 @@ func (r *Repository) commitDirectoryScan(ctx context.Context, id, completedNS, n
 			ON CONFLICT(path) DO UPDATE SET kind=excluded.kind,remote_id=excluded.remote_id,validator=excluded.validator,remote_size=excluded.remote_size,remote_size_known=excluded.remote_size_known,remote_checksum=excluded.remote_checksum,encrypted=excluded.encrypted,modified_ns=excluded.modified_ns,observed_ns=excluded.observed_ns`, id); err != nil {
 			return fmt.Errorf("commit directory scan observations: %w", err)
 		}
+		// A complete listing is authoritative for which direct children exist.
+		// Work for a path that is no longer there, or that sits beneath a
+		// child that is no longer a directory, can never succeed and would
+		// otherwise be retried forever while keeping every ancestor's coverage
+		// check pending. Evidence of the absence is recorded separately.
+		scope, scopeArgs, direct, directArgs := childScopeSQL("work.path", prefix)
+		pruneArgs := append(append(append(scopeArgs, id), directArgs...), int(EntryDirectory))
+		if _, err := tx.ExecContext(ctx, `DELETE FROM work WHERE `+scope+` AND NOT EXISTS (
+			SELECT 1 FROM scan_observations o WHERE o.scan_id=? AND o.path=`+direct+` AND (o.path=work.path OR o.kind=?))`, pruneArgs...); err != nil {
+			return fmt.Errorf("discard work for paths absent from the complete listing: %w", err)
+		}
 		if err := markEncryptedDescendants(ctx, tx, id, nowNS); err != nil {
 			return err
 		}
@@ -1244,13 +1255,16 @@ func (r *Repository) CompleteDirectoryCheck(ctx context.Context, scanID, baselin
 			return errors.New("directory check self observation is not a directory")
 		}
 		changed = currentKind != baselineKind || currentID != baselineID || currentValidator != baselineValidator || currentSize != baselineSize || currentKnown != baselineKnown || currentChecksum != baselineChecksum || currentEncrypted != baselineEncrypted || currentModified != baselineModified
+		// Only unresolved directory observations make this check premature.
+		// File transfers and permanently excluded scopes never change what this
+		// directory's own listing proves, so they must not hold it back.
 		dirtyDescendants := false
 		var descendant int
 		var descendantErr error
 		if prefix == "" {
-			descendantErr = tx.QueryRowContext(ctx, `SELECT 1 FROM work WHERE path<>'' LIMIT 1`).Scan(&descendant)
+			descendantErr = tx.QueryRowContext(ctx, `SELECT 1 FROM work WHERE path<>'' AND state IN (?,?,?) LIMIT 1`, WorkDirectoryScan, WorkDirectoryCheck, WorkFullScan).Scan(&descendant)
 		} else {
-			descendantErr = tx.QueryRowContext(ctx, `SELECT 1 FROM work WHERE path>=? AND path<? LIMIT 1`, prefix+"/", prefix+"0").Scan(&descendant)
+			descendantErr = tx.QueryRowContext(ctx, `SELECT 1 FROM work WHERE path>=? AND path<? AND state IN (?,?,?) LIMIT 1`, prefix+"/", prefix+"0", WorkDirectoryScan, WorkDirectoryCheck, WorkFullScan).Scan(&descendant)
 		}
 		if descendantErr == nil {
 			dirtyDescendants = true
@@ -1349,30 +1363,40 @@ func recordAbsenceEvidence(ctx context.Context, tx *sql.Tx, scanID int64, prefix
 	}
 
 	// Any returned entry invalidates evidence for itself. A returned directory
-	// invalidates descendant candidates too; child listings must establish fresh
-	// evidence if some of those children are still absent.
+	// invalidates descendant candidates too, so child listings must establish
+	// fresh evidence if some of those children are still absent, with one
+	// exception: evidence produced by a listing of that directory (or of one
+	// beneath it) stays while the directory's identity is still the one its own
+	// latest complete scan recorded. That evidence is the directory's own
+	// complete observation, which this parent listing cannot contradict: a
+	// content change alters the etag and re-lists it, and changed directories,
+	// listing errors and excluded scopes invalidate their own evidence. Evidence
+	// created while an ancestor's listing omitted the directory, or under another
+	// identity (a recreated directory), is cleared. Compare against the
+	// directory's own scans, not entries, which this listing already overwrote.
 	if _, err := tx.ExecContext(ctx, `DELETE FROM absence_candidates WHERE path IN (SELECT path FROM scan_observations WHERE scan_id=?)`, scanID); err != nil {
 		return fmt.Errorf("clear reappeared absence candidates: %w", err)
 	}
 	if _, err := tx.ExecContext(ctx, `DELETE FROM absence_candidates WHERE EXISTS (
 		SELECT 1 FROM scan_observations o WHERE o.scan_id=? AND o.kind=? AND o.path<>?
-		AND absence_candidates.path>=o.path||'/' AND absence_candidates.path<o.path||'0')`, scanID, int(EntryDirectory), prefix); err != nil {
+		AND absence_candidates.path>=o.path||'/' AND absence_candidates.path<o.path||'0'
+		AND NOT (
+			EXISTS (SELECT 1 FROM scans s WHERE s.id=absence_candidates.scan_id
+				AND (s.prefix=o.path OR (s.prefix>=o.path||'/' AND s.prefix<o.path||'0')))
+			AND o.remote_id IS (SELECT so.remote_id FROM scans d JOIN scan_observations so ON so.scan_id=d.id AND so.path=o.path
+				WHERE d.prefix=o.path AND d.state=1 ORDER BY d.generation DESC LIMIT 1)))`, scanID, int(EntryDirectory), prefix); err != nil {
 		return fmt.Errorf("clear descendants of reappeared directories: %w", err)
 	}
 
-	scope := `e.path<>''`
-	scopeArgs := []any{}
-	directPath := `CASE WHEN instr(e.path,'/')=0 THEN e.path ELSE substr(e.path,1,instr(e.path,'/')-1) END`
-	if prefix != "" {
-		relative := `substr(e.path,length(?) + 2)`
-		scope = `e.path>=? AND e.path<?`
-		scopeArgs = []any{prefix + "/", prefix + "0"}
-		directPath = `CASE WHEN instr(` + relative + `,'/')=0 THEN e.path ELSE ?||'/'||substr(` + relative + `,1,instr(` + relative + `,'/')-1) END`
-	}
+	scope, scopeArgs, directPath, directArgs := childScopeSQL("e.path", prefix)
+	// A path beneath prefix is absent when the direct child of prefix that
+	// contains it is missing, or is present but is not a directory: a file has
+	// no descendants, so a directory replaced by a file leaves everything the
+	// old directory held without remote counterpart.
 	insert := `INSERT INTO absence_candidates(path,scan_id,first_seen_ns,last_seen_ns,observations,policy_generation,bulk_hold,delete_after_ns)
 		SELECT e.path,?,?,?,1,?,0,? FROM entries e
 		WHERE e.owned=1 AND ` + scope + ` AND NOT EXISTS (
-		SELECT 1 FROM scan_observations o WHERE o.scan_id=? AND o.path=` + directPath + `)
+		SELECT 1 FROM scan_observations o WHERE o.scan_id=? AND o.path=` + directPath + ` AND (o.path=e.path OR o.kind=?))
 		ON CONFLICT(path) DO UPDATE SET
 		scan_id=excluded.scan_id,
 		first_seen_ns=CASE WHEN excluded.last_seen_ns<absence_candidates.last_seen_ns THEN excluded.last_seen_ns ELSE absence_candidates.first_seen_ns END,
@@ -1384,9 +1408,8 @@ func recordAbsenceEvidence(ctx context.Context, tx *sql.Tx, scanID int64, prefix
 	args := []any{scanID, observedNS, observedNS, policyGeneration, addDurationSaturated(observedNS, normalAbsenceGrace)}
 	args = append(args, scopeArgs...)
 	args = append(args, scanID)
-	if prefix != "" {
-		args = append(args, prefix, prefix, prefix, prefix)
-	}
+	args = append(args, directArgs...)
+	args = append(args, int(EntryDirectory))
 	if _, err := tx.ExecContext(ctx, insert, args...); err != nil {
 		return fmt.Errorf("persist candidates from complete listing: %w", err)
 	}
@@ -1410,6 +1433,20 @@ func recordAbsenceEvidence(ctx context.Context, tx *sql.Tx, scanID int64, prefix
 		}
 	}
 	return nil
+}
+
+// childScopeSQL returns SQL restricting column to the strict descendants of
+// prefix, and an expression naming the direct child of prefix that contains
+// each such path, with the positional arguments each fragment needs.
+func childScopeSQL(column, prefix string) (scope string, scopeArgs []any, direct string, directArgs []any) {
+	if prefix == "" {
+		return column + `<>''`, nil,
+			`CASE WHEN instr(` + column + `,'/')=0 THEN ` + column + ` ELSE substr(` + column + `,1,instr(` + column + `,'/')-1) END`, nil
+	}
+	relative := `substr(` + column + `,length(?) + 2)`
+	return column + `>=? AND ` + column + `<?`, []any{prefix + "/", prefix + "0"},
+		`CASE WHEN instr(` + relative + `,'/')=0 THEN ` + column + ` ELSE ?||'/'||substr(` + relative + `,1,instr(` + relative + `,'/')-1) END`,
+		[]any{prefix, prefix, prefix, prefix}
 }
 
 func addDurationSaturated(timestamp int64, duration time.Duration) int64 {
@@ -1532,6 +1569,41 @@ func (r *Repository) DeferWork(ctx context.Context, path string, state int, dueN
 		}
 		return nil
 	})
+}
+
+// HasBlockingWork reports whether unresolved work could still change what a
+// complete observation of path means: any work at or beneath path, or a
+// directory scan, check, full scan or excluded scope at one of its ancestors,
+// the root included. File transfers elsewhere, and work in unrelated
+// directories, never block a decision about path.
+func (r *Repository) HasBlockingWork(ctx context.Context, path string) (bool, error) {
+	if err := validatePath(path); err != nil {
+		return false, err
+	}
+	ancestors := []any{}
+	for current := path; current != ""; {
+		if slash := strings.LastIndexByte(current, '/'); slash >= 0 {
+			current = current[:slash]
+		} else {
+			current = ""
+		}
+		ancestors = append(ancestors, current)
+	}
+	query := `SELECT 1 FROM work WHERE path=? OR (path>=? AND path<?)`
+	args := []any{path, path + "/", path + "0"}
+	if len(ancestors) > 0 {
+		query += ` OR (state<>? AND path IN (?` + strings.Repeat(",?", len(ancestors)-1) + `))`
+		args = append(append(args, WorkContent), ancestors...)
+	}
+	var exists int
+	err := r.db.QueryRowContext(ctx, query+` LIMIT 1`, args...).Scan(&exists)
+	if errors.Is(err, sql.ErrNoRows) {
+		return false, r.storage.drainErrors()
+	}
+	if err != nil {
+		return false, errors.Join(fmt.Errorf("check blocking work for %q: %w", path, err), r.storage.drainErrors())
+	}
+	return true, r.storage.drainErrors()
 }
 
 func (r *Repository) HasWork(ctx context.Context) (bool, error) {
