@@ -179,7 +179,7 @@ synced.
 
 | Field | Description | Healthy | Requires attention |
 | --- | --- | --- | --- |
-| `deletion_confirmations` | Possible remote deletions awaiting safety checks. Not a count of deleted files, approvals, or hours remaining. | `0`: no candidates are awaiting checks. | A nonzero count means checks are pending; this can be normal while safeguards run. Investigate if it persists unexpectedly. |
+| `deletion_confirmations` | Possible remote deletions awaiting safety checks. Not a count of deleted files, approvals, or hours remaining. | `0`: no candidates are awaiting checks. | A nonzero count means checks are pending; this can be normal while safeguards run. It also stays nonzero for a removal that is held back because the folder still holds content ncsync did not publish. Investigate if it persists unexpectedly. |
 | `excluded_scopes` | Excluded areas of work, such as encrypted or inaccessible content. | `0`: no exclusions are reported. | A nonzero count means some work is excluded and reconciliation coverage is incomplete. |
 {: .status-table aria-label="Deletion and excluded-area fields" }
 
