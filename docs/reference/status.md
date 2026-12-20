@@ -18,7 +18,6 @@ main table.status-table td:first-child code {
 Use `ncsync status` to see what the service knows about synchronization and
 content checks. For the Docker command and stopped-service instructions, see
 [Check progress]({{ '/usage/operations/' | relative_url }}#check-progress).
-This page describes release **v0.1.2**.
 
 A successful command means the status was read, not that every file is current.
 Status is not a live snapshot of Nextcloud. Check synchronization and the two
