@@ -234,7 +234,7 @@ func TestReconciliationSuccessStore(t *testing.T) {
 			{"work", `INSERT INTO work(path,kind,state,due_ns,priority,generation,attempts) VALUES('now',1,1,0,0,0,0)`, true},
 			{"future work", `INSERT INTO work(path,kind,state,due_ns,priority,generation,attempts) VALUES('future',1,1,9223372036854775807,0,0,0)`, true},
 			{"excluded work", `INSERT INTO work(path,kind,state,due_ns,priority,generation,attempts) VALUES('excluded',1,5,9223372036854775807,0,0,0)`, true},
-			{"absence candidate bulk hold", `INSERT INTO absence_candidates(path,scan_id,first_seen_ns,last_seen_ns,observations,policy_generation,bulk_hold,delete_after_ns) VALUES('held',1,1,2,1,7,1,3)`, true},
+			{"absence candidate bulk hold", `INSERT INTO absence_candidates(path,scan_id,first_seen_ns,last_seen_ns,observations,policy_generation,bulk_hold,delete_after_ns) VALUES('held',1,1,2,1,7,1,3)`, false},
 			{"audit repair", `INSERT INTO audit_repairs(path,detected_ns) VALUES('repair',1)`, true},
 			{"intent prepared", `INSERT INTO intents(id,version,kind,path,state,old_identity,old_digest,new_identity,new_digest,created_ns) VALUES('one',1,1,'one',1,'',X'','',X'',1)`, true},
 			{"intent installed", `INSERT INTO intents(id,version,kind,path,state,old_identity,old_digest,new_identity,new_digest,created_ns) VALUES('two',1,1,'two',2,'',X'','',X'',1)`, true},
