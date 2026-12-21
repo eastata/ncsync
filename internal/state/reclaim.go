@@ -138,3 +138,78 @@ func (r *Repository) ReclaimAbandonedScanPage(ctx context.Context, cutoffNS int6
 	}
 	return result, completed, nil
 }
+
+// supersededScansQuery selects completed scans that no longer describe current
+// state. A scan is kept while it is any of the following:
+//   - the latest complete listing of a directory that still has an entry;
+//   - the baseline of a pending directory check, or the listing just before
+//     that baseline, against which the check compares directory identity;
+//   - the evidence behind a pending deletion.
+//
+// The row with the highest ID is kept so that scan IDs are not reused.
+const supersededScansQuery = `SELECT s.id FROM scans s
+	WHERE s.state=1 AND s.id<(SELECT MAX(id) FROM scans)
+	AND NOT EXISTS(SELECT 1 FROM absence_candidates a WHERE a.scan_id=s.id)
+	AND NOT EXISTS(SELECT 1 FROM work w WHERE w.path=s.prefix AND w.state=? AND w.generation=s.id)
+	AND (
+		EXISTS(SELECT 1 FROM scans n WHERE n.prefix=s.prefix AND n.state=1 AND n.generation>s.generation
+			AND NOT EXISTS(SELECT 1 FROM work w JOIN scans b ON b.id=w.generation
+				WHERE w.path=s.prefix AND w.state=? AND b.generation>s.generation AND b.generation<=n.generation))
+		OR (s.prefix<>'' AND NOT EXISTS(SELECT 1 FROM entries e WHERE e.path=s.prefix AND e.kind=?))
+	)
+	ORDER BY s.id LIMIT ?`
+
+// ReclaimSupersededScans deletes superseded completed scans, oldest first, in
+// one transaction. It stops after maxScans scans, or once rowTarget
+// observations are gone; a scan is always removed whole, so no partially
+// deleted listing is ever visible. done reports that none were left over.
+func (r *Repository) ReclaimSupersededScans(ctx context.Context, maxScans, rowTarget int) (removed int, done bool, retErr error) {
+	if maxScans < 1 || maxScans > maxSupersededScans || rowTarget < 1 {
+		return 0, false, fmt.Errorf("superseded-scan batch must contain between 1 and %d scans and a positive row target", maxSupersededScans)
+	}
+	if err := r.ensureOpen(); err != nil {
+		return 0, false, err
+	}
+	err := r.withTx(ctx, func(tx *sql.Tx) error {
+		rows, err := tx.QueryContext(ctx, supersededScansQuery, WorkDirectoryCheck, WorkDirectoryCheck, EntryDirectory, maxScans)
+		if err != nil {
+			return fmt.Errorf("select superseded scans: %w", err)
+		}
+		ids := make([]int64, 0, maxScans)
+		for rows.Next() {
+			var id int64
+			if err := rows.Scan(&id); err != nil {
+				return errors.Join(fmt.Errorf("read superseded scan ID: %w", err), rows.Close())
+			}
+			ids = append(ids, id)
+		}
+		if err := errors.Join(rows.Err(), rows.Close()); err != nil {
+			return fmt.Errorf("finish superseded scan selection: %w", err)
+		}
+		var observations int64
+		for _, id := range ids {
+			if observations >= int64(rowTarget) {
+				break
+			}
+			result, err := tx.ExecContext(ctx, `DELETE FROM scan_observations WHERE scan_id=?`, id)
+			if err != nil {
+				return fmt.Errorf("remove superseded observations: %w", err)
+			}
+			count, err := result.RowsAffected()
+			if err != nil {
+				return fmt.Errorf("count removed observations: %w", err)
+			}
+			observations += count
+			if _, err := tx.ExecContext(ctx, `DELETE FROM scans WHERE id=? AND state=1`, id); err != nil {
+				return fmt.Errorf("remove superseded scan: %w", err)
+			}
+			removed++
+		}
+		done = removed == len(ids) && len(ids) < maxScans
+		return nil
+	})
+	if err != nil {
+		return 0, false, err
+	}
+	return removed, done, nil
+}

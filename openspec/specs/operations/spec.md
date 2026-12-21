@@ -122,7 +122,14 @@ Only an error-free reconciliation with no unresolved durable work, overdue
 removals that cannot be applied, excluded scopes, unfinished publication intents, or queued audit repairs
 SHALL refresh the success timestamp. Completion eligibility and persistence
 SHALL share a consistent local state boundary. Probes, scheduler idleness,
-push connectivity, and audit completion alone SHALL NOT refresh it.
+push connectivity, and audit completion alone SHALL NOT refresh it. A removal
+still inside its hold is policy rather than unfinished work: it SHALL NOT block
+the timestamp, readiness or progress, while status still counts it and reports
+reconciliation coverage incomplete.
+
+#### Scenario: Removal inside its hold
+- **WHEN** a pass completes with a pending removal whose hold has not elapsed and no other blocker
+- **THEN** the success timestamp is refreshed and `deletion_confirmations` stays above zero.
 
 #### Scenario: Incomplete pass
 - **WHEN** a pass fails, returns incomplete, or any completion blocker remains, including future-due work

@@ -22,6 +22,7 @@ const (
 	repositoryApplicationID = 0x4e435359 // "NCSY"
 	defaultCacheKiB         = 4096
 	maxPageSize             = 256
+	maxSupersededScans      = 4096
 )
 
 // Reconciliation work states are indexed independently so a caller can rotate
@@ -1103,6 +1104,16 @@ func (r *Repository) commitDirectoryScan(ctx context.Context, id, completedNS, n
 			SELECT 1 FROM scan_observations o WHERE o.scan_id=? AND o.path=`+direct+` AND (o.path=work.path OR o.kind=?))`, pruneArgs...); err != nil {
 			return fmt.Errorf("discard work for paths absent from the complete listing: %w", err)
 		}
+		// An entry that was never published describes nothing once it is gone
+		// from the server. Owned entries, and the directories holding them,
+		// stay until their removal has been confirmed and applied.
+		scope, scopeArgs, direct, directArgs = childScopeSQL("entries.path", prefix)
+		pruneArgs = append(append(append(scopeArgs, id), directArgs...), int(EntryDirectory))
+		if _, err := tx.ExecContext(ctx, `DELETE FROM entries WHERE `+scope+` AND owned=0 AND NOT EXISTS (
+			SELECT 1 FROM scan_observations o WHERE o.scan_id=? AND o.path=`+direct+` AND (o.path=entries.path OR o.kind=?))
+			AND NOT EXISTS (SELECT 1 FROM entries d WHERE d.owned=1 AND d.path>=entries.path||'/' AND d.path<entries.path||'0')`, pruneArgs...); err != nil {
+			return fmt.Errorf("discard unpublished entries absent from the complete listing: %w", err)
+		}
 		if err := markEncryptedDescendants(ctx, tx, id, nowNS); err != nil {
 			return err
 		}
@@ -1339,7 +1350,7 @@ func recordAbsenceEvidence(ctx context.Context, tx *sql.Tx, scanID int64, prefix
 		return nil
 	}
 	var priorScanID int64
-	err := tx.QueryRowContext(ctx, `SELECT id FROM scans WHERE prefix=? AND state=1 AND id<? ORDER BY id DESC LIMIT 1`, prefix, scanID).Scan(&priorScanID)
+	err := tx.QueryRowContext(ctx, `SELECT id FROM scans WHERE prefix=? AND state=1 AND generation<(SELECT generation FROM scans WHERE id=?) ORDER BY generation DESC LIMIT 1`, prefix, scanID).Scan(&priorScanID)
 	if err != nil && !errors.Is(err, sql.ErrNoRows) {
 		return fmt.Errorf("find prior complete directory identity: %w", err)
 	}
