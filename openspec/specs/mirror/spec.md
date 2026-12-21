@@ -60,7 +60,7 @@ represented as a remote point-in-time snapshot.
 
 ### Requirement: Confirmed deletion
 When deletion is enabled, owned removal SHALL require two independent complete
-observations at least ten minutes apart and a 24-hour grace period. Suspected
+observations at least ten minutes apart and a ten-minute grace period. Suspected
 bulk loss SHALL extend the hold to 72 hours and require a fresh full enumeration
 at expiry. Restart or wall-clock uncertainty SHALL reset elapsed-time proof.
 

@@ -490,14 +490,16 @@ func (r *Reconciler) scheduleExpiryConfirmation(ctx context.Context) error {
 			if !r.elapsedFor(candidate, candidateGrace(candidate)) {
 				continue
 			}
-			if candidate.Observations < 2 || candidate.LastSeenNS-candidate.FirstSeenNS < int64(10*time.Minute) || r.now().UnixNano() < candidate.DeleteAfterNS {
+			if r.now().UnixNano() < candidate.DeleteAfterNS {
 				continue
 			}
 			scan, found, err := r.repository.GetScan(ctx, candidate.ScanID)
 			if err != nil {
 				return fmt.Errorf("verify latest absence observation: %w", err)
 			}
-			if !found || !scan.Completed || scan.StartedNS < candidate.DeleteAfterNS {
+			// A file in an unchanged subfolder has been listed only once, so
+			// too few observations also call for the confirming scan.
+			if !found || !scan.Completed || scan.StartedNS < candidate.DeleteAfterNS || candidate.Observations < 2 {
 				return r.ScheduleFullScan(ctx)
 			}
 		}
@@ -511,9 +513,9 @@ func (r *Reconciler) scheduleExpiryConfirmation(ctx context.Context) error {
 
 func candidateGrace(candidate state.AbsenceCandidate) time.Duration {
 	if candidate.BulkHold {
-		return 72 * time.Hour
+		return state.BulkAbsenceGrace
 	}
-	return 24 * time.Hour
+	return state.NormalAbsenceGrace
 }
 
 func (r *Reconciler) elapsedFor(candidate state.AbsenceCandidate, required time.Duration) bool {

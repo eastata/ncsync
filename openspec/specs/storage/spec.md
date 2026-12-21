@@ -98,7 +98,7 @@ Malformed or missing required state SHALL be an error, not implicit success.
 
 #### Scenario: Transactional local completion
 - **WHEN** reconciliation requests success recording
-- **THEN** one transaction checks all durable work, absence candidates, excluded work, unfinished intents, and audit repairs before updating; a concurrent repair enqueue is ordered before or after that transaction.
+- **THEN** one transaction checks all durable work, excluded work, unfinished intents, and audit repairs before updating; a concurrent repair enqueue is ordered before or after that transaction.
 
 #### Scenario: Reopen and failure
 - **WHEN** recording succeeds and the repository closes and reopens

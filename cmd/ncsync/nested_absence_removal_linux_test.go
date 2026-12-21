@@ -174,9 +174,9 @@ func nestedRemovalLocalExists(t *testing.T, guard *volume.Guard, name string) bo
 // TestNestedRemoteDeletionReachesLocalDeletion takes one owned file in a
 // subdirectory through the production reconciler, repository and publisher
 // after it is deleted on the server: from first absence, through minute-by-
-// minute root scans that list the unchanged subdirectory, across the 24-hour
-// hold and the daily full scan, to the guarded local deletion. Every deletion
-// safeguard is left in force; only the clock is controlled.
+// minute root scans that list the unchanged subdirectory, across the
+// ten-minute hold and its confirming full scan, to the guarded local deletion.
+// Every deletion safeguard is left in force; only the clock is controlled.
 func TestNestedRemoteDeletionReachesLocalDeletion(t *testing.T) {
 	const (
 		nestedDir        = "dir"
@@ -273,48 +273,22 @@ func TestNestedRemoteDeletionReachesLocalDeletion(t *testing.T) {
 
 	// Root scans and their coverage checks keep running every minute. The
 	// subdirectory is unchanged, so its evidence must not be discarded.
-	for minute := 3; minute <= 16; minute++ {
+	for clock.Now().UnixNano()+int64(time.Minute) < first.DeleteAfterNS {
 		clock.Advance(time.Minute)
 		run()
 		current, found := candidate()
 		if !found || current.FirstSeenNS != first.FirstSeenNS {
-			t.Fatalf("at +%dm: candidate for %q = (%+v, found=%v), want the original evidence from %+v", minute, nestedFile, current, found, first)
+			t.Fatalf("at +%v: candidate for %q = (%+v, found=%v), want the original evidence from %+v", clock.Now().Sub(sessionStart), nestedFile, current, found, first)
 		}
 		if !nestedRemovalLocalExists(t, fixture.guard, nestedFile) {
-			t.Fatalf("at +%dm: %q was deleted before its hold elapsed", minute, nestedFile)
+			t.Fatalf("at +%v: %q was deleted before its hold elapsed", clock.Now().Sub(sessionStart), nestedFile)
 		}
-	}
-
-	// Hourly passes through the hold. Absence is never enough on its own.
-	for clock.Now().Sub(sessionStart) < 23*time.Hour {
-		clock.Advance(time.Hour)
-		run()
-		if current, found := candidate(); !found || current.FirstSeenNS != first.FirstSeenNS {
-			t.Fatalf("at +%v: candidate for %q = (%+v, found=%v), want the original evidence", clock.Now().Sub(sessionStart), nestedFile, current, found)
-		}
-		if !nestedRemovalLocalExists(t, fixture.guard, nestedFile) {
-			t.Fatalf("at +%v: %q was deleted before its 24-hour hold elapsed", clock.Now().Sub(sessionStart), nestedFile)
-		}
-	}
-
-	// The daily full scan is an independent complete listing of the
-	// subdirectory. It is a further observation, but the hold has not elapsed.
-	clock.Advance(sessionStart.Add(24 * time.Hour).Sub(clock.Now()))
-	if err := reconciler.ScheduleFullScan(ctx); err != nil {
-		t.Fatalf("schedule the daily full scan: %v", err)
-	}
-	run()
-	daily, found := candidate()
-	if !found || daily.Observations < 2 || daily.FirstSeenNS != first.FirstSeenNS {
-		t.Fatalf("after the daily full scan: candidate for %q = (%+v, found=%v), want a second observation of the original evidence %+v", nestedFile, daily, found, first)
-	}
-	if !nestedRemovalLocalExists(t, fixture.guard, nestedFile) {
-		t.Fatalf("%q was deleted before the hold measured from its first observation elapsed", nestedFile)
 	}
 
 	// Once the hold has elapsed, a full scan that started after the deadline
 	// must observe the absence again; only then is the local file deleted.
-	clock.Advance(3 * time.Minute)
+	// The reconciler schedules that scan itself.
+	clock.Advance(time.Minute)
 	run()
 	if value, found := candidate(); found {
 		t.Fatalf("candidate for %q survived confirmed deletion: %+v", nestedFile, value)

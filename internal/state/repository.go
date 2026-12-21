@@ -680,7 +680,7 @@ func (r *Repository) ResetAbsenceAges(ctx context.Context, nowNS int64) error {
 		return errors.New("absence session start time is invalid")
 	}
 	return r.withTx(ctx, func(tx *sql.Tx) error {
-		_, err := tx.ExecContext(ctx, `UPDATE absence_candidates SET first_seen_ns=?,last_seen_ns=?,observations=0,bulk_hold=0,delete_after_ns=?`, nowNS, nowNS, addDurationSaturated(nowNS, normalAbsenceGrace))
+		_, err := tx.ExecContext(ctx, `UPDATE absence_candidates SET first_seen_ns=?,last_seen_ns=?,observations=0,bulk_hold=0,delete_after_ns=?`, nowNS, nowNS, addDurationSaturated(nowNS, NormalAbsenceGrace))
 		if err != nil {
 			return fmt.Errorf("reset absence confirmation ages for a new process session: %w", err)
 		}
@@ -1315,9 +1315,10 @@ func (r *Repository) CompleteDirectoryCheck(ctx context.Context, scanID, baselin
 	return changed, err
 }
 
+// Deletion holds, measured from the first complete observation of an absence.
 const (
-	normalAbsenceGrace = 24 * time.Hour
-	bulkAbsenceGrace   = 72 * time.Hour
+	NormalAbsenceGrace = 10 * time.Minute
+	BulkAbsenceGrace   = 72 * time.Hour
 )
 
 func recordAbsenceEvidence(ctx context.Context, tx *sql.Tx, scanID int64, prefix string) error {
@@ -1405,7 +1406,7 @@ func recordAbsenceEvidence(ctx context.Context, tx *sql.Tx, scanID int64, prefix
 		policy_generation=excluded.policy_generation,
 		bulk_hold=CASE WHEN excluded.last_seen_ns<absence_candidates.last_seen_ns THEN 0 ELSE absence_candidates.bulk_hold END,
 		delete_after_ns=CASE WHEN excluded.last_seen_ns<absence_candidates.last_seen_ns THEN excluded.delete_after_ns ELSE absence_candidates.delete_after_ns END`
-	args := []any{scanID, observedNS, observedNS, policyGeneration, addDurationSaturated(observedNS, normalAbsenceGrace)}
+	args := []any{scanID, observedNS, observedNS, policyGeneration, addDurationSaturated(observedNS, NormalAbsenceGrace)}
 	args = append(args, scopeArgs...)
 	args = append(args, scanID)
 	args = append(args, directArgs...)
@@ -1426,9 +1427,9 @@ func recordAbsenceEvidence(ctx context.Context, tx *sql.Tx, scanID int64, prefix
 			return fmt.Errorf("check empty-root loss evidence: %w", err)
 		}
 	}
-	bulk := candidateCount > 100 || (ownedCount > 0 && candidateCount*10 > ownedCount) || (prefix == "" && ownedCount > 0 && observedChildren == 0)
+	bulk := candidateCount > 100 || (candidateCount > 1 && candidateCount*10 > ownedCount) || (prefix == "" && ownedCount > 0 && observedChildren == 0)
 	if bulk {
-		if _, err := tx.ExecContext(ctx, `UPDATE absence_candidates SET delete_after_ns=CASE WHEN bulk_hold=0 THEN MAX(delete_after_ns,?) ELSE delete_after_ns END,bulk_hold=1`, addDurationSaturated(observedNS, bulkAbsenceGrace)); err != nil {
+		if _, err := tx.ExecContext(ctx, `UPDATE absence_candidates SET delete_after_ns=CASE WHEN bulk_hold=0 THEN MAX(delete_after_ns,?) ELSE delete_after_ns END,bulk_hold=1`, addDurationSaturated(observedNS, BulkAbsenceGrace)); err != nil {
 			return fmt.Errorf("extend bulk-loss absence holds: %w", err)
 		}
 	}
@@ -2008,7 +2009,7 @@ func (r *Repository) CreateDeletionIntent(ctx context.Context, intent Intent, ca
 		return errors.New("deletion intent requires matching repeated-absence evidence")
 	}
 	if candidate.DeleteAfterNS == 0 {
-		candidate.DeleteAfterNS = addDurationSaturated(candidate.FirstSeenNS, normalAbsenceGrace)
+		candidate.DeleteAfterNS = addDurationSaturated(candidate.FirstSeenNS, NormalAbsenceGrace)
 	}
 	return r.withTx(ctx, func(tx *sql.Tx) error {
 		result, err := tx.ExecContext(ctx, `INSERT INTO intents(id,version,kind,path,state,old_identity,old_digest,new_identity,new_digest,created_ns) SELECT ?,?,?,?,?,?,?,?,?,? WHERE EXISTS(SELECT 1 FROM absence_candidates WHERE path=? AND scan_id=? AND first_seen_ns=? AND last_seen_ns=? AND observations=? AND policy_generation=? AND bulk_hold=? AND delete_after_ns=?)`,

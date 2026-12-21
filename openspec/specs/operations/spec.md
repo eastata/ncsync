@@ -118,8 +118,8 @@ byte-audit completion.
 - **THEN** the timestamp records only that pass's reconciliation observation, not proof that no newer remote state exists; polling remains authoritative.
 
 ### Requirement: Qualifying reconciliation completion
-Only an error-free reconciliation with no unresolved durable work, deletion
-holds, excluded scopes, unfinished publication intents, or queued audit repairs
+Only an error-free reconciliation with no unresolved durable work, overdue
+removals that cannot be applied, excluded scopes, unfinished publication intents, or queued audit repairs
 SHALL refresh the success timestamp. Completion eligibility and persistence
 SHALL share a consistent local state boundary. Probes, scheduler idleness,
 push connectivity, and audit completion alone SHALL NOT refresh it.

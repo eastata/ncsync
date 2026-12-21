@@ -63,8 +63,9 @@ can request extra checks. A scan observes changes over time, not at one instant.
 `sync_unconfirmed_seconds` is calculated when status is read. It is historical;
 it does not prove that the server is reachable now. Sync checks do not
 necessarily complete successfully every minute. A successful pass must finish
-cleanly with no saved work or other durable blockers. Push notifications or
-audits alone do not update it.
+cleanly with no saved work or other durable blockers. A removal still inside
+its deletion hold is not a blocker. Push notifications or audits alone do not
+update it.
 
 The value can be `null` before the first recorded success, when older state has
 no record, when status is unavailable, or when the local clock or stored
