@@ -167,8 +167,9 @@ For an owned local file to be removed:
 2. A **10-minute hold** must elapse, extended to **72 hours** for suspected bulk
    loss: more than 100 pending removals, more than one pending removal covering
    over 10% of the mirror, or an empty server root.
-3. A fresh full scan **started after the hold deadline** must complete and
-   still find it absent. This applies to both ordinary and bulk holds.
+3. A listing **started after the hold deadline** must still find it absent. For
+   an ordinary hold this re-lists only the folder that showed it missing; a bulk
+   hold requires a fresh full scan.
 
 An incomplete or inaccessible listing cannot confirm absence. If content
 reappears, the absence evidence is cleared. So is evidence about a folder that

@@ -497,10 +497,21 @@ func (r *Reconciler) scheduleExpiryConfirmation(ctx context.Context) error {
 			if err != nil {
 				return fmt.Errorf("verify latest absence observation: %w", err)
 			}
-			// A file in an unchanged subfolder has been listed only once, so
-			// too few observations also call for the confirming scan.
-			if !found || !scan.Completed || scan.StartedNS < candidate.DeleteAfterNS || candidate.Observations < 2 {
+			if !found || !scan.Completed {
 				return r.ScheduleFullScan(ctx)
+			}
+			// A file in an unchanged subfolder has been listed only once, so
+			// too few observations also call for a confirming listing.
+			if scan.StartedNS >= candidate.DeleteAfterNS && candidate.Observations >= 2 {
+				continue
+			}
+			// Bulk loss needs the whole tree. Otherwise the directory whose
+			// listing showed the absence is enough.
+			if candidate.BulkHold {
+				return r.ScheduleFullScan(ctx)
+			}
+			if err := r.scheduleConfirmingListing(ctx, scan.Prefix); err != nil {
+				return fmt.Errorf("schedule confirming listing of %q: %w", scan.Prefix, err)
 			}
 		}
 		last := candidates[len(candidates)-1].Path
@@ -509,6 +520,16 @@ func (r *Reconciler) scheduleExpiryConfirmation(ctx context.Context) error {
 			return nil
 		}
 	}
+}
+
+// scheduleConfirmingListing queues one directory to be listed again. Work that
+// is already pending for it, including a retry cooldown, is left as it is.
+func (r *Reconciler) scheduleConfirmingListing(ctx context.Context, directory string) error {
+	_, pending, err := r.repository.GetWork(ctx, directory)
+	if err != nil || pending {
+		return err
+	}
+	return r.repository.PutWork(ctx, state.Work{Path: directory, Kind: int(state.EntryDirectory), State: state.WorkDirectoryScan, DueNS: r.now().UnixNano()})
 }
 
 func candidateGrace(candidate state.AbsenceCandidate) time.Duration {

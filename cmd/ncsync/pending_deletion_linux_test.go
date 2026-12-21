@@ -6,9 +6,11 @@ import (
 	"bytes"
 	"context"
 	"errors"
+	"slices"
 	"testing"
 	"time"
 
+	"ncsync/internal/dav"
 	"ncsync/internal/reconcile"
 	"ncsync/internal/state"
 )
@@ -91,5 +93,69 @@ func TestPendingDeletionKeepsReconciliationHealthy(t *testing.T) {
 				}
 			}
 		})
+	}
+}
+
+type recordingLister struct {
+	*nestedRemovalRemote
+	listed []string
+}
+
+func (l *recordingLister) ListTo(ctx context.Context, name string, depth int, visit func(dav.Entry) error) error {
+	l.listed = append(l.listed, name)
+	return l.nestedRemovalRemote.ListTo(ctx, name, depth, visit)
+}
+
+// An ordinary deletion is confirmed by listing the folder it was removed from,
+// not by walking the whole tree.
+func TestConfirmationDoesNotListUnaffectedFolders(t *testing.T) {
+	fixture := newAuditOverlapLinuxFixture(t)
+	ctx, cancel := context.WithTimeout(context.Background(), nestedRemovalDeadline)
+	defer cancel()
+
+	remote := newNestedRemovalRemote(1_700_000_000)
+	for _, dir := range []string{"changed", "other"} {
+		remote.putDir(dir)
+		if err := fixture.publisher.EnsureDirectory(ctx, remote.published(dir)); err != nil {
+			t.Fatal(err)
+		}
+	}
+	for _, file := range []string{"changed/gone", "changed/keep", "other/keep"} {
+		remote.putFile(file, 4)
+		if _, err := fixture.publish(ctx, remote.published(file), bytes.Repeat([]byte{'n'}, 4)); err != nil {
+			t.Fatalf("publish %q: %v", file, err)
+		}
+	}
+	clock := &nestedRemovalClock{wall: time.Unix(1_800_000_000, 0), mono: time.Hour}
+	lister := &recordingLister{nestedRemovalRemote: remote}
+	reconciler, err := reconcile.New(fixture.repo, lister, func(context.Context, state.Entry) error {
+		return nil
+	}, reconcile.Options{
+		Workers: 1, Now: clock.Now, MonotonicNow: clock.Monotonic,
+		DeleteRemote: true, PolicyGeneration: 23,
+		Publisher: fixture.publisher, Directories: fixture.publisher,
+	})
+	if err != nil {
+		t.Fatal(err)
+	}
+	pass := func() {
+		t.Helper()
+		if err := reconciler.Run(ctx); err != nil && !errors.Is(err, reconcile.ErrIncomplete) {
+			t.Fatal(err)
+		}
+		clock.Advance(time.Minute)
+	}
+
+	pass() // The startup full scan lists everything.
+	remote.remove("changed/gone")
+	lister.listed = nil
+	for i := 0; i < 15 && nestedRemovalLocalExists(t, fixture.guard, "changed/gone"); i++ {
+		pass()
+	}
+	if nestedRemovalLocalExists(t, fixture.guard, "changed/gone") {
+		t.Fatal("removed file still exists locally")
+	}
+	if slices.Contains(lister.listed, "other") {
+		t.Fatalf("confirmation listed an unaffected folder: %q", lister.listed)
 	}
 }
