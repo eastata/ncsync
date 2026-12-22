@@ -1,6 +1,7 @@
 package state
 
 import (
+	"fmt"
 	"testing"
 	"time"
 )
@@ -195,5 +196,63 @@ func TestCompactReturnsTheRequestedPages(t *testing.T) {
 	}
 	if result.PagesFreed != 32 {
 		t.Fatalf("compaction freed %d pages, want 32 (%+v)", result.PagesFreed, result)
+	}
+}
+
+// The operator is pointed at the work that has failed most, not at whichever
+// row happens to sort first.
+func TestBlockingWorkNamesTheMostFailedItem(t *testing.T) {
+	f := newNestedAbsenceFlow(t)
+	for _, work := range []Work{
+		{Path: "", Kind: int(EntryDirectory), State: WorkDirectoryCheck},
+		{Path: "dir", Kind: int(EntryDirectory), State: WorkDirectoryScan, Attempts: 4},
+		{Path: "dir/sub/deep", Kind: int(EntryFile), State: WorkContent, Attempts: 1},
+		{Path: "elsewhere", Kind: int(EntryDirectory), State: WorkDirectoryScan, Attempts: 9},
+	} {
+		if err := f.repo.PutWork(f.ctx, work); err != nil {
+			t.Fatal(err)
+		}
+	}
+	got, blocked, err := f.repo.BlockingWork(f.ctx, "dir/sub")
+	if err != nil || !blocked || got.Path != "dir" || got.Attempts != 4 {
+		t.Fatalf("BlockingWork = %+v blocked=%v err=%v, want the scan of dir that failed four times", got, blocked, err)
+	}
+	if _, blocked, err := f.repo.BlockingWork(f.ctx, "unrelated/x"); err != nil || !blocked {
+		// Only the root check reaches an unrelated top-level path.
+		t.Fatalf("root check should still block: blocked=%v err=%v", blocked, err)
+	}
+	f.resolve("", WorkDirectoryCheck)
+	if _, blocked, err := f.repo.BlockingWork(f.ctx, "unrelated/x"); err != nil || blocked {
+		t.Fatalf("work in other folders blocked an unrelated path: blocked=%v err=%v", blocked, err)
+	}
+}
+
+func TestPendingWorkSampleIsBoundedAndOrderedByUsefulness(t *testing.T) {
+	f := newNestedAbsenceFlow(t)
+	for i := 0; i < 5; i++ {
+		if err := f.repo.PutWork(f.ctx, Work{Path: fmt.Sprintf("fresh%d", i), Kind: int(EntryFile), State: WorkContent, DueNS: int64(i)}); err != nil {
+			t.Fatal(err)
+		}
+	}
+	for _, work := range []Work{
+		{Path: "enc", Kind: int(EntryDirectory), State: WorkExcluded, Attempts: 99},
+		{Path: "failing", Kind: int(EntryFile), State: WorkContent, Attempts: 7},
+	} {
+		if err := f.repo.PutWork(f.ctx, work); err != nil {
+			t.Fatal(err)
+		}
+	}
+	sample, err := f.repo.PendingWorkSample(f.ctx, 3)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if sample.Total != 7 || sample.Excluded != 1 || len(sample.Items) != 3 {
+		t.Fatalf("sample = %+v, want 7 total, 1 excluded and 3 items", sample)
+	}
+	if sample.Items[0].Path != "failing" || sample.Items[1].Path != "fresh0" {
+		t.Fatalf("items = %+v, want the failing one first, then by due time, excluded scopes last", sample.Items)
+	}
+	if _, err := f.repo.PendingWorkSample(f.ctx, 0); err == nil {
+		t.Fatal("an empty sample request should be refused")
 	}
 }

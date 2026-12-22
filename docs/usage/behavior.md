@@ -186,10 +186,13 @@ safeguards, and the replacing file is published once the folder is empty.
 
 What is never removed:
 
-- Content ncsync did not publish. Local-only unknown descendants are not
-  recursively removed. A folder that still holds such content stays, and its
-  confirmed removal remains pending, so `deletion_confirmations` stays above
-  `0` and reconciliation coverage stays incomplete. Other removals continue.
+- Content ncsync did not publish. The mirror is read-only, so such content is a
+  fault. Local-only unknown descendants are not recursively removed. A folder
+  that still holds such content stays, and its confirmed removal remains
+  pending, so `deletion_confirmations` stays above `0` and reconciliation
+  coverage stays incomplete. Status reports `retry_reason`
+  `unpublished_local_content`, and the log names the folder and the files.
+  Other removals continue. The folder is removed once the content is gone.
 - A folder that already existed locally before ncsync used it. Its presence
   does not establish ownership. Files ncsync published inside it are removed,
   but the empty folder remains.

@@ -140,6 +140,7 @@ func runScheduler(ctx context.Context, opts schedulerOptions) error {
 	}()
 
 	failedPass := false
+	lastBlockerKey := ""
 	retryFullSchedule := false
 	var probeTimer *time.Timer
 	var probeC <-chan time.Time
@@ -201,9 +202,22 @@ func runScheduler(ctx context.Context, opts schedulerOptions) error {
 		matches := matchLocalFailures(err)
 		if matches.capacity || matches.fileTooLarge || matches.quota || matches.permission || matches.io || matches.session {
 			logClass = "storage"
+		} else if hasUnpublishedContent(err) || incompleteBlock(err) == reconcile.BlockExcluded {
+			logClass = "policy"
 		}
 		opts.Logger.Warn(runtimeFailureDetail(err),
 			"component", "runtime", "event", "failure", "class", logClass, "retry_after", retryDelay.String())
+		// A failure that stays active is logged once and then summarized, so a
+		// change in what blocks the pass needs a record of its own.
+		blockerKey := ""
+		if blocked, ok := reconcile.Blocked(err); ok && len(blocked.Blockers) > 0 {
+			blockerKey = blocked.Key()
+			if blockerKey != lastBlockerKey {
+				opts.Logger.Info(blocked.Details(),
+					"component", "runtime", "event", "event", "class", logClass)
+			}
+		}
+		lastBlockerKey = blockerKey
 		armProbeTimer()
 		armTimer(retryDelay)
 		setState(controller.StateWaiting, err, retryDelay)
@@ -252,6 +266,7 @@ func runScheduler(ctx context.Context, opts schedulerOptions) error {
 				opts.Logger.Info("sync pass recovered", "component", "runtime", "event", "recovered")
 			}
 			failedPass = false
+			lastBlockerKey = ""
 			retryFullSchedule = false
 			retryDelay = 0
 			policy.Reset()

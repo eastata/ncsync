@@ -51,6 +51,20 @@ coverage, blocked or failing work, stalled workers and deliberate external
 waits. Application logs SHALL be bounded and redacted; deployment SHALL require
 bounded host retention rather than unlimited application log files.
 
+When a pass is incomplete the reported reason SHALL be specific to the cause
+and SHALL NOT send the operator to the wrong place. Status SHALL carry a finite
+category and next-check hint and no paths. Content in the read-only mirror that
+ncsync did not publish, which keeps a removed folder from being removed, SHALL
+be reported as `unpublished_local_content`; encrypted or inaccessible scopes
+that are not mirrored SHALL be reported as `excluded_scope`; waiting on failing
+or retrying work keeps `dependency_or_internal`. A removal inside its hold,
+including a bulk hold, SHALL report no blocker. The log record for an
+incomplete pass SHALL name the paths that cause it, within fixed limits: the
+folder or removal that cannot proceed and the files or work in the way, bounded
+in number and length with the remainder counted. Because a failure that stays
+active is logged once and then summarized, a change in the set of blocking
+paths SHALL be logged again.
+
 #### Scenario: An audit is overdue
 - **WHEN** reconciliation is clear but audit coverage is incomplete or overdue
 - **THEN** status reports the audit condition separately.
@@ -60,6 +74,14 @@ The service SHALL refuse unsupported repository state before mutation rather
 than silently reinitializing it. It SHALL support only current schema 10 and
 the bounded, validated writable upgrade from schema 9 specified by storage;
 this exception SHALL NOT imply a general migration, downgrade, or rebuild API.
+
+#### Scenario: Local content blocks a folder removal
+- **WHEN** a removed folder cannot be deleted because it holds local files that ncsync did not publish
+- **THEN** status reports readiness degraded with `retry_reason` `unpublished_local_content` and a hint to remove that content, and the log names the folder and the files and says the mirror is read-only.
+
+#### Scenario: The blocking paths change
+- **WHEN** another local file appears while the same failure is still active
+- **THEN** the log records the new set of blocking paths.
 
 #### Scenario: Unsupported version
 - **WHEN** an unsupported state version is encountered

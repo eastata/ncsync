@@ -385,9 +385,11 @@ func runOneShot(
 		if excluded > 0 {
 			parts = append(parts, fmt.Sprintf("%d encrypted/excluded scope(s) remain uncovered", excluded))
 		}
-		if err != nil && err != reconcile.ErrIncomplete {
-			parts = append(parts, "one or more reconciliation operations failed",
-				"failure_class="+runtimeErrorClass(err), "failure_detail="+runtimeFailureDetail(err))
+		if failed := failedBeyondIncomplete(err); failed || incompleteBlock(err) != "" {
+			if failed {
+				parts = append(parts, "one or more reconciliation operations failed")
+			}
+			parts = append(parts, "failure_class="+runtimeErrorClass(err), "failure_detail="+runtimeFailureDetail(err))
 		}
 		parts = append(parts, "local_scrub="+localCoverage, "remote_byte_audit="+remoteCoverage)
 		return commandResult{ExitCode: 3, Message: strings.Join(parts, "; ") + "\n"}, nil
@@ -681,6 +683,10 @@ func actionableBlockedReason(reason string) string {
 		return "verify_secret_file_and_server_account_permissions"
 	case "canceled":
 		return "service_is_stopping"
+	case "unpublished_local_content":
+		return "remove_local_content_not_published_by_ncsync"
+	case "excluded_scope":
+		return "review_encrypted_or_inaccessible_scope_that_is_not_mirrored"
 	default:
 		return "verify_server_reachability_storage_capacity_and_service_logs"
 	}
@@ -1191,6 +1197,10 @@ func runtimeErrorClass(err error) string {
 		return "authentication"
 	case errors.Is(err, context.Canceled), errors.Is(err, context.DeadlineExceeded):
 		return "canceled"
+	case hasUnpublishedContent(err):
+		return "unpublished_local_content"
+	case incompleteBlock(err) == reconcile.BlockExcluded:
+		return "excluded_scope"
 	default:
 		return "dependency_or_internal"
 	}

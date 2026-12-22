@@ -126,7 +126,7 @@ SHALL neither pause publication nor prevent other confirmed removals.
 
 #### Scenario: Directory holds foreign content
 - **WHEN** a directory is removed on the server but still holds local content that ncsync did not publish
-- **THEN** the directory and that content remain, the confirmed removal stays pending and coverage is reported incomplete, and other removals proceed.
+- **THEN** the directory and that content remain, the confirmed removal stays pending and is reported as a fault that names the folder and the local content, and other removals proceed.
 
 #### Scenario: Directory existed before ncsync used it
 - **WHEN** the server removes a directory that already existed locally before ncsync adopted it

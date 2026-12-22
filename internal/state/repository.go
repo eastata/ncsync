@@ -1589,8 +1589,15 @@ func (r *Repository) DeferWork(ctx context.Context, path string, state int, dueN
 // the root included. File transfers elsewhere, and work in unrelated
 // directories, never block a decision about path.
 func (r *Repository) HasBlockingWork(ctx context.Context, path string) (bool, error) {
+	_, blocked, err := r.BlockingWork(ctx, path)
+	return blocked, err
+}
+
+// BlockingWork returns the work that HasBlockingWork reports, preferring the
+// item that has failed most often so the operator is pointed at the real cause.
+func (r *Repository) BlockingWork(ctx context.Context, path string) (Work, bool, error) {
 	if err := validatePath(path); err != nil {
-		return false, err
+		return Work{}, false, err
 	}
 	ancestors := []any{}
 	for current := path; current != ""; {
@@ -1601,21 +1608,56 @@ func (r *Repository) HasBlockingWork(ctx context.Context, path string) (bool, er
 		}
 		ancestors = append(ancestors, current)
 	}
-	query := `SELECT 1 FROM work WHERE path=? OR (path>=? AND path<?)`
+	query := `SELECT path,kind,state,due_ns,priority,generation,attempts FROM work WHERE path=? OR (path>=? AND path<?)`
 	args := []any{path, path + "/", path + "0"}
 	if len(ancestors) > 0 {
 		query += ` OR (state<>? AND path IN (?` + strings.Repeat(",?", len(ancestors)-1) + `))`
 		args = append(append(args, WorkContent), ancestors...)
 	}
-	var exists int
-	err := r.db.QueryRowContext(ctx, query+` LIMIT 1`, args...).Scan(&exists)
+	var work Work
+	err := r.db.QueryRowContext(ctx, query+` ORDER BY attempts DESC, path LIMIT 1`, args...).Scan(
+		&work.Path, &work.Kind, &work.State, &work.DueNS, &work.Priority, &work.Generation, &work.Attempts)
 	if errors.Is(err, sql.ErrNoRows) {
-		return false, r.storage.drainErrors()
+		return Work{}, false, r.storage.drainErrors()
 	}
 	if err != nil {
-		return false, errors.Join(fmt.Errorf("check blocking work for %q: %w", path, err), r.storage.drainErrors())
+		return Work{}, false, errors.Join(fmt.Errorf("check blocking work for %q: %w", path, err), r.storage.drainErrors())
 	}
-	return true, r.storage.drainErrors()
+	return work, true, r.storage.drainErrors()
+}
+
+// WorkSample is a bounded description of the saved work queue.
+type WorkSample struct {
+	Items    []Work // the most informative items: failing ones before excluded scopes
+	Total    int64
+	Excluded int64
+}
+
+// PendingWorkSample returns at most limit saved work items, those that have
+// failed most often first and excluded scopes last, with the queue totals.
+func (r *Repository) PendingWorkSample(ctx context.Context, limit int) (WorkSample, error) {
+	if limit < 1 || limit > maxPageSize {
+		return WorkSample{}, fmt.Errorf("work sample must contain between 1 and %d items", maxPageSize)
+	}
+	var sample WorkSample
+	if err := r.db.QueryRowContext(ctx, `SELECT count(*),COALESCE(SUM(state=?),0) FROM work`, WorkExcluded).Scan(&sample.Total, &sample.Excluded); err != nil {
+		return WorkSample{}, errors.Join(fmt.Errorf("count saved work: %w", err), r.storage.drainErrors())
+	}
+	rows, err := r.db.QueryContext(ctx, `SELECT path,kind,state,due_ns,priority,generation,attempts FROM work ORDER BY state=?, attempts DESC, due_ns, path LIMIT ?`, WorkExcluded, limit)
+	if err != nil {
+		return WorkSample{}, errors.Join(fmt.Errorf("sample saved work: %w", err), r.storage.drainErrors())
+	}
+	for rows.Next() {
+		var work Work
+		if err := rows.Scan(&work.Path, &work.Kind, &work.State, &work.DueNS, &work.Priority, &work.Generation, &work.Attempts); err != nil {
+			return WorkSample{}, errors.Join(fmt.Errorf("read saved work sample: %w", err), rows.Close(), r.storage.drainErrors())
+		}
+		sample.Items = append(sample.Items, work)
+	}
+	if err := errors.Join(rows.Err(), rows.Close()); err != nil {
+		return WorkSample{}, errors.Join(fmt.Errorf("finish saved work sample: %w", err), r.storage.drainErrors())
+	}
+	return sample, r.storage.drainErrors()
 }
 
 func (r *Repository) HasWork(ctx context.Context) (bool, error) {

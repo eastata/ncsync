@@ -42,9 +42,17 @@ func (r *deletionScopeRepository) GetEntry(_ context.Context, path string) (stat
 	return state.Entry{Path: path, Kind: state.EntryFile, Owned: true}, true, nil
 }
 
-func (r *deletionScopeRepository) HasBlockingWork(_ context.Context, path string) (bool, error) {
+func (r *deletionScopeRepository) BlockingWork(_ context.Context, path string) (state.Work, bool, error) {
 	r.queried = append(r.queried, path)
-	return r.blocking[path], nil
+	return state.Work{Path: path + "/pending", State: state.WorkDirectoryScan, Attempts: 2}, r.blocking[path], nil
+}
+
+func (r *deletionScopeRepository) InvalidateAbsenceScope(context.Context, string) error { return nil }
+
+func (r *deletionScopeRepository) PutWork(context.Context, state.Work) error { return nil }
+
+func (r *deletionScopeRepository) PendingWorkSample(context.Context, int) (state.WorkSample, error) {
+	return state.WorkSample{}, nil
 }
 
 type recordingDeleter struct {

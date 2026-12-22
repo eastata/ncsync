@@ -43,7 +43,8 @@ type Repository interface {
 	RetryWork(context.Context, string, int, int64) error
 	DeferWork(context.Context, string, int, int64) error
 	HasWorkState(context.Context, int) (bool, error)
-	HasBlockingWork(context.Context, string) (bool, error)
+	BlockingWork(context.Context, string) (state.Work, bool, error)
+	PendingWorkSample(context.Context, int) (state.WorkSample, error)
 	ExcludeWork(context.Context, string, int) error
 	ConfigureAbsencePolicy(context.Context, bool, int64) error
 	ResetAbsenceAges(context.Context, int64) error
@@ -313,9 +314,70 @@ func (r *Reconciler) Run(ctx context.Context) error {
 		return errors.Join(summarizeFailures(failureCount, firstFailure), deleteErr)
 	}
 	if hasWork || deleteErr != nil {
-		return errors.Join(summarizeFailures(failureCount, firstFailure), ErrIncomplete)
+		return errors.Join(r.incompleteError(ctx, deleteErr, hasWork), summarizeFailures(failureCount, firstFailure))
 	}
 	return summarizeFailures(failureCount, firstFailure)
+}
+
+// incompleteError explains an incomplete pass: the removals that were held
+// back, then the saved work that remains. Describing the work is best effort;
+// without it the result is still ErrIncomplete.
+func (r *Reconciler) incompleteError(ctx context.Context, deleteErr error, hasWork bool) error {
+	var set blockerSet
+	if held, ok := Blocked(deleteErr); ok {
+		set.err = *held
+	}
+	if hasWork {
+		if sample, err := r.repository.PendingWorkSample(ctx, 2*maxMessageCauses); err == nil {
+			addWorkBlockers(&set, sample)
+		}
+	}
+	if result := set.result(); result != nil {
+		return result
+	}
+	return &IncompleteError{}
+}
+
+// addWorkBlockers names saved work that keeps the pass from finishing.
+func addWorkBlockers(set *blockerSet, sample state.WorkSample) {
+	var retrying, excluded []Cause
+	for _, work := range sample.Items {
+		if work.State == state.WorkExcluded {
+			excluded = append(excluded, Cause{Path: work.Path})
+			continue
+		}
+		retrying = append(retrying, Cause{Path: work.Path, Note: workNote(work)})
+	}
+	if extra := sample.Total - sample.Excluded - int64(len(retrying)); len(retrying) > 0 {
+		set.add(Blocker{Kind: BlockWork, Causes: retrying, Extra: int(max(extra, 0))})
+	}
+	if extra := sample.Excluded - int64(len(excluded)); len(excluded) > 0 {
+		set.add(Blocker{Kind: BlockExcluded, Causes: excluded, Extra: int(max(extra, 0))})
+	}
+}
+
+// workNote is fixed wording for one saved work item.
+func workNote(work state.Work) string {
+	note := "work"
+	switch work.State {
+	case state.WorkContent:
+		note = "download"
+	case state.WorkDirectoryScan:
+		note = "directory scan"
+	case state.WorkDirectoryCheck:
+		note = "directory check"
+	case state.WorkFullScan:
+		note = "full scan"
+	case state.WorkExcluded:
+		note = "excluded scope"
+	}
+	switch {
+	case work.Attempts == 1:
+		note += ", failed once"
+	case work.Attempts > 1:
+		note += fmt.Sprintf(", failed %d times", work.Attempts)
+	}
+	return note
 }
 
 func summarizeFailures(count int, first error) error {
@@ -583,9 +645,9 @@ func (r *Reconciler) applyConfirmedDeletions(ctx context.Context) error {
 	if !r.deleteRemote {
 		return nil
 	}
-	// incomplete records any confirmed removal that was not applied: inside an
+	// held records any confirmed removal that was not applied: inside an
 	// excluded scope, behind unresolved coverage, or refused by the publisher.
-	var incomplete bool
+	var held blockerSet
 	before := (*string)(nil)
 	for {
 		candidates, err := r.repository.AbsenceCandidatesPage(ctx, before, observationBatchSize)
@@ -593,10 +655,7 @@ func (r *Reconciler) applyConfirmedDeletions(ctx context.Context) error {
 			return fmt.Errorf("query confirmed absence candidates: %w", err)
 		}
 		if len(candidates) == 0 {
-			if incomplete {
-				return ErrIncomplete
-			}
-			return nil
+			return heldResult(&held)
 		}
 		for _, candidate := range candidates {
 			if scope := r.excludedAncestor(candidate.Path); scope != "" {
@@ -625,7 +684,7 @@ func (r *Reconciler) applyConfirmedDeletions(ctx context.Context) error {
 				if err := r.repository.PutWork(ctx, state.Work{Path: workPath, Kind: workKind, State: workState, DueNS: r.now().Add(maximumCooldown).UnixNano()}); err != nil {
 					return fmt.Errorf("retain incomplete coverage for excluded path %q: %w", scope, err)
 				}
-				incomplete = true
+				held.add(Blocker{Kind: BlockExcluded, Path: candidate.Path, Causes: []Cause{{Path: scope}}})
 				continue
 			}
 			if !r.elapsedFor(candidate, candidateGrace(candidate)) || candidate.Observations < 2 || candidate.LastSeenNS-candidate.FirstSeenNS < int64(10*time.Minute) || r.now().UnixNano() < candidate.DeleteAfterNS {
@@ -648,12 +707,12 @@ func (r *Reconciler) applyConfirmedDeletions(ctx context.Context) error {
 			if r.publisher == nil {
 				continue
 			}
-			blocked, err := r.repository.HasBlockingWork(ctx, candidate.Path)
+			blocking, blocked, err := r.repository.BlockingWork(ctx, candidate.Path)
 			if err != nil {
 				return fmt.Errorf("check unresolved coverage for %q: %w", candidate.Path, err)
 			}
 			if blocked {
-				incomplete = true
+				held.add(Blocker{Kind: BlockWork, Path: candidate.Path, Causes: []Cause{{Path: blocking.Path, Note: workNote(blocking)}}})
 				continue
 			}
 			endWait := diagnostics.Waiting(ctx)
@@ -662,7 +721,7 @@ func (r *Reconciler) applyConfirmedDeletions(ctx context.Context) error {
 			if errors.Is(deleteErr, publisher.ErrNotEmpty) {
 				// The directory still holds content that is not yet retired or
 				// is not ours to remove. Other candidates must not be starved.
-				incomplete = true
+				addNotEmptyBlockers(&held, candidate.Path, deleteErr)
 				continue
 			}
 			if deleteErr != nil {
@@ -673,12 +732,47 @@ func (r *Reconciler) applyConfirmedDeletions(ctx context.Context) error {
 		last := candidates[len(candidates)-1].Path
 		before = &last
 		if len(candidates) < observationBatchSize {
-			if incomplete {
-				return ErrIncomplete
-			}
-			return nil
+			return heldResult(&held)
 		}
 	}
+}
+
+// heldResult is nil when every confirmed removal was applied or is not yet due.
+func heldResult(held *blockerSet) error {
+	if result := held.result(); result != nil {
+		return result
+	}
+	return nil
+}
+
+// addNotEmptyBlockers records why a directory could not be removed: content
+// that ncsync did not publish needs an operator, content it did publish is
+// still waiting for its own removal.
+func addNotEmptyBlockers(held *blockerSet, directory string, refusal error) {
+	var detail *publisher.NotEmptyError
+	if !errors.As(refusal, &detail) || (len(detail.Unpublished) == 0 && len(detail.Published) == 0) {
+		// The refusal without detail still means unknown content: name the folder.
+		held.add(Blocker{Kind: BlockLocalContent, Path: directory, Causes: []Cause{{Path: directory, Note: "folder is not empty"}}})
+		return
+	}
+	extra := 0
+	if detail.More {
+		extra = 1
+	}
+	if len(detail.Unpublished) > 0 {
+		held.add(Blocker{Kind: BlockLocalContent, Path: directory, Causes: pathCauses(detail.Unpublished, ""), Extra: extra})
+	}
+	if len(detail.Published) > 0 {
+		held.add(Blocker{Kind: BlockWork, Path: directory, Causes: pathCauses(detail.Published, "waits for its own removal"), Extra: extra})
+	}
+}
+
+func pathCauses(paths []string, note string) []Cause {
+	causes := make([]Cause, 0, len(paths))
+	for _, path := range paths {
+		causes = append(causes, Cause{Path: path, Note: note})
+	}
+	return causes
 }
 
 func (r *Reconciler) excludedAncestor(path string) string {
