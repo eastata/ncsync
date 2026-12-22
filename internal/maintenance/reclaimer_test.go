@@ -66,6 +66,10 @@ func (r reclaimTestRepository) ReclaimAbandonedScanPage(_ context.Context, cutof
 	return cursor, true, nil
 }
 
+func (r reclaimTestRepository) ReclaimSupersededScans(context.Context, int, int) (int, bool, error) {
+	return 0, true, nil
+}
+
 func newReclaimTestHarness(t *testing.T, start time.Time, age time.Duration) (*Reclaimer, *reclaimTestCalls, *time.Time, *time.Duration) {
 	t.Helper()
 	root := t.TempDir()
@@ -291,6 +295,10 @@ func (p *reclaimPages) ReclaimPublished(_ context.Context, cursor state.IntentCu
 	})
 	result := pageResult(p.retired, len(p.retiredCalls)-1)
 	return result.next, result.done, result.err
+}
+
+func (p *reclaimPages) ReclaimSupersededScans(context.Context, int, int) (int, bool, error) {
+	return 0, true, nil
 }
 
 func (p *reclaimPages) ReclaimAbandonedScanPage(_ context.Context, cutoff int64, cursor state.ScanReclaimCursor, limit int) (state.ScanReclaimCursor, bool, error) {
@@ -596,6 +604,10 @@ func (p *agingArtifactPages) ReclaimPublished(_ context.Context, cursor state.In
 		return state.IntentCursor{CreatedUnixNS: 88, ID: "retired/z", Valid: true}, false, nil
 	}
 	return state.IntentCursor{}, true, nil
+}
+
+func (p *agingArtifactPages) ReclaimSupersededScans(context.Context, int, int) (int, bool, error) {
+	return 0, true, nil
 }
 
 func (p *agingArtifactPages) ReclaimAbandonedScanPage(_ context.Context, cutoff int64, cursor state.ScanReclaimCursor, _ int) (state.ScanReclaimCursor, bool, error) {

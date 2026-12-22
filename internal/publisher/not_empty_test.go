@@ -15,7 +15,7 @@ func TestNotEmptyRefusalDoesNotPausePublisher(t *testing.T) {
 		"unknown or unretired descendants block file replacement",
 	} {
 		publisher := &Publisher{replayed: true}
-		err := error(notEmptyError{message})
+		err := error(&NotEmptyError{message: message})
 		publisher.pauseOnError(&err)
 		if !errors.Is(err, ErrNotEmpty) || errors.Is(err, ErrBlocked) {
 			t.Fatalf("refusal %q became %v, want an ErrNotEmpty that is not ErrBlocked", message, err)

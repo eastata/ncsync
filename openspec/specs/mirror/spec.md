@@ -60,9 +60,16 @@ represented as a remote point-in-time snapshot.
 
 ### Requirement: Confirmed deletion
 When deletion is enabled, owned removal SHALL require two independent complete
-observations at least ten minutes apart and a 24-hour grace period. Suspected
-bulk loss SHALL extend the hold to 72 hours and require a fresh full enumeration
-at expiry. Restart or wall-clock uncertainty SHALL reset elapsed-time proof.
+observations at least ten minutes apart, a ten-minute grace period, and an
+observation started after that period which still shows the absence. For an
+ordinary removal that observation SHALL be a listing of the directory whose
+listing showed the absence; confirming it SHALL NOT require enumerating
+unaffected directories. A removal is suspected bulk loss when more than 100
+removals are pending, when more than one is pending and they exceed a tenth of
+owned entries, or when the remote root is listed empty. The hold then SHALL
+extend to 72 hours and require a fresh full enumeration at expiry. Restart or
+wall-clock uncertainty SHALL reset elapsed-time proof. A removal inside its hold
+SHALL NOT delay synchronization of anything else.
 
 Absence evidence for an owned item SHALL come from complete observation of the
 directory that contains it and SHALL persist while that directory's identity is
@@ -77,6 +84,14 @@ directories above it, and SHALL NOT be held back by unrelated work.
 #### Scenario: Deletion hold is still active
 - **WHEN** an owned item is absent but its deletion hold has not expired
 - **THEN** previously mirrored content is retained and the hold remains durable.
+
+#### Scenario: Ordinary removal is confirmed
+- **WHEN** the hold of an ordinary removal elapses
+- **THEN** the directory that showed the absence is listed again and unaffected directories are not enumerated for that purpose.
+
+#### Scenario: Single removal in a small mirror
+- **WHEN** one file is removed from a mirror of only a few entries and other content remains at the remote root
+- **THEN** it is held as an ordinary removal, not as bulk loss.
 
 #### Scenario: Removed file in an unchanged subdirectory
 - **WHEN** an owned file is removed from a subdirectory that is not otherwise changed and its ancestors are listed repeatedly
@@ -107,11 +122,11 @@ SHALL neither pause publication nor prevent other confirmed removals.
 
 #### Scenario: File removed before it is downloaded
 - **WHEN** a file is listed and then deleted before its transfer completes
-- **THEN** its pending work is discarded once a complete listing no longer contains it and no coverage check waits on it.
+- **THEN** its pending work and unpublished index entry are discarded once a complete listing no longer contains it and no coverage check waits on it.
 
 #### Scenario: Directory holds foreign content
 - **WHEN** a directory is removed on the server but still holds local content that ncsync did not publish
-- **THEN** the directory and that content remain, the confirmed removal stays pending and coverage is reported incomplete, and other removals proceed.
+- **THEN** the directory and that content remain, the confirmed removal stays pending and is reported as a fault that names the folder and the local content, and other removals proceed.
 
 #### Scenario: Directory existed before ncsync used it
 - **WHEN** the server removes a directory that already existed locally before ncsync adopted it

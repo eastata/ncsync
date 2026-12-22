@@ -64,6 +64,9 @@ func (r *Repository) LastReconciliationSuccess(ctx context.Context) (int64, bool
 
 // RecordReconciliationSuccess records completion only when all persisted
 // reconciliation blockers are absent in the same transaction as the update.
+// A deletion still inside its hold is policy, not unfinished work, so absence
+// candidates do not block. A removal that is due but cannot be applied makes
+// the pass itself return an error, so it is never recorded.
 func (r *Repository) RecordReconciliationSuccess(ctx context.Context, completedNS int64) (bool, error) {
 	if completedNS <= 0 {
 		return false, errors.New("reconciliation success timestamp must be positive")
@@ -78,7 +81,6 @@ func (r *Repository) RecordReconciliationSuccess(ctx context.Context, completedN
 			query string
 		}{
 			{"work", `SELECT EXISTS(SELECT 1 FROM work)`},
-			{"absence candidates", `SELECT EXISTS(SELECT 1 FROM absence_candidates)`},
 			{"audit repairs", `SELECT EXISTS(SELECT 1 FROM audit_repairs)`},
 			{"unpublished intents", `SELECT EXISTS(SELECT 1 FROM intents WHERE state<>3)`},
 		}

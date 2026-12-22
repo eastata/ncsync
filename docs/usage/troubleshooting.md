@@ -122,7 +122,15 @@ than repeatedly running short-lived one-shot processes.
 - `deletion_confirmations` counts files waiting for deletion checks, not files
   already deleted or hours remaining.
 - `excluded_scopes` can include encrypted content. ncsync does not decrypt
-  Nextcloud end-to-end encrypted files.
+  Nextcloud end-to-end encrypted files. When that is all that remains, status
+  shows `retry_reason` `excluded_scope`.
+- `retry_reason` `unpublished_local_content` means a folder removed on the
+  server still holds files that ncsync did not publish. The mirror is
+  read-only, so something else wrote them, for example an application opened
+  from the mirror that left a lock or temp file. The log names the folder and
+  the files (search for "did not publish"). Remove or move them and the folder
+  is removed on the next pass. If the paths change while the failure stays
+  active, the log records the new set.
 Do not force deletion or change policy just to clear a status count.
 
 ## Synchronization is current but audits are not

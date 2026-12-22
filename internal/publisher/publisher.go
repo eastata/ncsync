@@ -14,6 +14,8 @@ import (
 	"io"
 	"io/fs"
 	"os"
+	"sort"
+	"strconv"
 	"strings"
 	"sync"
 	"syscall"
@@ -48,10 +50,71 @@ var (
 	ErrNotEmpty = errors.New("directory still holds descendants")
 )
 
-type notEmptyError struct{ message string }
+// maxNotEmptyChildren bounds how many local children a refusal names.
+const maxNotEmptyChildren = 16
 
-func (e notEmptyError) Error() string      { return e.message }
-func (notEmptyError) Is(target error) bool { return target == ErrNotEmpty }
+// NotEmptyError is the detailed form of ErrNotEmpty. It names what keeps a
+// directory from being removed or replaced, as mirror-relative paths, so the
+// operator can act on it. Details are best effort; the refusal stands without
+// them.
+type NotEmptyError struct {
+	Path string
+	// Unpublished lists children present locally that ncsync does not own: the
+	// mirror is read-only, so something else wrote them and only an operator
+	// can resolve it.
+	Unpublished []string
+	// Published lists children ncsync published that await their own removal.
+	Published []string
+	// More reports that the directory holds further children than are listed.
+	More    bool
+	message string
+}
+
+// Error names the first few local children that ncsync did not publish, so any
+// log of the refusal carries the paths.
+func (e *NotEmptyError) Error() string {
+	if len(e.Unpublished) == 0 {
+		return e.message
+	}
+	shown := e.Unpublished[:min(len(e.Unpublished), 3)]
+	names := make([]string, 0, len(shown))
+	for _, name := range shown {
+		if len(name) > 120 {
+			name = strings.ToValidUTF8(name[:120], "") + "…"
+		}
+		names = append(names, strconv.Quote(name))
+	}
+	text := e.message + ": local content not published by ncsync: " + strings.Join(names, ", ")
+	if rest := len(e.Unpublished) - len(shown); rest > 0 {
+		text += fmt.Sprintf(" and %d more", rest)
+	} else if e.More {
+		text += " and more"
+	}
+	return text
+}
+func (*NotEmptyError) Is(target error) bool { return target == ErrNotEmpty }
+
+// notEmpty builds the refusal for dir, naming up to maxNotEmptyChildren of its
+// local children and whether ncsync owns each.
+func (p *Publisher) notEmpty(ctx context.Context, dir, message string) error {
+	refusal := &NotEmptyError{Path: dir, message: message}
+	names, more, err := p.directoryChildren(ctx, mirrorPath(dir), maxNotEmptyChildren)
+	if err != nil {
+		return refusal
+	}
+	sort.Strings(names)
+	for _, name := range names {
+		child := dir + "/" + name
+		entry, found, err := p.repo.GetEntry(ctx, child)
+		if err == nil && found && entry.Owned {
+			refusal.Published = append(refusal.Published, child)
+		} else {
+			refusal.Unpublished = append(refusal.Unpublished, child)
+		}
+	}
+	refusal.More = more
+	return refusal
+}
 
 type file interface {
 	Read([]byte) (int, error)
@@ -183,7 +246,7 @@ func (p *Publisher) PublishFile(ctx context.Context, entry state.Entry, artifact
 			return err
 		}
 		if !empty {
-			return notEmptyError{"unknown or unretired descendants block file replacement"}
+			return p.notEmpty(ctx, entry.Path, "unknown or unretired descendants block file replacement")
 		}
 	}
 	if adopt {
@@ -323,7 +386,7 @@ func (p *Publisher) DeleteOwned(ctx context.Context, path string) (retErr error)
 			return err
 		}
 		if !empty {
-			return notEmptyError{"unknown or unretired descendants block directory deletion"}
+			return p.notEmpty(ctx, path, "unknown or unretired descendants block directory deletion")
 		}
 	}
 	intent, err := p.newIntent(path, intentDelete, old, true, "", 0, 0, nil)
@@ -1286,6 +1349,32 @@ func (p *Publisher) directoryEmpty(ctx context.Context, path string) (bool, erro
 		return false, errors.Join(fmt.Errorf("read directory %q: %w", path, readErr), closeErr)
 	}
 	return true, closeErr
+}
+
+// directoryChildren returns up to limit child names of a directory and whether
+// it holds more.
+func (p *Publisher) directoryChildren(ctx context.Context, path string, limit int) ([]string, bool, error) {
+	if err := ctx.Err(); err != nil {
+		return nil, false, err
+	}
+	opened, err := p.openObject(path)
+	if err != nil {
+		return nil, false, fmt.Errorf("open directory %q to name its children: %w", path, err)
+	}
+	entries, readErr := opened.ReadDir(limit + 1)
+	closeErr := opened.Close()
+	if readErr != nil && !errors.Is(readErr, io.EOF) {
+		return nil, false, errors.Join(fmt.Errorf("read directory %q: %w", path, readErr), closeErr)
+	}
+	more := len(entries) > limit
+	if more {
+		entries = entries[:limit]
+	}
+	names := make([]string, 0, len(entries))
+	for _, entry := range entries {
+		names = append(names, entry.Name())
+	}
+	return names, more, closeErr
 }
 
 func (p *Publisher) openObject(path string) (file, error) {

@@ -59,6 +59,9 @@ type convRemote struct {
 
 	// Hooks let a test change the server in the middle of a reconciliation
 	// pass: they run, without the model lock held, when the mirror asks.
+	// maintain runs during every listing, as concurrent maintenance may.
+	maintain func()
+
 	onList func(path string)
 	onOpen func(path string)
 
@@ -288,6 +291,9 @@ func (r *convRemote) ListTo(ctx context.Context, name string, depth int, fn func
 	if r.onList != nil {
 		r.onList(name)
 	}
+	if r.maintain != nil {
+		r.maintain()
+	}
 	r.mu.Lock()
 	if err := r.listErrors[name]; err != nil {
 		r.mu.Unlock()
@@ -439,6 +445,11 @@ func newConvHarness(t *testing.T) *convHarness {
 	})
 	if err != nil {
 		t.Fatalf("create reconciler: %v", err)
+	}
+	remote.maintain = func() {
+		if _, _, err := fx.repo.ReclaimSupersededScans(ctx, 512, 8192); err != nil {
+			t.Errorf("reclaim superseded scans: %v", err)
+		}
 	}
 	return &convHarness{t: t, ctx: ctx, fx: fx, remote: remote, clock: clock, rec: rec, extra: map[string]string{}}
 }

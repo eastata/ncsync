@@ -155,8 +155,8 @@ server-side change, in any order and at any depth: deleting a file or a whole
 folder tree, moving or renaming a file or folder, recreating a folder, and
 replacing a folder with a file or a file with a folder. Each local copy that
 ncsync published and that no longer exists on the server is removed once the
-safeguards below are met. Removal takes the length of the hold, not a few
-minutes.
+safeguards below are met. Removal normally takes a little over 10 minutes. A held
+removal does not interrupt other synchronization.
 
 For an owned local file to be removed:
 
@@ -164,10 +164,12 @@ For an owned local file to be removed:
    **10 minutes apart**. For a file in a subfolder, these are complete listings
    of that subfolder; listing its parent folders again does not discard them
    while the subfolder is unchanged.
-2. A **24-hour hold** must elapse, extended to **72 hours** for suspected bulk
-   loss.
-3. A fresh full scan **started after the hold deadline** must complete and
-   still find it absent. This applies to both ordinary and bulk holds.
+2. A **10-minute hold** must elapse, extended to **72 hours** for suspected bulk
+   loss: more than 100 pending removals, more than one pending removal covering
+   over 10% of the mirror, or an empty server root.
+3. A listing **started after the hold deadline** must still find it absent. For
+   an ordinary hold this re-lists only the folder that showed it missing; a bulk
+   hold requires a fresh full scan.
 
 An incomplete or inaccessible listing cannot confirm absence. If content
 reappears, the absence evidence is cleared. So is evidence about a folder that
@@ -184,10 +186,13 @@ safeguards, and the replacing file is published once the folder is empty.
 
 What is never removed:
 
-- Content ncsync did not publish. Local-only unknown descendants are not
-  recursively removed. A folder that still holds such content stays, and its
-  confirmed removal remains pending, so `deletion_confirmations` stays above
-  `0` and reconciliation coverage stays incomplete. Other removals continue.
+- Content ncsync did not publish. The mirror is read-only, so such content is a
+  fault. Local-only unknown descendants are not recursively removed. A folder
+  that still holds such content stays, and its confirmed removal remains
+  pending, so `deletion_confirmations` stays above `0` and reconciliation
+  coverage stays incomplete. Status reports `retry_reason`
+  `unpublished_local_content`, and the log names the folder and the files.
+  Other removals continue. The folder is removed once the content is gone.
 - A folder that already existed locally before ncsync used it. Its presence
   does not establish ownership. Files ncsync published inside it are removed,
   but the empty folder remains.

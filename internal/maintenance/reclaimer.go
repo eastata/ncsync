@@ -29,6 +29,10 @@ const (
 	stagingByteTarget   = int64(4 << 30)
 	stagingMaxInodes    = int64(64)
 	retiredMaxIntents   = 64
+	// Each batch removes far more scan history than a minute of polling adds,
+	// so the index stays proportional to the mirror and a backlog drains.
+	supersededScanLimit = 512
+	supersededRowTarget = 8192
 )
 
 type file interface {
@@ -61,6 +65,7 @@ func (s guardedStorage) SyncDirectory(path string) error {
 
 type repository interface {
 	ReclaimAbandonedScanPage(context.Context, int64, state.ScanReclaimCursor, int) (state.ScanReclaimCursor, bool, error)
+	ReclaimSupersededScans(context.Context, int, int) (int, bool, error)
 }
 
 type stagingReclaimer interface {
@@ -202,7 +207,13 @@ func (r *Reclaimer) RunBatch(ctx context.Context) (bool, error) {
 	if err := r.writeProgress(current); err != nil {
 		return false, fmt.Errorf("persist abandoned-scan reclamation cursor: %w", err)
 	}
-	return stageDone && checkpointsDone && retiredDone && scansDone, nil
+	// Superseded history needs no cursor: whatever is still superseded is
+	// selected again by the next batch.
+	_, historyDone, err := r.repo.ReclaimSupersededScans(ctx, supersededScanLimit, supersededRowTarget)
+	if err != nil {
+		return false, fmt.Errorf("reclaim superseded scan history: %w", err)
+	}
+	return stageDone && checkpointsDone && retiredDone && scansDone && historyDone, nil
 }
 
 func (r *Reclaimer) readProgress() (progress, error) {

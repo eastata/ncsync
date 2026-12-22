@@ -1,6 +1,7 @@
 package main
 
 import (
+	"errors"
 	"reflect"
 	"syscall"
 	"unicode/utf8"
@@ -8,6 +9,7 @@ import (
 	"ncsync/internal/dav"
 	"ncsync/internal/diagnostics"
 	"ncsync/internal/publisher"
+	"ncsync/internal/reconcile"
 	"ncsync/internal/staging"
 	"ncsync/internal/volume"
 )
@@ -102,6 +104,47 @@ func matchLocalFailures(err error) localFailureMatches {
 	return matches
 }
 
+// incompleteBlock names the most actionable reason a pass was held back, or
+// empty when none is known.
+func incompleteBlock(err error) reconcile.BlockKind {
+	if blocked, ok := reconcile.Blocked(err); ok {
+		return blocked.Primary()
+	}
+	return ""
+}
+
+// hasUnpublishedContent reports that a folder could not be removed or replaced
+// because it holds local content that ncsync did not publish.
+func hasUnpublishedContent(err error) bool {
+	if incompleteBlock(err) == reconcile.BlockLocalContent {
+		return true
+	}
+	var refusal *publisher.NotEmptyError
+	return errors.As(err, &refusal) && len(refusal.Unpublished) > 0
+}
+
+// failedBeyondIncomplete reports whether err holds anything other than the
+// marker that work remains.
+func failedBeyondIncomplete(err error) bool {
+	switch err := err.(type) {
+	case nil:
+		return false
+	case *reconcile.IncompleteError:
+		return false
+	case interface{ Unwrap() []error }:
+		for _, inner := range err.Unwrap() {
+			if failedBeyondIncomplete(inner) {
+				return true
+			}
+		}
+		return false
+	case interface{ Unwrap() error }:
+		return failedBeyondIncomplete(err.Unwrap())
+	default:
+		return err != reconcile.ErrIncomplete
+	}
+}
+
 func isRemoteFailureBoundary(err error) bool {
 	switch err.(type) {
 	case *dav.RequestError, *dav.StatusError, *dav.RemoteError:
@@ -144,6 +187,10 @@ func runtimeFailureDetail(err error) string {
 		advice = "verify local storage access permissions"
 	case matches.io:
 		advice = "verify local storage I/O and mount availability"
+	case hasUnpublishedContent(err):
+		advice = "remove or move the local files that ncsync did not publish; the mirror is read-only"
+	case incompleteBlock(err) == reconcile.BlockExcluded:
+		advice = "an encrypted or inaccessible scope is not mirrored; review it on the server"
 	}
 	detail := diagnostics.SafeDetail(errorString(err))
 	result := advice

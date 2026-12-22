@@ -131,6 +131,14 @@ for controlled deployments, use the same tested image digest in the launcher
 for setup, service, and inspection commands. Do not assume an older image can
 read state written by a newer one.
 
+### Local state size
+
+`control/index.sqlite` keeps only the state ncsync needs to finish
+synchronizing, not a history of past passes. Earlier releases kept every
+listing. After updating, background maintenance removes that history, and the
+file then shrinks gradually, by up to about 7 MiB an hour. No action is needed;
+do not edit or delete the file.
+
 ### Schema 9 to 10
 
 The first writable startup of this release upgrades a valid schema 9 index to

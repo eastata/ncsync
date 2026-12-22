@@ -51,6 +51,20 @@ coverage, blocked or failing work, stalled workers and deliberate external
 waits. Application logs SHALL be bounded and redacted; deployment SHALL require
 bounded host retention rather than unlimited application log files.
 
+When a pass is incomplete the reported reason SHALL be specific to the cause
+and SHALL NOT send the operator to the wrong place. Status SHALL carry a finite
+category and next-check hint and no paths. Content in the read-only mirror that
+ncsync did not publish, which keeps a removed folder from being removed, SHALL
+be reported as `unpublished_local_content`; encrypted or inaccessible scopes
+that are not mirrored SHALL be reported as `excluded_scope`; waiting on failing
+or retrying work keeps `dependency_or_internal`. A removal inside its hold,
+including a bulk hold, SHALL report no blocker. The log record for an
+incomplete pass SHALL name the paths that cause it, within fixed limits: the
+folder or removal that cannot proceed and the files or work in the way, bounded
+in number and length with the remainder counted. Because a failure that stays
+active is logged once and then summarized, a change in the set of blocking
+paths SHALL be logged again.
+
 #### Scenario: An audit is overdue
 - **WHEN** reconciliation is clear but audit coverage is incomplete or overdue
 - **THEN** status reports the audit condition separately.
@@ -60,6 +74,14 @@ The service SHALL refuse unsupported repository state before mutation rather
 than silently reinitializing it. It SHALL support only current schema 10 and
 the bounded, validated writable upgrade from schema 9 specified by storage;
 this exception SHALL NOT imply a general migration, downgrade, or rebuild API.
+
+#### Scenario: Local content blocks a folder removal
+- **WHEN** a removed folder cannot be deleted because it holds local files that ncsync did not publish
+- **THEN** status reports readiness degraded with `retry_reason` `unpublished_local_content` and a hint to remove that content, and the log names the folder and the files and says the mirror is read-only.
+
+#### Scenario: The blocking paths change
+- **WHEN** another local file appears while the same failure is still active
+- **THEN** the log records the new set of blocking paths.
 
 #### Scenario: Unsupported version
 - **WHEN** an unsupported state version is encountered
@@ -118,11 +140,18 @@ byte-audit completion.
 - **THEN** the timestamp records only that pass's reconciliation observation, not proof that no newer remote state exists; polling remains authoritative.
 
 ### Requirement: Qualifying reconciliation completion
-Only an error-free reconciliation with no unresolved durable work, deletion
-holds, excluded scopes, unfinished publication intents, or queued audit repairs
+Only an error-free reconciliation with no unresolved durable work, overdue
+removals that cannot be applied, excluded scopes, unfinished publication intents, or queued audit repairs
 SHALL refresh the success timestamp. Completion eligibility and persistence
 SHALL share a consistent local state boundary. Probes, scheduler idleness,
-push connectivity, and audit completion alone SHALL NOT refresh it.
+push connectivity, and audit completion alone SHALL NOT refresh it. A removal
+still inside its hold is policy rather than unfinished work: it SHALL NOT block
+the timestamp, readiness or progress, while status still counts it and reports
+reconciliation coverage incomplete.
+
+#### Scenario: Removal inside its hold
+- **WHEN** a pass completes with a pending removal whose hold has not elapsed and no other blocker
+- **THEN** the success timestamp is refreshed and `deletion_confirmations` stays above zero.
 
 #### Scenario: Incomplete pass
 - **WHEN** a pass fails, returns incomplete, or any completion blocker remains, including future-due work

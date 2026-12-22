@@ -62,7 +62,8 @@ preserve evidence and explain when intervention is needed.
 Maintenance SHALL eventually reclaim aged, provably abandoned scans, staging,
 checkpoints and completed publication artifacts, including those created during
 a running session, while retaining live owners, unfinished intents and unknown
-names. SQLite free space SHALL be reused without manual vacuuming.
+names. SQLite free space SHALL be reused, and returned to the filesystem in
+bounded steps, without manual vacuuming.
 Eligibility SHALL advance during operation using the existing seven-day age;
 each maintenance batch SHALL remain bounded and revisit previously skipped work.
 
@@ -86,6 +87,32 @@ each maintenance batch SHALL remain bounded and revisit previously skipped work.
 - **WHEN** wall time jumps forward beyond elapsed session time
 - **THEN** that jump alone does not make an artifact eligible earlier than seven days of conservatively established age.
 
+### Requirement: State index holds current state only
+The state index SHALL retain only what current mirror state and unfinished
+reconciliation need, and SHALL NOT keep a history of past passes. For each
+directory it SHALL keep the latest complete listing. While a directory check is
+pending it SHALL also keep that check's baseline and the listing against which
+the baseline's directory identity is compared, and while a removal is pending it
+SHALL keep the listing that evidences it. Other completed listings, listings of
+directories that no longer have an entry, and never-published entries absent
+from a complete listing SHALL be removed, except a directory entry that still
+holds published content. Removal of history SHALL be automatic, run in bounded
+transactions, outpace its creation in routine operation and drain history left
+by earlier releases. Index size SHALL NOT grow with uptime or the number of
+passes while the mirrored tree is unchanged.
+
+#### Scenario: Unchanged mirror polled for a long time
+- **WHEN** routine passes repeat against an unchanged remote tree while maintenance runs
+- **THEN** retained listings stay bounded by the number of directories and the index does not keep growing.
+
+#### Scenario: History accumulated by an earlier release
+- **WHEN** an existing index holds superseded listings
+- **THEN** maintenance removes them in bounded batches without a schema change, manual step or reset, and freed space returns to the filesystem incrementally.
+
+#### Scenario: Reclamation during a pending check or removal
+- **WHEN** history is reclaimed while a directory check or a removal is pending
+- **THEN** the check still detects a recreated directory and the removal keeps its evidence.
+
 ### Requirement: Durable reconciliation success evidence
 The repository SHALL persist one mirror-wide last-success timestamp, initially
 unknown, without per-file metric state. Recording success SHALL atomically check
@@ -98,7 +125,7 @@ Malformed or missing required state SHALL be an error, not implicit success.
 
 #### Scenario: Transactional local completion
 - **WHEN** reconciliation requests success recording
-- **THEN** one transaction checks all durable work, absence candidates, excluded work, unfinished intents, and audit repairs before updating; a concurrent repair enqueue is ordered before or after that transaction.
+- **THEN** one transaction checks all durable work, excluded work, unfinished intents, and audit repairs before updating; a concurrent repair enqueue is ordered before or after that transaction.
 
 #### Scenario: Reopen and failure
 - **WHEN** recording succeeds and the repository closes and reopens
@@ -226,7 +253,9 @@ indistinguishable from first use.
 Bounded cleanup now advances its seven-day eligibility cutoff during operation
 using a conservative combination of elapsed monotonic time and current wall
 time. It protects live scan and staging owners, and retains bounded version-1
-cursors. This cannot detect an incorrect wall clock or timestamp domain at
+cursors. Superseded listing history is reclaimed by the same maintenance batch
+(`internal/state/reclaim.go`, validated by
+`internal/state/scan_retention_test.go`). This cannot detect an incorrect wall clock or timestamp domain at
 startup or across restarts; device clock behavior is not attested. The current
 runtime uses a 1 GiB/16-inode recovery reserve; this is logical admission, not
 a filesystem quota or protection against other host writers, and

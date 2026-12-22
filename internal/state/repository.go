@@ -22,6 +22,7 @@ const (
 	repositoryApplicationID = 0x4e435359 // "NCSY"
 	defaultCacheKiB         = 4096
 	maxPageSize             = 256
+	maxSupersededScans      = 4096
 )
 
 // Reconciliation work states are indexed independently so a caller can rotate
@@ -680,7 +681,7 @@ func (r *Repository) ResetAbsenceAges(ctx context.Context, nowNS int64) error {
 		return errors.New("absence session start time is invalid")
 	}
 	return r.withTx(ctx, func(tx *sql.Tx) error {
-		_, err := tx.ExecContext(ctx, `UPDATE absence_candidates SET first_seen_ns=?,last_seen_ns=?,observations=0,bulk_hold=0,delete_after_ns=?`, nowNS, nowNS, addDurationSaturated(nowNS, normalAbsenceGrace))
+		_, err := tx.ExecContext(ctx, `UPDATE absence_candidates SET first_seen_ns=?,last_seen_ns=?,observations=0,bulk_hold=0,delete_after_ns=?`, nowNS, nowNS, addDurationSaturated(nowNS, NormalAbsenceGrace))
 		if err != nil {
 			return fmt.Errorf("reset absence confirmation ages for a new process session: %w", err)
 		}
@@ -1103,6 +1104,16 @@ func (r *Repository) commitDirectoryScan(ctx context.Context, id, completedNS, n
 			SELECT 1 FROM scan_observations o WHERE o.scan_id=? AND o.path=`+direct+` AND (o.path=work.path OR o.kind=?))`, pruneArgs...); err != nil {
 			return fmt.Errorf("discard work for paths absent from the complete listing: %w", err)
 		}
+		// An entry that was never published describes nothing once it is gone
+		// from the server. Owned entries, and the directories holding them,
+		// stay until their removal has been confirmed and applied.
+		scope, scopeArgs, direct, directArgs = childScopeSQL("entries.path", prefix)
+		pruneArgs = append(append(append(scopeArgs, id), directArgs...), int(EntryDirectory))
+		if _, err := tx.ExecContext(ctx, `DELETE FROM entries WHERE `+scope+` AND owned=0 AND NOT EXISTS (
+			SELECT 1 FROM scan_observations o WHERE o.scan_id=? AND o.path=`+direct+` AND (o.path=entries.path OR o.kind=?))
+			AND NOT EXISTS (SELECT 1 FROM entries d WHERE d.owned=1 AND d.path>=entries.path||'/' AND d.path<entries.path||'0')`, pruneArgs...); err != nil {
+			return fmt.Errorf("discard unpublished entries absent from the complete listing: %w", err)
+		}
 		if err := markEncryptedDescendants(ctx, tx, id, nowNS); err != nil {
 			return err
 		}
@@ -1315,9 +1326,10 @@ func (r *Repository) CompleteDirectoryCheck(ctx context.Context, scanID, baselin
 	return changed, err
 }
 
+// Deletion holds, measured from the first complete observation of an absence.
 const (
-	normalAbsenceGrace = 24 * time.Hour
-	bulkAbsenceGrace   = 72 * time.Hour
+	NormalAbsenceGrace = 10 * time.Minute
+	BulkAbsenceGrace   = 72 * time.Hour
 )
 
 func recordAbsenceEvidence(ctx context.Context, tx *sql.Tx, scanID int64, prefix string) error {
@@ -1338,7 +1350,7 @@ func recordAbsenceEvidence(ctx context.Context, tx *sql.Tx, scanID int64, prefix
 		return nil
 	}
 	var priorScanID int64
-	err := tx.QueryRowContext(ctx, `SELECT id FROM scans WHERE prefix=? AND state=1 AND id<? ORDER BY id DESC LIMIT 1`, prefix, scanID).Scan(&priorScanID)
+	err := tx.QueryRowContext(ctx, `SELECT id FROM scans WHERE prefix=? AND state=1 AND generation<(SELECT generation FROM scans WHERE id=?) ORDER BY generation DESC LIMIT 1`, prefix, scanID).Scan(&priorScanID)
 	if err != nil && !errors.Is(err, sql.ErrNoRows) {
 		return fmt.Errorf("find prior complete directory identity: %w", err)
 	}
@@ -1405,7 +1417,7 @@ func recordAbsenceEvidence(ctx context.Context, tx *sql.Tx, scanID int64, prefix
 		policy_generation=excluded.policy_generation,
 		bulk_hold=CASE WHEN excluded.last_seen_ns<absence_candidates.last_seen_ns THEN 0 ELSE absence_candidates.bulk_hold END,
 		delete_after_ns=CASE WHEN excluded.last_seen_ns<absence_candidates.last_seen_ns THEN excluded.delete_after_ns ELSE absence_candidates.delete_after_ns END`
-	args := []any{scanID, observedNS, observedNS, policyGeneration, addDurationSaturated(observedNS, normalAbsenceGrace)}
+	args := []any{scanID, observedNS, observedNS, policyGeneration, addDurationSaturated(observedNS, NormalAbsenceGrace)}
 	args = append(args, scopeArgs...)
 	args = append(args, scanID)
 	args = append(args, directArgs...)
@@ -1426,9 +1438,9 @@ func recordAbsenceEvidence(ctx context.Context, tx *sql.Tx, scanID int64, prefix
 			return fmt.Errorf("check empty-root loss evidence: %w", err)
 		}
 	}
-	bulk := candidateCount > 100 || (ownedCount > 0 && candidateCount*10 > ownedCount) || (prefix == "" && ownedCount > 0 && observedChildren == 0)
+	bulk := candidateCount > 100 || (candidateCount > 1 && candidateCount*10 > ownedCount) || (prefix == "" && ownedCount > 0 && observedChildren == 0)
 	if bulk {
-		if _, err := tx.ExecContext(ctx, `UPDATE absence_candidates SET delete_after_ns=CASE WHEN bulk_hold=0 THEN MAX(delete_after_ns,?) ELSE delete_after_ns END,bulk_hold=1`, addDurationSaturated(observedNS, bulkAbsenceGrace)); err != nil {
+		if _, err := tx.ExecContext(ctx, `UPDATE absence_candidates SET delete_after_ns=CASE WHEN bulk_hold=0 THEN MAX(delete_after_ns,?) ELSE delete_after_ns END,bulk_hold=1`, addDurationSaturated(observedNS, BulkAbsenceGrace)); err != nil {
 			return fmt.Errorf("extend bulk-loss absence holds: %w", err)
 		}
 	}
@@ -1577,8 +1589,15 @@ func (r *Repository) DeferWork(ctx context.Context, path string, state int, dueN
 // the root included. File transfers elsewhere, and work in unrelated
 // directories, never block a decision about path.
 func (r *Repository) HasBlockingWork(ctx context.Context, path string) (bool, error) {
+	_, blocked, err := r.BlockingWork(ctx, path)
+	return blocked, err
+}
+
+// BlockingWork returns the work that HasBlockingWork reports, preferring the
+// item that has failed most often so the operator is pointed at the real cause.
+func (r *Repository) BlockingWork(ctx context.Context, path string) (Work, bool, error) {
 	if err := validatePath(path); err != nil {
-		return false, err
+		return Work{}, false, err
 	}
 	ancestors := []any{}
 	for current := path; current != ""; {
@@ -1589,21 +1608,56 @@ func (r *Repository) HasBlockingWork(ctx context.Context, path string) (bool, er
 		}
 		ancestors = append(ancestors, current)
 	}
-	query := `SELECT 1 FROM work WHERE path=? OR (path>=? AND path<?)`
+	query := `SELECT path,kind,state,due_ns,priority,generation,attempts FROM work WHERE path=? OR (path>=? AND path<?)`
 	args := []any{path, path + "/", path + "0"}
 	if len(ancestors) > 0 {
 		query += ` OR (state<>? AND path IN (?` + strings.Repeat(",?", len(ancestors)-1) + `))`
 		args = append(append(args, WorkContent), ancestors...)
 	}
-	var exists int
-	err := r.db.QueryRowContext(ctx, query+` LIMIT 1`, args...).Scan(&exists)
+	var work Work
+	err := r.db.QueryRowContext(ctx, query+` ORDER BY attempts DESC, path LIMIT 1`, args...).Scan(
+		&work.Path, &work.Kind, &work.State, &work.DueNS, &work.Priority, &work.Generation, &work.Attempts)
 	if errors.Is(err, sql.ErrNoRows) {
-		return false, r.storage.drainErrors()
+		return Work{}, false, r.storage.drainErrors()
 	}
 	if err != nil {
-		return false, errors.Join(fmt.Errorf("check blocking work for %q: %w", path, err), r.storage.drainErrors())
+		return Work{}, false, errors.Join(fmt.Errorf("check blocking work for %q: %w", path, err), r.storage.drainErrors())
 	}
-	return true, r.storage.drainErrors()
+	return work, true, r.storage.drainErrors()
+}
+
+// WorkSample is a bounded description of the saved work queue.
+type WorkSample struct {
+	Items    []Work // the most informative items: failing ones before excluded scopes
+	Total    int64
+	Excluded int64
+}
+
+// PendingWorkSample returns at most limit saved work items, those that have
+// failed most often first and excluded scopes last, with the queue totals.
+func (r *Repository) PendingWorkSample(ctx context.Context, limit int) (WorkSample, error) {
+	if limit < 1 || limit > maxPageSize {
+		return WorkSample{}, fmt.Errorf("work sample must contain between 1 and %d items", maxPageSize)
+	}
+	var sample WorkSample
+	if err := r.db.QueryRowContext(ctx, `SELECT count(*),COALESCE(SUM(state=?),0) FROM work`, WorkExcluded).Scan(&sample.Total, &sample.Excluded); err != nil {
+		return WorkSample{}, errors.Join(fmt.Errorf("count saved work: %w", err), r.storage.drainErrors())
+	}
+	rows, err := r.db.QueryContext(ctx, `SELECT path,kind,state,due_ns,priority,generation,attempts FROM work ORDER BY state=?, attempts DESC, due_ns, path LIMIT ?`, WorkExcluded, limit)
+	if err != nil {
+		return WorkSample{}, errors.Join(fmt.Errorf("sample saved work: %w", err), r.storage.drainErrors())
+	}
+	for rows.Next() {
+		var work Work
+		if err := rows.Scan(&work.Path, &work.Kind, &work.State, &work.DueNS, &work.Priority, &work.Generation, &work.Attempts); err != nil {
+			return WorkSample{}, errors.Join(fmt.Errorf("read saved work sample: %w", err), rows.Close(), r.storage.drainErrors())
+		}
+		sample.Items = append(sample.Items, work)
+	}
+	if err := errors.Join(rows.Err(), rows.Close()); err != nil {
+		return WorkSample{}, errors.Join(fmt.Errorf("finish saved work sample: %w", err), r.storage.drainErrors())
+	}
+	return sample, r.storage.drainErrors()
 }
 
 func (r *Repository) HasWork(ctx context.Context) (bool, error) {
@@ -2008,7 +2062,7 @@ func (r *Repository) CreateDeletionIntent(ctx context.Context, intent Intent, ca
 		return errors.New("deletion intent requires matching repeated-absence evidence")
 	}
 	if candidate.DeleteAfterNS == 0 {
-		candidate.DeleteAfterNS = addDurationSaturated(candidate.FirstSeenNS, normalAbsenceGrace)
+		candidate.DeleteAfterNS = addDurationSaturated(candidate.FirstSeenNS, NormalAbsenceGrace)
 	}
 	return r.withTx(ctx, func(tx *sql.Tx) error {
 		result, err := tx.ExecContext(ctx, `INSERT INTO intents(id,version,kind,path,state,old_identity,old_digest,new_identity,new_digest,created_ns) SELECT ?,?,?,?,?,?,?,?,?,? WHERE EXISTS(SELECT 1 FROM absence_candidates WHERE path=? AND scan_id=? AND first_seen_ns=? AND last_seen_ns=? AND observations=? AND policy_generation=? AND bulk_hold=? AND delete_after_ns=?)`,

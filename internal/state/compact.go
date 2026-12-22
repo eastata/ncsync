@@ -33,7 +33,7 @@ func (r *Repository) Compact(ctx context.Context, maxPages int) (CompactionResul
 	if err := r.db.QueryRowContext(ctx, "PRAGMA page_count").Scan(&result.PagesBefore); err != nil {
 		return result, errors.Join(err, r.storage.drainErrors())
 	}
-	if _, err := r.db.ExecContext(ctx, fmt.Sprintf("PRAGMA incremental_vacuum(%d)", maxPages)); err != nil {
+	if err := r.incrementalVacuum(ctx, maxPages); err != nil {
 		return result, errors.Join(fmt.Errorf("reclaim bounded SQLite pages: %w", err), r.storage.drainErrors())
 	}
 	if err := r.db.QueryRowContext(ctx, "PRAGMA page_count").Scan(&result.PagesAfter); err != nil {
@@ -41,6 +41,18 @@ func (r *Repository) Compact(ctx context.Context, maxPages int) (CompactionResul
 	}
 	result.PagesFreed = max(0, result.PagesBefore-result.PagesAfter)
 	return result, r.storage.drainErrors()
+}
+
+// incrementalVacuum steps the pragma to completion. SQLite frees one page per
+// step, so executing it without reading every row would free only one.
+func (r *Repository) incrementalVacuum(ctx context.Context, maxPages int) error {
+	rows, err := r.db.QueryContext(ctx, fmt.Sprintf("PRAGMA incremental_vacuum(%d)", maxPages))
+	if err != nil {
+		return err
+	}
+	for rows.Next() {
+	}
+	return errors.Join(rows.Err(), rows.Close())
 }
 
 func (r *Repository) ensureOpen() error {
